@@ -3,11 +3,15 @@ import type { ComponentType, ReactElement, ReactNode, Ref } from 'react';
 export type Style = Record<string, string | number | null | undefined | readonly Record<string, string | number>[]>;
 export type StyleProp = Style | false | null | undefined | readonly StyleProp[];
 
+export interface LayoutRectangle { x: number; y: number; width: number; height: number }
+export type LayoutEvent = NativeEvent<{ layout: LayoutRectangle }>;
 export interface ViewProps {
   children?: ReactNode;
   style?: StyleProp;
   testID?: string;
   nativeID?: string;
+  pointerEvents?: 'none' | 'auto' | 'box-none' | 'box-only';
+  onLayout?: (event: LayoutEvent) => void;
 }
 
 export interface NativeEvent<T> {
@@ -55,6 +59,10 @@ export interface ScrollViewProps extends ViewProps {
   onEndReached?: (info: { distanceFromEnd: number }) => void;
   lowerThreshold?: number;
   refreshControl?: ReactElement<RefreshControlProps>;
+  showsVerticalScrollIndicator?: boolean;
+  showsHorizontalScrollIndicator?: boolean;
+  bounces?: boolean;
+  pagingEnabled?: boolean;
   ref?: Ref<ScrollViewHandle>;
 }
 
@@ -124,12 +132,40 @@ export namespace TouchableNativeFeedback {
 }
 export const TouchableWithoutFeedback: typeof Pressable;
 
+export interface ViewToken<T> { item: T; key: string; index: number; isViewable: boolean; section?: unknown }
+export interface ViewabilityConfig {
+  itemVisiblePercentThreshold?: number;
+  viewAreaCoveragePercentThreshold?: number;
+  minimumViewTime?: number;
+  waitForInteraction?: boolean;
+}
+export interface ListHandle {
+  scrollToIndex(options: { index: number; animated?: boolean; viewPosition?: number; viewOffset?: number }): void;
+  scrollToOffset(options: { offset: number; animated?: boolean }): void;
+  scrollToEnd(options?: { animated?: boolean }): void;
+  scrollToItem<T = unknown>(options: { item: T; animated?: boolean }): void;
+  recordInteraction(): void;
+  flashScrollIndicators(): void;
+  getScrollableNode(): null;
+}
 export interface ListProps extends Omit<ScrollViewProps, 'children'> {
   ListEmptyComponent?: ReactElement | ComponentType;
   ListHeaderComponent?: ReactElement | ComponentType;
   ListFooterComponent?: ReactElement | ComponentType;
   onRefresh?: () => void;
   refreshing?: boolean;
+  initialNumToRender?: number;
+  windowSize?: number;
+  maxToRenderPerBatch?: number;
+  updateCellsBatchingPeriod?: number;
+  getItemLayout?: (data: unknown, index: number) => { length: number; offset: number; index: number };
+  onEndReachedThreshold?: number;
+  onViewableItemsChanged?: (info: { viewableItems: ViewToken<unknown>[]; changed: ViewToken<unknown>[] }) => void;
+  viewabilityConfig?: ViewabilityConfig;
+  viewabilityConfigCallbackPairs?: { viewabilityConfig?: ViewabilityConfig; onViewableItemsChanged?: ListProps['onViewableItemsChanged'] }[];
+  initialScrollIndex?: number;
+  scrollEventThrottle?: number;
+  ref?: Ref<ListHandle>;
 }
 export interface ItemInfo<T> {
   item: T;
@@ -208,6 +244,103 @@ export const StyleSheet: {
   absoluteFill: Style;
   hairlineWidth: number;
 };
+
+export interface DimensionValue { width: number; height: number; scale: number; fontScale: number }
+export const Dimensions: {
+  get(kind: 'window' | 'screen'): DimensionValue;
+  addEventListener(type: 'change', callback: (value: { window: DimensionValue; screen: DimensionValue }) => void): { remove(): void };
+};
+export function useWindowDimensions(): DimensionValue;
+export const PixelRatio: {
+  get(): number;
+  getFontScale(): number;
+  getPixelSizeForLayoutSize(value: number): number;
+  roundToNearestPixel(value: number): number;
+};
+export interface AlertButton { text?: string; onPress?: () => void; style?: 'cancel' | 'default' | 'destructive' }
+export const Alert: { alert(title: string, message?: string, buttons?: AlertButton[], options?: { onDismiss?: () => void }): void };
+export const Keyboard: {
+  dismiss(): void;
+  addListener(type: 'keyboardDidShow' | 'keyboardDidHide' | 'keyboardWillShow' | 'keyboardWillHide', callback: (event?: { endCoordinates: { height: number } }) => void): { remove(): void };
+  removeAllListeners(): void;
+};
+export const Appearance: {
+  getColorScheme(): 'light' | 'dark';
+  addChangeListener(callback: (value: { colorScheme: 'light' | 'dark' }) => void): { remove(): void };
+};
+export function useColorScheme(): 'light' | 'dark';
+export const Vibration: { vibrate(pattern?: number | number[]): void; cancel(): void };
+export const ToastAndroid: {
+  SHORT: 0; LONG: 1;
+  show(message: string, duration?: number): void;
+  showWithGravity(message: string, duration?: number, gravity?: number): void;
+  showWithGravityAndOffset(message: string, duration?: number, gravity?: number, xOffset?: number, yOffset?: number): void;
+};
+export const AppState: {
+  currentState: 'active' | 'background';
+  addEventListener(type: 'change', callback: (state: 'active' | 'background') => void): { remove(): void };
+};
+
+export type EasingFunction = (value: number) => number;
+export const Easing: {
+  linear: EasingFunction; ease: EasingFunction; quad: EasingFunction; cubic: EasingFunction;
+  poly(n: number): EasingFunction; sin: EasingFunction; circle: EasingFunction; exp: EasingFunction;
+  elastic(bounciness?: number): EasingFunction; back(s?: number): EasingFunction; bounce: EasingFunction;
+  bezier(x1: number, y1: number, x2: number, y2: number): EasingFunction;
+  in(easing: EasingFunction): EasingFunction; out(easing: EasingFunction): EasingFunction; inOut(easing: EasingFunction): EasingFunction;
+  step0: EasingFunction; step1: EasingFunction;
+};
+export interface AnimatedNode {
+  addListener(callback: (value: { value: unknown }) => void): string;
+  removeListener(id: string): void;
+  removeAllListeners(): void;
+  getValue(): unknown;
+  interpolate(config: { inputRange: number[]; outputRange: unknown[]; extrapolate?: 'extend' | 'clamp' | 'identity'; extrapolateLeft?: 'extend' | 'clamp' | 'identity'; extrapolateRight?: 'extend' | 'clamp' | 'identity' }): AnimatedNode;
+}
+export interface AnimatedValueNode extends AnimatedNode {
+  setValue(value: number): void;
+  getValue(): number;
+  __getValue(): number;
+  setOffset(value: number): void;
+  flattenOffset(): void;
+  stopAnimation(callback?: (value: number) => void): void;
+  resetAnimation(callback?: (value: number) => void): void;
+}
+export interface AnimatedValueXYNode {
+  x: AnimatedValueNode; y: AnimatedValueNode;
+  setValue(value: { x?: number; y?: number }): void;
+  getLayout(): { left: AnimatedValueNode; top: AnimatedValueNode };
+  getTranslateTransform(): [{ translateX: AnimatedValueNode }, { translateY: AnimatedValueNode }];
+}
+export interface CompositeAnimation { start(callback?: (result: { finished: boolean }) => void): void; stop(): void; reset(): void }
+export type TimingConfig = { toValue: number; duration?: number; easing?: EasingFunction; delay?: number };
+export type SpringConfig = { toValue: number; stiffness?: number; damping?: number; mass?: number; tension?: number; friction?: number; bounciness?: number; speed?: number; velocity?: number; overshootClamping?: boolean; restDisplacementThreshold?: number; restSpeedThreshold?: number; delay?: number };
+export const Animated: {
+  Value: new (initial: number) => AnimatedValueNode;
+  ValueXY: new (initial?: { x?: number; y?: number }) => AnimatedValueXYNode;
+  timing(value: AnimatedValueNode, config: TimingConfig): CompositeAnimation;
+  spring(value: AnimatedValueNode, config: SpringConfig): CompositeAnimation;
+  decay(value: AnimatedValueNode, config: { velocity: number; deceleration?: number }): CompositeAnimation;
+  sequence(animations: CompositeAnimation[]): CompositeAnimation;
+  parallel(animations: CompositeAnimation[], options?: { stopTogether?: boolean }): CompositeAnimation;
+  stagger(time: number, animations: CompositeAnimation[]): CompositeAnimation;
+  delay(time: number): CompositeAnimation;
+  loop(animation: CompositeAnimation, options?: { iterations?: number; resetBeforeIteration?: boolean }): CompositeAnimation;
+  add(a: unknown, b: unknown): AnimatedNode;
+  subtract(a: unknown, b: unknown): AnimatedNode;
+  multiply(a: unknown, b: unknown): AnimatedNode;
+  divide(a: unknown, b: unknown): AnimatedNode;
+  modulo(a: unknown, b: unknown): AnimatedNode;
+  diffClamp(input: unknown, min: number, max: number): AnimatedNode;
+  event(mapping: unknown[], config?: { listener?: (...args: unknown[]) => void; useNativeDriver?: boolean }): (...args: unknown[]) => void;
+  createAnimatedComponent<T>(component: T): T;
+  View: ComponentType<ViewProps>;
+  Text: ComponentType<TextProps>;
+  Image: ComponentType<ImageProps>;
+  ScrollView: ComponentType<ScrollViewProps>;
+  useAnimatedValue(initial: number): AnimatedValueNode;
+};
+export function useAnimatedValue(initial: number): AnimatedValueNode;
 
 export const Platform: {
   OS: 'weapp';

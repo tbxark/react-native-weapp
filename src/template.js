@@ -11,8 +11,13 @@ export function pageTemplate() {
       const props = attributes.map((name) => ` ${name}="{{node.attributes['${name}']}}"`).join('');
       const handlers = events.map((event) => ` bind${event}="onWeappEvent"`).join('');
       const dataset = events.length ? ' data-node-id="{{node.id}}"' : '';
-      const content = ['view', 'text', 'button', 'scroll-view'].includes(tag) ? children : '';
-      return `    <${tag} wx:elif="{{node.type === '${tag}'}}" id="{{node.testID}}" style="{{node.style}}"${props}${dataset}${handlers}>${content}</${tag}>`;
+      let content = ['view', 'text', 'button', 'scroll-view'].includes(tag) ? children : '';
+      if (depth + 1 === templateDepth && ['view', 'button', 'scroll-view'].includes(tag)) {
+        content = '<rn-segment wx:if="{{node.segment}}" segment="{{node.id}}" />';
+      } else if (depth + 1 === templateDepth && tag === 'text') {
+        content = '{{node.children[0].text}}';
+      }
+      return `    <${tag} wx:elif="{{node.type === '${tag}'}}" id="{{node.testID}}" class="{{node.cls}}" style="{{node.style}}"${props}${dataset}${handlers}>${content}</${tag}>`;
     }).join('\n');
     return `<template name="node${depth}">
   <block wx:if="{{!node.hidden}}">

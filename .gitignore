@@ -166,3 +166,5 @@ dist
 /.zcode/
 /.commandcode/
 
+/dist-weapp-verify/
+/dist-web-verify/

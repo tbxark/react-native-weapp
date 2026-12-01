@@ -1,0 +1,385 @@
+import { hosts } from './host.js';
+import { mount } from './renderer.js';
+
+const tags = { view: 'div', text: 'span', image: 'img', input: 'input', textarea: 'textarea', switch: 'input', button: 'button', progress: 'progress', 'scroll-view': 'div' };
+const objectFit = { aspectFill: 'cover', aspectFit: 'contain', scaleToFill: 'fill', center: 'none' };
+const voidTags = new Set(['img', 'input']);
+const pressTypes = new Set(['tap', 'longpress', 'touchstart', 'touchend', 'touchcancel']);
+const stylesheet = 'div,span,img,input,textarea,button,progress{box-sizing:border-box}html,body,#root{height:100%;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px}button{font:inherit}input,textarea{font:inherit;margin:0}@keyframes rn-weapp-spin{to{transform:rotate(360deg)}}span{display:inline}';
+
+function escapeText(value) {
+  return String(value).replace(/[&<>]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]);
+}
+
+function escapeAttribute(value) {
+  return escapeText(value).replace(/"/g, '&quot;');
+}
+
+function css(base, extra) {
+  return [base, extra].filter(Boolean).join(';');
+}
+
+function inputType(attributes) {
+  if (attributes.password) return 'password';
+  return attributes.type === 'digit' || attributes.type === 'number' ? 'number' : attributes.type || 'text';
+}
+
+function describe(node, assetBase) {
+  const attributes = node.attributes ?? {};
+  const tag = tags[node.type] ?? 'div';
+  const attrs = {};
+  let style = node.style || '';
+  let content;
+  if (node.type === 'image') {
+    const src = attributes.src ?? '';
+    attrs.src = src.startsWith('/') ? `${assetBase}${src}` : src;
+    const fit = objectFit[attributes.mode];
+    if (fit) style = css(style, `object-fit:${fit}${fit === 'none' ? ';object-position:center' : ''}`);
+    if (attributes['lazy-load']) attrs.loading = 'lazy';
+  } else if (node.type === 'input') {
+    if (attributes.value != null) attrs.value = attributes.value;
+    if (attributes.placeholder) attrs.placeholder = attributes.placeholder;
+    if (attributes.disabled) attrs.disabled = true;
+    if (attributes.maxlength != null && attributes.maxlength !== -1) attrs.maxlength = attributes.maxlength;
+    attrs.type = inputType(attributes);
+    if (attributes['confirm-type']) attrs.enterkeyhint = attributes['confirm-type'];
+  } else if (node.type === 'textarea') {
+    content = attributes.value ?? '';
+    if (attributes.placeholder) attrs.placeholder = attributes.placeholder;
+    if (attributes.disabled) attrs.disabled = true;
+    if (attributes.maxlength != null && attributes.maxlength !== -1) attrs.maxlength = attributes.maxlength;
+    if (attributes['confirm-type']) attrs.enterkeyhint = attributes['confirm-type'];
+  } else if (node.type === 'switch') {
+    attrs.type = 'checkbox';
+    attrs.role = 'switch';
+    if (attributes.checked) attrs.checked = true;
+    if (attributes.disabled) attrs.disabled = true;
+    if (attributes.color) style = css(style, `accent-color:${attributes.color}`);
+  } else if (node.type === 'button') {
+    if (attributes.disabled) attrs.disabled = true;
+  } else if (node.type === 'progress') {
+    attrs.max = 100;
+    attrs.value = attributes.percent ?? 0;
+  } else if (node.type === 'scroll-view') {
+    const x = Boolean(attributes['scroll-x']);
+    const y = Boolean(attributes['scroll-y']);
+    style = css(style, `overflow-x:${x ? 'auto' : 'hidden'};overflow-y:${y ? 'auto' : 'hidden'}`);
+  }
+  return { tag, attrs, style, content };
+}
+
+function htmlAttributes(attrs) {
+  return Object.entries(attrs).map(([name, value]) => {
+    if (value == null || value === false) return '';
+    if (value === true) return ` ${name}`;
+    return ` ${name}="${escapeAttribute(value)}"`;
+  }).join('');
+}
+
+function effectiveChildren(node, segments) {
+  return node.segment ? segments?.get(node.id) ?? [] : node.children;
+}
+
+function renderNode(node, assetBase, segments) {
+  if (node.hidden) return '';
+  if (node.type === '#text') return escapeText(node.text);
+  const { tag, attrs, style, content } = describe(node, assetBase);
+  const all = { ...attrs };
+  if (style) all.style = style;
+  if (node.testID) all['data-testid'] = node.testID;
+  const open = `<${tag}${htmlAttributes(all)}>`;
+  if (voidTags.has(tag)) return open;
+  return `${open}${content == null ? effectiveChildren(node, segments).map((child) => renderNode(child, assetBase, segments)).join('') : escapeText(content)}</${tag}>`;
+}
+
+export function renderToHTML(tree, { assetBase = '', segments } = {}) {
+  return tree.map((node) => renderNode(node, assetBase, segments)).join('');
+}
+
+function injectStyle(document) {
+  if (document.head.querySelector('style[data-react-native-weapp]')) return;
+  const style = document.createElement('style');
+  style.setAttribute('data-react-native-weapp', '');
+  style.textContent = stylesheet;
+  document.head.append(style);
+}
+
+export function mountDom(element, container, { document = globalThis.document, assetBase = '' } = {}) {
+  if (!document) throw new Error('mountDom requires a document.');
+  injectStyle(document);
+  const byId = new Map();
+  let seen = new Set();
+
+  function markSeen(node, segments) {
+    seen.add(node.id);
+    for (const child of effectiveChildren(node, segments)) markSeen(child, segments);
+  }
+
+  function createNode(node) {
+    if (node.type === '#text') return document.createTextNode(node.text);
+    return document.createElement(describe(node, assetBase).tag);
+  }
+
+  function sync(node, el, previous) {
+    if (node.type === '#text') {
+      if (el.data !== node.text) el.data = node.text;
+      return;
+    }
+    const { attrs, style } = describe(node, assetBase);
+    if (el.style.cssText !== style) el.style.cssText = style;
+    if (node.testID) el.setAttribute('data-testid', node.testID);
+    else el.removeAttribute('data-testid');
+    if (hosts[node.type]?.events?.length) el.setAttribute('data-node-id', String(node.id));
+    else el.removeAttribute('data-node-id');
+    const old = el.__rnWeappAttrs ?? new Set();
+    const next = new Set(Object.keys(attrs));
+    for (const name of old) if (!next.has(name)) el.removeAttribute(name);
+    for (const [name, value] of Object.entries(attrs)) {
+      if (value == null || value === false) el.removeAttribute(name);
+      else el.setAttribute(name, value === true ? '' : String(value));
+    }
+    el.__rnWeappAttrs = next;
+
+    const attributes = node.attributes ?? {};
+    const before = previous?.attributes ?? {};
+    if ((node.type === 'input' || node.type === 'textarea') && attributes.value != null) {
+      const value = String(attributes.value);
+      if (el.value !== value) el.value = value;
+    }
+    if (node.type === 'switch') el.checked = Boolean(attributes.checked);
+    if (node.type === 'scroll-view') {
+      if (attributes['scroll-top'] !== before['scroll-top']) el.scrollTop = Number(attributes['scroll-top'] ?? 0);
+      if (attributes['scroll-left'] !== before['scroll-left']) el.scrollLeft = Number(attributes['scroll-left'] ?? 0);
+    }
+    if (attributes.focus === true && before.focus !== true) el.focus?.();
+  }
+
+  function update(node, segments) {
+    if (node.hidden) return null;
+    const children = effectiveChildren(node, segments);
+    const segmentChildren = node.segment ? children : undefined;
+    const record = byId.get(node.id);
+    if (record?.node === node && record.segmentChildren === segmentChildren) {
+      markSeen(node, segments);
+      return record.el;
+    }
+    const el = record?.el ?? createNode(node);
+    el.__rnWeappId = node.id;
+    seen.add(node.id);
+    sync(node, el, record?.node);
+    byId.set(node.id, { el, node, segmentChildren });
+    if (node.type !== '#text') reconcile(el, children, segments);
+    return el;
+  }
+
+  function reconcile(parent, children, segments) {
+    const elements = children.map((child) => update(child, segments)).filter(Boolean);
+    const expected = new Set(elements);
+    elements.forEach((el, index) => {
+      const current = parent.childNodes[index];
+      if (current !== el) parent.insertBefore(el, current ?? null);
+    });
+    for (const child of [...parent.childNodes]) {
+      if (!expected.has(child)) child.remove();
+    }
+  }
+
+  let measureQueued = false;
+  const win = document.defaultView ?? globalThis.window;
+
+  function rectOf(el) {
+    return { left: el.offsetLeft ?? 0, top: el.offsetTop ?? 0, width: el.offsetWidth ?? 0, height: el.offsetHeight ?? 0 };
+  }
+
+  function reportElement(id) {
+    const el = byId.get(id)?.el;
+    if (el) root.layout.report(id, rectOf(el));
+  }
+
+  function measurePending() {
+    measureQueued = false;
+    if (!root) return;
+    for (const item of root.layout.pending()) reportElement(item.id);
+  }
+
+  function queueMeasure() {
+    if (measureQueued) return;
+    measureQueued = true;
+    queueMicrotask(measurePending);
+  }
+
+  let root;
+  root = mount(element, (tree, segments) => {
+    seen = new Set();
+    reconcile(container, tree, segments);
+    for (const [id, record] of byId) {
+      if (!seen.has(id)) {
+        record.el.remove();
+        byId.delete(id);
+      }
+    }
+    syncObservers();
+    queueMeasure();
+  });
+
+  let observer;
+  const observed = new Map();
+  function syncObservers() {
+    if (!root || typeof globalThis.ResizeObserver !== 'function') return;
+    observer ??= new globalThis.ResizeObserver((entries) => {
+      for (const entry of entries) reportElement(Number(entry.target.__rnWeappId));
+    });
+    const wanted = new Map();
+    for (const item of root.layout.all()) {
+      const el = byId.get(item.id)?.el;
+      if (el) wanted.set(item.id, el);
+    }
+    for (const [id, el] of observed) {
+      if (!wanted.has(id)) {
+        observer.unobserve(el);
+        observed.delete(id);
+      }
+    }
+    for (const [id, el] of wanted) {
+      if (!observed.has(id)) {
+        observer.observe(el);
+        observed.set(id, el);
+      }
+    }
+  }
+
+  const onResize = () => {
+    for (const item of root?.layout.all() ?? []) reportElement(item.id);
+  };
+  win?.addEventListener?.('resize', onResize);
+  syncObservers();
+  queueMeasure();
+
+  function chain(target) {
+    const start = target?.nodeType === 1 ? target : target?.parentElement;
+    const items = [];
+    for (let el = start?.closest?.('[data-node-id]'); el && container.contains(el); el = el.parentElement?.closest?.('[data-node-id]')) {
+      items.push(el);
+    }
+    return items;
+  }
+
+  function send(target, type, native, detail = {}, bubble = pressTypes.has(type)) {
+    const items = chain(target);
+    if (!items.length) return;
+    const x = native.clientX ?? 0;
+    const y = native.clientY ?? 0;
+    const base = {
+      type, timeStamp: native.timeStamp, detail,
+      changedTouches: [{ pageX: x, pageY: y }],
+      target: { dataset: { nodeId: String(items[0].dataset.nodeId) } },
+    };
+    for (const el of bubble ? items : items.slice(0, 1)) {
+      const id = el.dataset.nodeId;
+      const event = { ...base, currentTarget: { dataset: { nodeId: String(id) } } };
+      const result = root.dispatch(id, event);
+      if (type === 'input' && typeof result === 'string') el.value = result;
+    }
+  }
+
+  const listeners = [];
+  const on = (type, listener, options) => {
+    container.addEventListener(type, listener, options);
+    listeners.push([type, listener, options]);
+  };
+  let suppressClick = false;
+  let press = null;
+  const clearPress = () => {
+    if (press?.timer) clearTimeout(press.timer);
+    press = null;
+  };
+
+  on('click', (event) => {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
+    send(event.target, 'tap', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
+  });
+  on('pointerdown', (event) => {
+    clearPress();
+    const x = event.clientX ?? 0;
+    const y = event.clientY ?? 0;
+    press = { x, y, target: event.target, long: false, timer: setTimeout(() => {
+      if (!press) return;
+      press.long = true;
+      suppressClick = true;
+      send(press.target, 'longpress', event, { x, y });
+    }, 350) };
+    send(event.target, 'touchstart', event, { x, y });
+  });
+  on('pointermove', (event) => {
+    if (!press || Math.hypot((event.clientX ?? 0) - press.x, (event.clientY ?? 0) - press.y) <= 10) return;
+    clearTimeout(press.timer);
+    press.timer = null;
+  });
+  on('pointerup', (event) => {
+    send(event.target, 'touchend', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
+    clearPress();
+  });
+  on('pointercancel', (event) => {
+    send(event.target, 'touchcancel', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
+    clearPress();
+  });
+  on('input', (event) => send(event.target, 'input', event, { value: event.target?.value ?? '' }, false));
+  on('focusin', (event) => send(event.target, 'focus', event, { value: event.target?.value ?? '' }, false));
+  on('focusout', (event) => send(event.target, 'blur', event, { value: event.target?.value ?? '' }, false));
+  on('keydown', (event) => {
+    const host = chain(event.target)[0];
+    const node = byId.get(Number(host?.dataset.nodeId))?.node;
+    if (event.key === 'Enter' && node?.type === 'input') send(event.target, 'confirm', event, { value: event.target?.value ?? '' }, false);
+  });
+  on('change', (event) => {
+    if (event.target?.type === 'checkbox') send(event.target, 'change', event, { value: Boolean(event.target.checked) }, false);
+  });
+  const nearEnd = new Set();
+  on('scroll', (event) => {
+    const host = chain(event.target)[0];
+    const record = byId.get(Number(host?.dataset.nodeId));
+    if (record?.node.type !== 'scroll-view') return;
+    const detail = {
+      scrollLeft: event.target.scrollLeft, scrollTop: event.target.scrollTop,
+      scrollWidth: event.target.scrollWidth, scrollHeight: event.target.scrollHeight,
+    };
+    send(event.target, 'scroll', event, detail, false);
+    const horizontal = Boolean(record.node.attributes?.['scroll-x']);
+    const distance = horizontal
+      ? event.target.scrollWidth - event.target.scrollLeft - event.target.clientWidth
+      : event.target.scrollHeight - event.target.scrollTop - event.target.clientHeight;
+    const threshold = Number(record.node.attributes?.['lower-threshold'] ?? 50);
+    const id = String(host.dataset.nodeId);
+    if (distance <= threshold) {
+      if (!nearEnd.has(id)) {
+        nearEnd.add(id);
+        send(event.target, 'scrolltolower', event, {}, false);
+      }
+    } else {
+      nearEnd.delete(id);
+    }
+  }, true);
+  on('load', (event) => {
+    if (event.target?.tagName === 'IMG') {
+      send(event.target, 'load', event, { width: event.target.naturalWidth || event.target.width || 0, height: event.target.naturalHeight || event.target.height || 0 }, false);
+    }
+  }, true);
+  on('error', (event) => {
+    if (event.target?.tagName === 'IMG') send(event.target, 'error', event, { errMsg: 'Image load failed' }, false);
+  }, true);
+
+  return {
+    unmount() {
+      clearPress();
+      win?.removeEventListener?.('resize', onResize);
+      observer?.disconnect();
+      for (const [type, listener, options] of listeners) container.removeEventListener(type, listener, options);
+      root.unmount();
+      container.replaceChildren();
+      byId.clear();
+    },
+  };
+}

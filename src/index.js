@@ -1,4 +1,6 @@
 export { StyleSheet } from './styles.js';
+export { Dimensions, useWindowDimensions, PixelRatio, Alert, Keyboard, Appearance, useColorScheme, Vibration, ToastAndroid, AppState } from './apis.js';
+export { Animated, Easing, useAnimatedValue } from './animated.js';
 export {
   View, Text, Pressable, ScrollView, Image, ImageBackground, TextInput, Button, Switch,
   ActivityIndicator, ProgressBarAndroid, RefreshControl, TouchableHighlight, TouchableNativeFeedback,

@@ -1,0 +1,187 @@
+import { useEffect, useState } from 'react';
+
+const wxApi = () => typeof wx === 'undefined' ? undefined : wx;
+
+function windowInfo() {
+  const api = wxApi();
+  if (api?.getWindowInfo) return api.getWindowInfo();
+  return {
+    windowWidth: globalThis.innerWidth ?? 375,
+    windowHeight: globalThis.innerHeight ?? 667,
+    screenWidth: globalThis.innerWidth ?? 375,
+    screenHeight: globalThis.innerHeight ?? 667,
+    pixelRatio: globalThis.devicePixelRatio ?? 2,
+  };
+}
+
+export const Dimensions = {
+  get(kind) {
+    const info = windowInfo();
+    return {
+      width: kind === 'screen' ? info.screenWidth : info.windowWidth,
+      height: kind === 'screen' ? info.screenHeight : info.windowHeight,
+      scale: info.pixelRatio ?? 2,
+      fontScale: 1,
+    };
+  },
+  addEventListener(type, callback) {
+    const api = wxApi();
+    if (type !== 'change' || !api?.onWindowResize) return { remove() {} };
+    const handler = () => callback({ window: Dimensions.get('window'), screen: Dimensions.get('screen') });
+    api.onWindowResize(handler);
+    return { remove: () => api.offWindowResize?.(handler) };
+  },
+};
+
+export function useWindowDimensions() {
+  const [dimensions, setDimensions] = useState(() => Dimensions.get('window'));
+  useEffect(() => {
+    const subscription = Dimensions.addEventListener('change', ({ window }) => setDimensions(window));
+    return () => subscription.remove();
+  }, []);
+  return dimensions;
+}
+
+export const PixelRatio = {
+  get: () => Dimensions.get('window').scale,
+  getFontScale: () => 1,
+  getPixelSizeForLayoutSize: (value) => Math.round(value * PixelRatio.get()),
+  roundToNearestPixel: (value) => Math.round(value * PixelRatio.get()) / PixelRatio.get(),
+};
+
+function pressButton(button) {
+  button?.onPress?.();
+}
+
+export const Alert = {
+  alert(title, message, buttons = [], options) {
+    const items = buttons.length ? buttons : [{}];
+    const api = wxApi();
+    if (items.length <= 2) {
+      const cancel = items.length === 2 ? (items.find((button) => button.style === 'cancel') ?? items[0]) : undefined;
+      const confirm = items.length === 2 ? items.find((button) => button !== cancel) : items[0];
+      if (api?.showModal) {
+        api.showModal({
+          title, content: message, showCancel: items.length === 2,
+          cancelText: cancel?.text ?? 'Cancel', confirmText: confirm?.text ?? 'OK',
+          success: (result) => pressButton(result.confirm ? confirm : result.cancel ? cancel : undefined),
+        });
+      } else if (items.length === 2 && globalThis.window?.confirm) {
+        pressButton(globalThis.window.confirm([title, message].filter(Boolean).join('\n')) ? confirm : cancel);
+      } else {
+        globalThis.window?.alert?.([title, message].filter(Boolean).join('\n'));
+        if (items.length === 1) pressButton(confirm);
+      }
+      return;
+    }
+    const choices = items.slice(0, 6);
+    if (api?.showActionSheet) {
+      api.showActionSheet({
+        itemList: choices.map((button) => button.text ?? ''),
+        success: (result) => pressButton(choices[result.tapIndex]),
+        fail: () => options?.onDismiss?.(),
+      });
+    } else {
+      globalThis.window?.alert?.([title, message].filter(Boolean).join('\n'));
+    }
+  },
+};
+
+export const Keyboard = {
+  dismiss() {
+    wxApi()?.hideKeyboard?.();
+  },
+  addListener(type, callback) {
+    const api = wxApi();
+    if (!api?.onKeyboardHeightChange) return { remove() {} };
+    const handler = (event = {}) => {
+      const height = Number(event.height ?? 0);
+      if ((height > 0 && type.endsWith('Show')) || (height === 0 && type.endsWith('Hide'))) {
+        callback(height > 0 ? { endCoordinates: { height } } : undefined);
+      }
+    };
+    api.onKeyboardHeightChange(handler);
+    return { remove: () => api.offKeyboardHeightChange?.(handler) };
+  },
+  removeAllListeners() {},
+};
+
+function webColorScheme() {
+  return globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+export const Appearance = {
+  getColorScheme() {
+    return wxApi()?.getAppBaseInfo?.().theme ?? webColorScheme();
+  },
+  addChangeListener(callback) {
+    const api = wxApi();
+    if (api?.onThemeChange) {
+      const handler = ({ theme } = {}) => callback({ colorScheme: theme ?? 'light' });
+      api.onThemeChange(handler);
+      return { remove: () => api.offThemeChange?.(handler) };
+    }
+    const media = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!media?.addEventListener) return { remove() {} };
+    const handler = () => callback({ colorScheme: webColorScheme() });
+    media.addEventListener('change', handler);
+    return { remove: () => media.removeEventListener?.('change', handler) };
+  },
+};
+
+export function useColorScheme() {
+  const [scheme, setScheme] = useState(() => Appearance.getColorScheme());
+  useEffect(() => {
+    const subscription = Appearance.addChangeListener(({ colorScheme }) => setScheme(colorScheme));
+    return () => subscription.remove();
+  }, []);
+  return scheme;
+}
+
+export const Vibration = {
+  vibrate(pattern) {
+    const api = wxApi();
+    if (!api) return;
+    if (Array.isArray(pattern) || pattern == null || pattern <= 100) api.vibrateShort?.({ type: 'medium' });
+    else api.vibrateLong?.();
+  },
+  cancel() {},
+};
+
+export const ToastAndroid = {
+  SHORT: 0,
+  LONG: 1,
+  show(message, duration) {
+    wxApi()?.showToast?.({ title: message, icon: 'none', duration: duration === ToastAndroid.LONG ? 3500 : 2000 });
+  },
+  showWithGravity(message, duration) {
+    ToastAndroid.show(message, duration);
+  },
+  showWithGravityAndOffset(message, duration) {
+    ToastAndroid.show(message, duration);
+  },
+};
+
+export const AppState = {
+  currentState: 'active',
+  addEventListener(type, callback) {
+    const api = wxApi();
+    if (type !== 'change' || !api?.onAppShow) return { remove() {} };
+    const show = () => {
+      AppState.currentState = 'active';
+      callback('active');
+    };
+    const hide = () => {
+      AppState.currentState = 'background';
+      callback('background');
+    };
+    api.onAppShow(show);
+    api.onAppHide?.(hide);
+    return {
+      remove() {
+        api.offAppShow?.(show);
+        api.offAppHide?.(hide);
+      },
+    };
+  },
+};

@@ -1,0 +1,299 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { dirname, join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { JSDOM } from 'jsdom';
+import { createElement } from 'react';
+import { View } from '../src/primitives.js';
+import { mountDom, renderToHTML } from '../src/web.js';
+
+const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
+const dashboard = fileURLToPath(new URL('../expo-weapp-research/experiments/04-rn-adapter/expo/src/LayoutLab.tsx', import.meta.url));
+const components = fileURLToPath(new URL('../examples/Components.tsx', import.meta.url));
+const run = promisify(execFile);
+
+test('renderToHTML maps host nodes and escapes output', () => {
+  const text = (id, value) => ({ id, type: '#text', testID: '', text: value, style: '', hidden: false, children: [] });
+  const html = renderToHTML([{ id: 1, type: 'view', testID: 'root', text: '', style: 'display:flex', hidden: false, children: [
+    text(2, 'A<&"'),
+    { id: 3, type: 'image', testID: 'img', text: '', style: 'width:10px', hidden: false, attributes: { src: '/assets/a.png', mode: 'aspectFit', 'lazy-load': true }, children: [] },
+    { id: 4, type: 'input', testID: 'in', text: '', style: '', hidden: false, attributes: { value: 'a"b', placeholder: 'x<', type: 'digit', maxlength: -1, 'confirm-type': 'search' }, children: [] },
+    { id: 5, type: 'textarea', testID: 'ta', text: '', style: '', hidden: false, attributes: { value: 'many < lines', placeholder: 'p' }, children: [] },
+    { id: 6, type: 'switch', testID: 'sw', text: '', style: '', hidden: false, attributes: { checked: true, color: 'red', disabled: true }, children: [] },
+    { id: 7, type: 'progress', testID: 'p', text: '', style: '', hidden: false, attributes: { percent: 65 }, children: [] },
+    { id: 8, type: 'scroll-view', testID: 'sc', text: '', style: 'height:10px', hidden: false, attributes: { 'scroll-y': true }, children: [text(9, 'inside')] },
+    { id: 10, type: 'view', testID: 'hidden', text: '', style: '', hidden: true, children: [] },
+  ] }], { assetBase: '/cdn' });
+  assert.equal(html, '<div style="display:flex" data-testid="root">A&lt;&amp;"'
+    + '<img src="/cdn/assets/a.png" loading="lazy" style="width:10px;object-fit:contain" data-testid="img">'
+    + '<input value="a&quot;b" placeholder="x&lt;" type="number" enterkeyhint="search" data-testid="in">'
+    + '<textarea placeholder="p" data-testid="ta">many &lt; lines</textarea>'
+    + '<input type="checkbox" role="switch" checked disabled style="accent-color:red" data-testid="sw">'
+    + '<progress max="100" value="65" data-testid="p"></progress>'
+    + '<div style="height:10px;overflow-x:hidden;overflow-y:auto" data-testid="sc">inside</div></div>');
+  const segmented = renderToHTML([{ id: 20, type: 'view', testID: 'segmented', text: '', style: '', hidden: false, segment: true, children: [] }], {
+    segments: new Map([[20, [text(21, 'segment child')]]]),
+  });
+  assert.equal(segmented, '<div data-testid="segmented">segment child</div>');
+});
+
+test('web build runs pages in jsdom with DOM reuse, events, and hash routes', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-web-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'Probe.tsx'), `
+    import { useState } from 'react';
+    import { View, Text, Pressable } from 'react-native';
+    export default function Probe({ query }) {
+      const [hits, setHits] = useState([]);
+      const record = (id) => setHits((current) => [...current, id]);
+      return <View>
+        <Text testID="query">{query.name}</Text><Text testID="hits">{hits.join(',')}</Text><Text testID="stable">stable</Text>
+        <Pressable testID="update" onPress={() => record('update')}><Text>update</Text></Pressable>
+        <Pressable testID="outer" onPress={() => record('outer')} onPressIn={() => record('outer-start')}>
+          <Pressable testID="inner" onPress={() => record('inner')} onPressIn={() => record('inner-start')}><Text>inner</Text></Pressable>
+          <Text testID="plain">plain</Text>
+        </Pressable>
+      </View>;
+    }
+  `);
+  await writeFile(join(cwd, 'Deep.tsx'), `
+    import { View, Text, Pressable } from 'react-native';
+    import { useState } from 'react';
+    export default function Deep() {
+      const [count, setCount] = useState(0);
+      let content = <View testID="deep-core">
+        <Pressable testID="deep-press" onPress={() => setCount((value) => value + 1)}><Text>press</Text></Pressable>
+        <Text testID="deep-counter">{count}</Text>
+      </View>;
+      for (let index = 0; index < 34; index++) content = <View>{content}</View>;
+      return <><View testID="deep-stable"><Text>stable</Text></View>{content}</>;
+    }
+  `);
+  const config = {
+    pages: {
+      'pages/home/index': dashboard,
+      'pages/components/index': components,
+      'pages/probe/index': './Probe.tsx',
+      'pages/deep/index': './Deep.tsx',
+    },
+    web: true,
+  };
+  const configFile = join(cwd, 'weapp.config.mjs');
+  await writeFile(configFile, `export default ${JSON.stringify(config)};`);
+  await run(process.execPath, [cli, configFile]);
+  const rebuilt = await run(process.execPath, [cli, configFile]);
+  assert.match(rebuilt.stdout, /Web build at /);
+
+  const output = join(cwd, 'dist-web');
+  const html = await readFile(join(output, 'index.html'), 'utf8');
+  const appJs = await readFile(join(output, 'app.js'), 'utf8');
+  assert.match(html, /<title>react-native-weapp<\/title>/);
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/' });
+  t.after(() => dom.window.close());
+  dom.window.eval(appJs);
+  const { document, MouseEvent, Event } = dom.window;
+  const q = (testID) => {
+    const found = document.querySelector(`[data-testid="${testID}"]`);
+    assert.ok(found, `Missing ${testID}`);
+    return found;
+  };
+  const click = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 }));
+  const spanWith = (value) => [...document.querySelectorAll('span')].find((el) => el.textContent === value);
+
+  assert.match(document.body.textContent, /¥2,486/);
+  const store = spanWith('北岛咖啡');
+  assert.ok(store);
+  click(q('period-本周'));
+  assert.match(document.body.textContent, /¥16,842/);
+  assert.equal(spanWith('北岛咖啡'), store);
+  click(q('filter-orders'));
+  assert.match(document.body.textContent, /2 笔订单/);
+  assert.doesNotMatch(document.body.textContent, /冰美式/);
+
+  dom.window.__RN_WEAPP__.navigate('pages/components/index');
+  assert.match(q('local-image').getAttribute('src'), /^assets\/[\da-f]+-swatch\.png$/);
+  const search = q('search-input');
+  search.value = '手冲';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  assert.equal(search.value, '手冲');
+  assert.match(q('products').textContent, /手冲/);
+  assert.doesNotMatch(q('products').textContent, /燕麦/);
+  q('availability').click();
+  assert.equal(q('availability-label').textContent, '营业中');
+  click(q('open-modal'));
+  assert.match(document.body.textContent, /弹层内容/);
+  click(q('close-modal'));
+  assert.doesNotMatch(document.body.textContent, /弹层内容/);
+
+  dom.window.__RN_WEAPP__.navigate('pages/probe/index?name=Alice');
+  assert.equal(q('query').textContent, 'Alice');
+  const innerText = q('inner').querySelector('span');
+  click(innerText);
+  assert.equal(q('hits').textContent, 'inner');
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  click(q('plain'));
+  assert.equal(q('hits').textContent, 'inner,outer');
+  const pointer = (type) => new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 5, clientY: 5 });
+  innerText.dispatchEvent(pointer('pointerdown'));
+  innerText.dispatchEvent(pointer('pointerup'));
+  assert.equal(q('hits').textContent, 'inner,outer,inner-start');
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  q('plain').dispatchEvent(pointer('pointerdown'));
+  q('plain').dispatchEvent(pointer('pointerup'));
+  assert.equal(q('hits').textContent, 'inner,outer,inner-start,outer-start');
+  const stable = q('stable');
+  click(q('update'));
+  assert.equal(q('stable'), stable);
+  assert.match(q('hits').textContent, /update$/);
+
+  dom.window.__RN_WEAPP__.navigate('pages/deep/index');
+  let hostDepth = 0;
+  for (let el = q('deep-press'); el.parentElement; el = el.parentElement) {
+    if (el.parentElement.dataset.nodeId) hostDepth++;
+  }
+  assert.ok(hostDepth >= 34);
+  assert.equal(q('deep-counter').textContent, '0');
+  const deepStable = q('deep-stable');
+  click(q('deep-press'));
+  assert.equal(q('deep-counter').textContent, '1');
+  assert.equal(q('deep-stable'), deepStable);
+
+  await rm(output, { recursive: true, force: true });
+  await mkdir(output);
+  await writeFile(join(output, 'keep.txt'), 'not generated');
+  await assert.rejects(run(process.execPath, [cli, configFile]));
+});
+
+
+test('web mountDom reports onLayout with offset metrics ResizeObserver and resize', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/' });
+  t.after(() => dom.window.close());
+  const sizes = { box: { left: 7, top: 9, width: 100, height: 50 } };
+  for (const [property, key] of [['offsetLeft', 'left'], ['offsetTop', 'top'], ['offsetWidth', 'width'], ['offsetHeight', 'height']]) {
+    Object.defineProperty(dom.window.HTMLElement.prototype, property, {
+      configurable: true,
+      get() { return sizes[this.getAttribute('data-testid')]?.[key] ?? 0; },
+    });
+  }
+  const calls = [];
+  const observers = [];
+  const previousObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; this.elements = new Set(); observers.push(this); }
+    observe(element) { this.elements.add(element); }
+    unobserve(element) { this.elements.delete(element); }
+    disconnect() { this.elements.clear(); }
+  };
+  t.after(() => { globalThis.ResizeObserver = previousObserver; });
+
+  const mounted = mountDom(createElement(View, { testID: 'box', onLayout: (event) => calls.push(event.nativeEvent.layout) }), dom.window.document.getElementById('root'), { document: dom.window.document });
+  await new Promise((resolve) => queueMicrotask(resolve));
+  assert.deepEqual(calls, [{ x: 7, y: 9, width: 100, height: 50 }]);
+  observers[0].callback([{ target: dom.window.document.querySelector('[data-testid="box"]') }]);
+  assert.equal(calls.length, 1);
+  sizes.box.width = 120;
+  dom.window.dispatchEvent(new dom.window.Event('resize'));
+  assert.deepEqual(calls.at(-1), { x: 7, y: 9, width: 120, height: 50 });
+  mounted.unmount();
+  assert.equal(observers[0].elements.size, 0);
+});
+
+test('rpx unit applies only to the WeChat bundle', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-unit-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'Unit.tsx'), `
+    import { View } from 'react-native';
+    export default function Unit() {
+      return <View testID="unit-box" style={{ width: 100, height: 20 }} />;
+    }
+  `);
+  const configFile = join(cwd, 'weapp.config.mjs');
+  await writeFile(configFile, 'export default { pages: { "pages/unit/index": "./Unit.tsx" }, unit: "rpx", web: true };');
+  await run(process.execPath, [cli, configFile]);
+
+  const modules = new Map();
+  let definition;
+  const load = (path) => {
+    if (modules.has(path)) return modules.get(path).exports;
+    const module = { exports: {} };
+    modules.set(path, module);
+    runInNewContext(readFileSync(path, 'utf8'), {
+      module, exports: module.exports, require: (id) => load(resolve(dirname(path), id)),
+      Page: (page) => { definition = page; }, Component: () => {}, console, setTimeout, clearTimeout,
+    }, { filename: path });
+    return module.exports;
+  };
+  load(join(cwd, 'dist-weapp/pages/unit/index.js'));
+  const page = { ...definition, data: { tree: [] }, setData(change) { this.first = change; } };
+  page.onLoad({});
+  assert.match(page.first.tree[0].style, /width:200rpx/);
+  assert.match(page.first.tree[0].style, /height:40rpx/);
+
+  const html = await readFile(join(cwd, 'dist-web/index.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/' });
+  t.after(() => dom.window.close());
+  dom.window.eval(await readFile(join(cwd, 'dist-web/app.js'), 'utf8'));
+  const box = dom.window.document.querySelector('[data-testid="unit-box"]');
+  assert.equal(box.style.width, '100px');
+  assert.equal(box.style.height, '20px');
+});
+
+test('web FlatList windows DOM cells and reuses nodes while scrolling', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-web-list-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'ListPage.tsx'), `
+    import { FlatList, Text, View } from 'react-native';
+    export default function ListPage() {
+      const data = Array.from({ length: 500 }, (_, index) => index);
+      return <FlatList
+        testID="list"
+        data={data}
+        initialNumToRender={10}
+        windowSize={5}
+        getItemLayout={(_, index) => ({ length: 100, offset: index * 100, index })}
+        renderItem={({ item }) => <View testID={'cell-' + item} style={{ height: 100 }}><Text>{item}</Text></View>}
+      />;
+    }
+  `);
+  const configFile = join(cwd, 'weapp.config.mjs');
+  await writeFile(configFile, 'export default { pages: { "pages/list/index": "./ListPage.tsx" }, web: true };');
+  await run(process.execPath, [cli, configFile]);
+
+  const dom = new JSDOM(await readFile(join(cwd, 'dist-web/index.html'), 'utf8'), { runScripts: 'outside-only', url: 'http://localhost/' });
+  t.after(() => dom.window.close());
+  Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get() { return this.getAttribute('data-testid') === 'list' ? 300 : 100; },
+  });
+  Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', {
+    configurable: true,
+    get() { return 300; },
+  });
+  dom.window.eval(await readFile(join(cwd, 'dist-web/app.js'), 'utf8'));
+  await new Promise((resolve) => queueMicrotask(resolve));
+  const { document, Event } = dom.window;
+  const cells = () => document.querySelectorAll('[data-testid^="cell-"]').length;
+  const q = (testID) => document.querySelector(`[data-testid="${testID}"]`);
+  assert.ok(cells() <= 12, `expected a small window, got ${cells()}`);
+  assert.equal(q('cell-499'), null);
+
+  const list = q('list');
+  const reused = q('cell-5');
+  list.scrollTop = 500;
+  Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 50000 });
+  Object.defineProperty(list, 'clientHeight', { configurable: true, value: 300 });
+  list.dispatchEvent(new Event('scroll', { bubbles: true }));
+  assert.equal(q('cell-5'), reused);
+
+  list.scrollTop = 20000;
+  list.dispatchEvent(new Event('scroll', { bubbles: true }));
+  assert.equal(q('cell-0'), null);
+  assert.ok(q('cell-200'));
+  assert.ok(cells() < 100, `expected windowing after scroll, got ${cells()}`);
+});

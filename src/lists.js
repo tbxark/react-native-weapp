@@ -1,43 +1,369 @@
-import { Fragment, createElement, isValidElement } from 'react';
+import { Fragment, createElement, isValidElement, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Dimensions } from './apis.js';
+import { runDiscreteWork } from './renderer.js';
 import { RefreshControl, ScrollView, View } from './primitives.js';
 
 const itemKey = (item, index) => String(item?.key ?? item?.id ?? index);
 const arrayItem = (data, index) => data[index];
 const arrayCount = (data) => data?.length ?? 0;
+const noop = () => {};
 
 function renderSlot(slot, props) {
   if (slot == null || isValidElement(slot)) return slot;
   return createElement(slot, props);
 }
 
-function List({ children, empty, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, onRefresh, refreshing, refreshControl, ...scroll }) {
-  const refresh = refreshControl ?? (onRefresh && createElement(RefreshControl, { onRefresh, refreshing }));
-  return createElement(ScrollView, { ...scroll, refreshControl: refresh },
-    renderSlot(ListHeaderComponent), empty ? renderSlot(ListEmptyComponent) : children, renderSlot(ListFooterComponent));
+function sameRange(a, b) {
+  return a.first === b.first && a.last === b.last;
 }
 
-export function VirtualizedList({ data, getItem = arrayItem, getItemCount = arrayCount, renderItem, keyExtractor = itemKey,
-  ItemSeparatorComponent, numColumns = 1, columnWrapperStyle, ...scroll }) {
-  const count = getItemCount(data);
-  const columns = Number.isInteger(numColumns) && numColumns > 0 && !scroll.horizontal ? numColumns : 1;
-  const rows = [];
-  for (let row = 0; row < count; row += columns) {
-    const items = [];
-    for (let index = row; index < Math.min(row + columns, count); index++) {
-      const item = getItem(data, index);
-      items.push({ key: keyExtractor(item, index), child: renderItem?.({ item, index, separators: { highlight() {}, unhighlight() {}, updateProps() {} } }) });
-    }
-    if (columns === 1) {
-      rows.push(createElement(Fragment, { key: items[0].key }, items[0].child));
+function clampRange(range, count) {
+  if (count <= 0) return { first: 0, last: -1 };
+  const first = Math.max(0, Math.min(count - 1, range.first));
+  const last = Math.max(first - 1, Math.min(count - 1, range.last));
+  return { first, last };
+}
+
+function mergeVisible(current, target) {
+  const visible = { first: target.visibleFirst, last: target.visibleLast };
+  if (visible.last < visible.first) return current;
+  if (visible.last < current.first || visible.first > current.last) return visible;
+  return {
+    first: Math.max(target.first, Math.min(current.first, visible.first)),
+    last: Math.min(target.last, Math.max(current.last, visible.last)),
+  };
+}
+
+function expandRange(current, target, amount) {
+  let before = Math.max(0, current.first - target.first);
+  let after = Math.max(0, target.last - current.last);
+  let growBefore = 0;
+  let growAfter = 0;
+  while (amount > 0 && (before > 0 || after > 0)) {
+    if (before >= after && before > 0) {
+      before -= 1;
+      growBefore += 1;
+    } else if (after > 0) {
+      after -= 1;
+      growAfter += 1;
     } else {
-      rows.push(createElement(View, { key: items[0].key, style: [{ flexDirection: 'row' }, columnWrapperStyle] },
-        items.map(({ key, child }) => createElement(Fragment, { key }, child))));
+      break;
     }
-    if (row + columns < count && ItemSeparatorComponent) {
-      rows.push(createElement(ItemSeparatorComponent, { key: `separator:${items[0].key}`, leadingItem: getItem(data, row + items.length - 1) }));
-    }
+    amount -= 1;
   }
-  return createElement(List, { ...scroll, empty: count === 0 }, rows);
+  return { first: current.first - growBefore, last: current.last + growAfter };
+}
+
+
+const ListCell = memo(function ListCell({ row, makeLayout }) {
+  const onLayout = useMemo(() => row.layoutLength == null ? makeLayout(row.key) : undefined, [row, makeLayout]);
+  return createElement(View, {
+    style: { flexShrink: 0 },
+    onLayout,
+  }, row.render());
+});
+
+function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, ListEmptyComponent,
+  onRefresh, refreshing, refreshControl, initialNumToRender = 10, windowSize = 21, maxToRenderPerBatch = 10,
+  updateCellsBatchingPeriod = 50, onEndReached, onEndReachedThreshold = 2, onViewableItemsChanged,
+  viewabilityConfig, viewabilityConfigCallbackPairs, initialScrollIndex, onScroll, onLayout, horizontal = false,
+  ref, ...scroll }) {
+  const count = rows.length;
+  const initialRow = initialScrollIndex == null ? 0 : Math.max(0, rows.findIndex((row) => row.itemIndexes?.includes(initialScrollIndex)));
+  const firstInitial = initialRow < 0 ? 0 : Math.max(0, initialRow - Math.floor(initialNumToRender / 2));
+  const [range, setRange] = useState(() => clampRange({ first: firstInitial, last: firstInitial + initialNumToRender - 1 }, count));
+  const [offset, setOffset] = useState(0);
+  const fallbackViewport = horizontal ? Dimensions.get('window').width : Dimensions.get('window').height;
+  const [viewport, setViewport] = useState(fallbackViewport);
+  const [, setMeasureVersion] = useState(0);
+  const measuredRef = useRef(new Map());
+  const scrollRef = useRef(null);
+  const timerRef = useRef(null);
+  const endRef = useRef({ length: null, fired: false });
+  const viewabilityRef = useRef(new WeakMap());
+  const didInitialScroll = useRef(false);
+  const interactedRef = useRef(false);
+  const viewportMeasuredRef = useRef(false);
+
+  const keys = useMemo(() => new Set(rows.map((row) => row.key)), [rows]);
+  useEffect(() => {
+    const measured = measuredRef.current;
+    for (const key of [...measured.keys()]) if (!keys.has(key) && key !== '$header' && key !== '$footer') measured.delete(key);
+  }, [keys]);
+
+  const geometry = useMemo(() => {
+    const measured = measuredRef.current;
+    let sum = 0;
+    let number = 0;
+    for (const [key, value] of measured) {
+      if (key.startsWith('$')) continue;
+      sum += value;
+      number += 1;
+    }
+    const average = number ? sum / number : 50;
+    const lengthOf = (row) => row?.layoutLength ?? measured.get(row.key) ?? average;
+    const starts = [];
+    const lengths = [];
+    let cursor = 0;
+    rows.forEach((row, index) => {
+      starts.push(cursor);
+      lengths.push(lengthOf(row));
+      cursor += lengths[index];
+    });
+    return {
+      starts, lengths,
+      rowsLength: cursor,
+      header: measured.get('$header') ?? 0,
+      footer: measured.get('$footer') ?? 0,
+    };
+  });
+
+  const locate = (position) => {
+    if (!count) return 0;
+    const relative = position - geometry.header;
+    for (let index = 0; index < count; index += 1) {
+      if (relative < geometry.starts[index] + geometry.lengths[index]) return index;
+    }
+    return count - 1;
+  };
+
+  const targetFor = (scrollOffset, viewportLength) => {
+    if (!count) return { first: 0, last: -1, visibleFirst: 0, visibleLast: -1 };
+    const overscan = viewportLength * (windowSize - 1) / 2;
+    const visibleFirst = locate(scrollOffset);
+    const visibleLast = locate(scrollOffset + Math.max(0, viewportLength));
+    return clampRangeTarget({
+      first: locate(scrollOffset - overscan),
+      last: locate(scrollOffset + viewportLength + overscan),
+      visibleFirst,
+      visibleLast,
+    });
+  };
+
+  const clampRangeTarget = (target) => ({
+    ...clampRange(target, count),
+    visibleFirst: Math.max(0, Math.min(Math.max(0, count - 1), target.visibleFirst)),
+    visibleLast: Math.max(-1, Math.min(count - 1, target.visibleLast)),
+  });
+
+  const target = useMemo(() => targetFor(offset, viewport), [offset, viewport, geometry, count, windowSize]);
+  const targetKey = `${target.first}:${target.last}:${target.visibleFirst}:${target.visibleLast}`;
+
+  useEffect(() => {
+    if (!interactedRef.current && !viewportMeasuredRef.current) return;
+    setRange((current) => {
+      const merged = clampRange(mergeVisible(current, target), count);
+      return sameRange(current, merged) ? current : merged;
+    });
+  }, [targetKey, count]);
+
+  useLayoutEffect(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (target.first >= range.first && target.last <= range.last) return undefined;
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      runDiscreteWork(() => setRange((current) => {
+        const next = clampRange(expandRange(current, target, maxToRenderPerBatch), count);
+        return sameRange(current, next) ? current : next;
+      }));
+    }, updateCellsBatchingPeriod);
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = null;
+    };
+  }, [targetKey, range.first, range.last, maxToRenderPerBatch, updateCellsBatchingPeriod, count]);
+
+  const totalLength = geometry.header + geometry.rowsLength + geometry.footer;
+  const evaluateEndReached = (scrollOffset = offset) => {
+    if (!onEndReached || viewport <= 0) return;
+    const distance = totalLength - (scrollOffset + viewport);
+    if (endRef.current.length !== totalLength) endRef.current = { length: totalLength, fired: false };
+    if (!endRef.current.fired && distance <= onEndReachedThreshold * viewport) {
+      endRef.current.fired = true;
+      onEndReached({ distanceFromEnd: distance });
+    }
+  };
+
+  useEffect(() => evaluateEndReached(), [totalLength, offset, viewport, onEndReached, onEndReachedThreshold]);
+
+  const handleScroll = (event) => {
+    interactedRef.current = true;
+    const next = horizontal ? event.nativeEvent?.contentOffset?.x ?? 0 : event.nativeEvent?.contentOffset?.y ?? 0;
+    setOffset((current) => current === next ? current : next);
+    const immediate = targetFor(next, viewport);
+    setRange((current) => {
+      const merged = clampRange(mergeVisible(current, immediate), count);
+      return sameRange(current, merged) ? current : merged;
+    });
+    evaluateEndReached(next);
+    onScroll?.(event);
+  };
+
+  const measureKey = useCallback((key) => (event) => {
+    const layout = event.nativeEvent?.layout ?? {};
+    const length = horizontal ? layout.width ?? 0 : layout.height ?? 0;
+    if (measuredRef.current.get(key) !== length) {
+      measuredRef.current.set(key, length);
+      setMeasureVersion((version) => version + 1);
+    }
+  }, [horizontal]);
+
+  const handleListLayout = (event) => {
+    const layout = event.nativeEvent?.layout ?? {};
+    const length = horizontal ? layout.width ?? 0 : layout.height ?? 0;
+    if (length > 0) {
+      viewportMeasuredRef.current = true;
+      setViewport((current) => current === length ? current : length);
+    }
+    onLayout?.(event);
+  };
+
+  const scrollToOffset = ({ offset: next = 0, animated = true } = {}) => {
+    runDiscreteWork(() => scrollRef.current?.scrollTo?.(horizontal ? { x: next, y: 0, animated } : { x: 0, y: next, animated }));
+  };
+  const scrollToIndex = ({ index, animated = true, viewPosition = 0, viewOffset = 0 } = {}) => {
+    const rowIndex = rows.findIndex((row) => row.itemIndexes?.includes(index));
+    if (rowIndex < 0) return;
+    const length = geometry.lengths[rowIndex] ?? 0;
+    const start = geometry.header + geometry.starts[rowIndex];
+    scrollToOffset({ offset: Math.max(0, start - viewPosition * (viewport - length) + viewOffset), animated });
+  };
+
+  useImperativeHandle(ref, () => ({
+    scrollToIndex,
+    scrollToOffset,
+    scrollToEnd(options) { runDiscreteWork(() => scrollRef.current?.scrollToEnd?.(options)); },
+    scrollToItem({ item, animated = true } = {}) {
+      const row = rows.find((candidate) => candidate.items?.includes(item));
+      if (row?.itemIndexes?.length) scrollToIndex({ index: row.itemIndexes[0], animated });
+    },
+    recordInteraction: noop,
+    flashScrollIndicators: noop,
+    getScrollableNode: () => null,
+  }), [rows, geometry, viewport, horizontal]);
+
+  useEffect(() => {
+    if (!didInitialScroll.current && initialScrollIndex != null) {
+      didInitialScroll.current = true;
+      scrollToIndex({ index: initialScrollIndex, animated: false });
+    }
+  }, [initialScrollIndex]);
+
+  useEffect(() => {
+    const pairs = viewabilityConfigCallbackPairs ?? [{ viewabilityConfig: viewabilityConfig ?? {}, onViewableItemsChanged }];
+    if (!pairs.some((pair) => pair.onViewableItemsChanged)) return;
+    const viewportStart = offset;
+    const viewportEnd = offset + viewport;
+    for (const pair of pairs) {
+      if (!pair.onViewableItemsChanged) continue;
+      const config = pair.viewabilityConfig ?? {};
+      const itemThreshold = config.itemVisiblePercentThreshold;
+      const coverageThreshold = config.viewAreaCoveragePercentThreshold;
+      const next = new Map();
+      const entries = [];
+      const trackKeys = [];
+      for (const [rowIndex, row] of rows.entries()) {
+        if (!row.itemIndexes?.length) continue;
+        const start = geometry.header + geometry.starts[rowIndex];
+        const end = start + geometry.lengths[rowIndex];
+        const overlap = Math.max(0, Math.min(end, viewportEnd) - Math.max(start, viewportStart));
+        const itemPercent = end === start ? 0 : overlap / (end - start) * 100;
+        const coverage = viewport ? overlap / viewport * 100 : 0;
+        const viewable = overlap > 0
+          && (itemThreshold == null || itemPercent >= itemThreshold)
+          && (coverageThreshold == null || coverage >= coverageThreshold);
+        for (const [position, itemIndex] of row.itemIndexes.entries()) {
+          const key = row.itemKeys?.[position] ?? `${row.key}:${itemIndex}`;
+          const entry = { item: row.items?.[position], key, index: itemIndex, isViewable: viewable, section: row.section };
+          const trackKey = `${row.key}:${key}`;
+          next.set(trackKey, viewable);
+          trackKeys.push(trackKey);
+          entries.push(entry);
+        }
+      }
+      const previous = viewabilityRef.current.get(pair) ?? new Map();
+      const changed = [];
+      entries.forEach((entry, index) => {
+        if ((previous.get(trackKeys[index]) ?? false) !== entry.isViewable) changed.push(entry);
+      });
+      viewabilityRef.current.set(pair, next);
+      if (changed.length) pair.onViewableItemsChanged({ viewableItems: entries.filter((entry) => entry.isViewable), changed });
+    }
+  });
+
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+
+  const refresh = refreshControl ?? (onRefresh && createElement(RefreshControl, { onRefresh, refreshing }));
+  if (empty) {
+    return createElement(ScrollView, { ...scroll, horizontal, onScroll: handleScroll, onLayout: handleListLayout, refreshControl: refresh, ref: scrollRef },
+      renderSlot(ListHeaderComponent), renderSlot(ListEmptyComponent), renderSlot(ListFooterComponent));
+  }
+
+  const first = Math.max(0, Math.min(range.first, count - 1));
+  const last = Math.max(first - 1, Math.min(range.last, count - 1));
+  const top = count ? geometry.starts[first] : 0;
+  const renderedEnd = count && last >= first ? geometry.starts[last] + geometry.lengths[last] : 0;
+  const bottom = Math.max(0, geometry.rowsLength - renderedEnd);
+  const spacer = (length, key) => length > 0 ? createElement(View, {
+    key,
+    style: horizontal ? { width: length, flexShrink: 0 } : { height: length, flexShrink: 0 },
+  }) : null;
+  const cells = [];
+  for (let index = first; index <= last; index += 1) {
+    const row = rows[index];
+    cells.push(createElement(ListCell, { key: row.key, row, makeLayout: measureKey }));
+  }
+  return createElement(ScrollView, { ...scroll, horizontal, onScroll: handleScroll, onLayout: handleListLayout, refreshControl: refresh, ref: scrollRef },
+    createElement(View, { key: '$header', onLayout: measureKey('$header') }, renderSlot(ListHeaderComponent)),
+    spacer(top, '$top'),
+    cells,
+    spacer(bottom, '$bottom'),
+    createElement(View, { key: '$footer', onLayout: measureKey('$footer') }, renderSlot(ListFooterComponent)));
+}
+
+const separators = { highlight: noop, unhighlight: noop, updateProps: noop };
+
+export function VirtualizedList({ data, getItem = arrayItem, getItemCount = arrayCount, renderItem, keyExtractor = itemKey,
+  ItemSeparatorComponent, numColumns = 1, columnWrapperStyle, ...props }) {
+  const count = getItemCount(data);
+  const columns = Number.isInteger(numColumns) && numColumns > 0 && !props.horizontal ? numColumns : 1;
+  const rows = [];
+  for (let rowStart = 0; rowStart < count; rowStart += columns) {
+    const indexes = [];
+    const items = [];
+    const rowKeys = [];
+    for (let index = rowStart; index < Math.min(rowStart + columns, count); index++) {
+      indexes.push(index);
+      items.push(getItem(data, index));
+      rowKeys.push(String(keyExtractor(getItem(data, index), index)));
+    }
+    const key = rowKeys.join('|');
+    rows.push({
+      key,
+      kind: 'item',
+      itemIndexes: indexes,
+      itemKeys: rowKeys,
+      items,
+      layoutLength: props.getItemLayout ? props.getItemLayout(data, rowStart)?.length : undefined,
+      render() {
+        const rendered = indexes.map((index, position) => renderItem?.({
+          item: items[position], index, separators,
+          key: rowKeys[position],
+        }));
+        const content = columns === 1 ? rendered[0] : createElement(View, { style: [{ flexDirection: 'row' }, columnWrapperStyle] },
+          rendered.map((child, position) => createElement(View, { key: rowKeys[position], style: { flexShrink: 0 } }, child)));
+        return [
+          createElement(Fragment, { key: 'content' }, content),
+          rowStart + columns < count && ItemSeparatorComponent
+            ? createElement(ItemSeparatorComponent, { key: 'separator', leadingItem: items[items.length - 1] })
+            : null,
+        ];
+      },
+    });
+  }
+  return createElement(WindowedList, { ...props, rows, empty: count === 0 });
 }
 
 export function FlatList(props) {
@@ -45,18 +371,36 @@ export function FlatList(props) {
 }
 
 export function SectionList({ sections = [], renderItem, renderSectionHeader, renderSectionFooter, SectionSeparatorComponent,
-  ItemSeparatorComponent, keyExtractor = itemKey, ...scroll }) {
-  const children = sections.map((section, sectionIndex) => {
+  ItemSeparatorComponent, keyExtractor = itemKey, ...props }) {
+  const rows = [];
+  sections.forEach((section, sectionIndex) => {
+    const sectionKey = String(section.key ?? sectionIndex);
+    if (renderSectionHeader) rows.push({ key: `section:${sectionKey}:header`, kind: 'header', section, render: () => renderSectionHeader({ section }) });
     const render = section.renderItem ?? renderItem;
     const getKey = section.keyExtractor ?? keyExtractor;
     const separator = section.ItemSeparatorComponent ?? ItemSeparatorComponent;
-    const items = section.data.map((item, index) => createElement(Fragment, { key: getKey(item, index) },
-      render?.({ item, index, section, separators: { highlight() {}, unhighlight() {}, updateProps() {} } }),
-      index + 1 < section.data.length ? renderSlot(separator, { leadingItem: item, section }) : null));
-    return createElement(Fragment, { key: section.key ?? sectionIndex }, renderSectionHeader?.({ section }), items,
-      renderSectionFooter?.({ section }), sectionIndex + 1 < sections.length ? renderSlot(SectionSeparatorComponent, { section }) : null);
+    section.data.forEach((item, index) => {
+      const key = String(getKey(item, index));
+      rows.push({
+        key: `section:${sectionKey}:item:${key}`,
+        kind: 'item',
+        itemIndexes: [index],
+        itemKeys: [key],
+        items: [item],
+        section,
+        render: () => [
+          createElement(Fragment, { key: 'content' }, render?.({ item, index, section, separators })),
+          index + 1 < section.data.length ? renderSlot(separator, { key: 'separator', leadingItem: item, section }) : null,
+        ],
+      });
+    });
+    if (renderSectionFooter) rows.push({ key: `section:${sectionKey}:footer`, kind: 'footer', section, render: () => renderSectionFooter({ section }) });
+    if (sectionIndex + 1 < sections.length && SectionSeparatorComponent) {
+      rows.push({ key: `section:${sectionKey}:separator`, kind: 'separator', section, render: () => renderSlot(SectionSeparatorComponent, { section }) });
+    }
   });
-  return createElement(List, { ...scroll, empty: sections.length === 0 }, children);
+  if (props.getItemLayout) rows.forEach((row, index) => { row.layoutLength = props.getItemLayout(sections, index)?.length; });
+  return createElement(WindowedList, { ...props, rows, empty: sections.length === 0 });
 }
 
 export const VirtualizedSectionList = SectionList;

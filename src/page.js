@@ -1,48 +1,36 @@
 import { createElement } from 'react';
+import { diffTree } from './diff.js';
 import { mount } from './renderer.js';
-
-const fields = ['testID', 'text', 'style', 'hidden'];
-
-function attributesChanged(before, after) {
-  const keys = Object.keys(after);
-  return keys.length !== Object.keys(before).length || keys.some((key) => before[key] !== after[key]);
-}
-
-function diffChildren(previous, next, path, patch) {
-  if (previous.length !== next.length || previous.some((node, index) => node.id !== next[index].id)) {
-    patch[path] = next;
-    return;
-  }
-  for (let index = 0; index < next.length; index++) {
-    const before = previous[index];
-    const after = next[index];
-    const nodePath = `${path}[${index}]`;
-    for (const field of fields) {
-      if (before[field] !== after[field]) patch[`${nodePath}.${field}`] = after[field];
-    }
-    if (attributesChanged(before.attributes ?? {}, after.attributes ?? {})) {
-      patch[`${nodePath}.attributes`] = after.attributes ?? {};
-    }
-    diffChildren(before.children, after.children, `${nodePath}.children`, patch);
-  }
-}
+import { measureAllLayouts, measureLayouts, publish, registry } from './segments.js';
 
 export function createPage(Screen) {
   return {
     data: { tree: [] },
     onLoad(query = {}) {
       let previous = [];
-      this.weappRoot = mount(createElement(Screen, { query }), (next) => {
-        const patch = {};
-        diffChildren(previous, next, 'tree', patch);
-        if (Object.keys(patch).length) this.setData(patch);
+      const owned = new Set();
+      const holder = { dispatch: (id, event) => this.weappRoot?.dispatch(id, event), page: this };
+      this.weappOwnedSegments = owned;
+      this.weappRoot = mount(createElement(Screen, { query }), (next, segments) => {
+        const flushSegments = publish(holder, segments, owned);
+        const patch = diffTree(previous, next, 'tree');
+        if (Object.keys(patch).length) this.setData(patch, () => measureLayouts(holder, 0, this));
+        flushSegments();
         previous = next;
       });
+      holder.layout = this.weappRoot.layout;
+      if (typeof wx !== 'undefined' && typeof wx.onWindowResize === 'function') {
+        this.weappResizeHandler = () => measureAllLayouts(holder, this);
+        wx.onWindowResize(this.weappResizeHandler);
+      }
     },
     onWeappEvent(event) {
       return this.weappRoot?.dispatch(event.currentTarget.dataset.nodeId, event);
     },
     onUnload() {
+      if (typeof wx !== 'undefined' && this.weappResizeHandler) wx.offWindowResize?.(this.weappResizeHandler);
+      for (const id of this.weappOwnedSegments ?? []) registry.delete(id);
+      this.weappOwnedSegments?.clear();
       this.weappRoot?.unmount();
       delete this.weappRoot;
     },

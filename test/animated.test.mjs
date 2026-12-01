@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createElement, Fragment } from 'react';
+import { Animated, Easing } from '../src/animated.js';
+import { mount } from '../src/renderer.js';
+
+function timers(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  return t.mock.timers;
+}
+
+function advance(clock, duration) {
+  for (let elapsed = 0; elapsed < duration; elapsed += 16) clock.tick(16);
+}
+
+test('timing reaches toValue and stop reports unfinished', (t) => {
+  const clock = timers(t);
+  const value = new Animated.Value(0);
+  let completion;
+  Animated.timing(value, { toValue: 10, duration: 100, easing: Easing.linear }).start((result) => { completion = result; });
+  advance(clock, 132);
+  assert.equal(value.getValue(), 10);
+  assert.deepEqual(completion, { finished: true });
+
+  const stopped = new Animated.Value(0);
+  let stoppedCompletion;
+  const animation = Animated.timing(stopped, { toValue: 10, duration: 100, easing: Easing.linear });
+  animation.start((result) => { stoppedCompletion = result; });
+  clock.tick(32);
+  animation.stop();
+  assert.deepEqual(stoppedCompletion, { finished: false });
+  assert.ok(stopped.getValue() < 10);
+});
+
+test('spring settles near its target', (t) => {
+  const clock = timers(t);
+  const value = new Animated.Value(0);
+  let completion;
+  Animated.spring(value, { toValue: 10, stiffness: 100, damping: 20, mass: 1 }).start((result) => { completion = result; });
+  advance(clock, 5000);
+  assert.ok(Math.abs(value.getValue() - 10) < 0.01);
+  assert.deepEqual(completion, { finished: true });
+});
+
+test('interpolate supports numbers strings clamping and multiple segments', () => {
+  const value = new Animated.Value(0);
+  assert.equal(value.interpolate({ inputRange: [0, 10], outputRange: [0, 100] }).getValue(), 0);
+  value.setValue(5);
+  assert.equal(value.interpolate({ inputRange: [0, 10], outputRange: [0, 100] }).getValue(), 50);
+  value.setValue(0.5);
+  assert.equal(value.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }).getValue(), '180deg');
+  value.setValue(1.5);
+  assert.equal(value.interpolate({ inputRange: [0, 1, 2], outputRange: [0, 10, 30] }).getValue(), 20);
+  value.setValue(3);
+  assert.equal(value.interpolate({ inputRange: [0, 1], outputRange: [0, 10], extrapolate: 'clamp' }).getValue(), 10);
+  assert.equal(value.interpolate({ inputRange: [0, 1], outputRange: [0, 10], extrapolateRight: 'identity' }).getValue(), 3);
+});
+
+test('derived values update listeners and ValueXY exposes transforms', () => {
+  const x = new Animated.Value(2);
+  const sum = Animated.add(x, 3);
+  const product = Animated.multiply(sum, 2);
+  const values = [];
+  product.addListener(({ value }) => values.push(value));
+  assert.equal(product.getValue(), 10);
+  x.setValue(4);
+  assert.equal(product.getValue(), 14);
+  assert.deepEqual(values, [14]);
+  assert.equal(Animated.subtract(x, 1).getValue(), 3);
+  assert.equal(Animated.divide(x, 2).getValue(), 2);
+  assert.equal(Animated.modulo(x, 3).getValue(), 1);
+  const xy = new Animated.ValueXY({ x: 1, y: 2 });
+  assert.equal(xy.getLayout().left.getValue(), 1);
+  assert.equal(xy.getTranslateTransform()[1].translateY.getValue(), 2);
+});
+
+test('sequence parallel stagger loop and event mapping run in order', (t) => {
+  const clock = timers(t);
+  const order = [];
+  const make = (name) => Animated.timing(new Animated.Value(0), { toValue: 1, duration: 16, easing: Easing.linear });
+  const first = make('first');
+  const second = make('second');
+  first.start = ((start) => function (callback) { order.push('first-start'); return start.call(this, callback); })(first.start);
+  second.start = ((start) => function (callback) { order.push('second-start'); return start.call(this, callback); })(second.start);
+  let sequenceDone;
+  Animated.sequence([first, second]).start((result) => { sequenceDone = result; });
+  advance(clock, 100);
+  assert.deepEqual(order, ['first-start', 'second-start']);
+  assert.deepEqual(sequenceDone, { finished: true });
+
+  const a = new Animated.Value(0);
+  const b = new Animated.Value(0);
+  let parallelDone;
+  Animated.parallel([
+    Animated.timing(a, { toValue: 1, duration: 16, easing: Easing.linear }),
+    Animated.timing(b, { toValue: 1, duration: 32, easing: Easing.linear }),
+  ]).start((result) => { parallelDone = result; });
+  advance(clock, 100);
+  assert.deepEqual(parallelDone, { finished: true});
+  assert.equal(a.getValue(), 1);
+  assert.equal(b.getValue(), 1);
+
+  const staggeredStarts = [];
+  const staggered = [0, 1].map(() => {
+    const animation = Animated.timing(new Animated.Value(0), { toValue: 1, duration: 16, easing: Easing.linear });
+    animation.start = ((start) => function (callback) { staggeredStarts.push(Date.now()); return start.call(this, callback); })(animation.start);
+    return animation;
+  });
+  Animated.stagger(50, staggered).start();
+  advance(clock, 100);
+  assert.ok(Math.abs(staggeredStarts[1] - staggeredStarts[0] - 50) <= 16);
+
+  const looped = new Animated.Value(0);
+  let loopDone;
+  Animated.loop(Animated.timing(looped, { toValue: 1, duration: 16, easing: Easing.linear }), { iterations: 2 }).start((result) => { loopDone = result; });
+  advance(clock, 100);
+  assert.deepEqual(loopDone, { finished: true });
+
+  const mapped = new Animated.Value(0);
+  let listened;
+  Animated.event([{ nativeEvent: { contentOffset: { y: mapped } } }], { listener: (event) => { listened = event.nativeEvent.contentOffset.y; } })({ nativeEvent: { contentOffset: { y: 42 } } });
+  assert.equal(mapped.getValue(), 42);
+  assert.equal(listened, 42);
+});
+
+test('Animated.View commits animated styles and unmount removes subscriptions', async (t) => {
+  const clock = timers(t);
+  const writes = [];
+  const opacity = new Animated.Value(0);
+  const element = createElement(Fragment, null,
+    createElement(Animated.View, { testID: 'animated', style: { opacity } }),
+    createElement('view', { testID: 'clean-sibling' }, createElement('text', {}, 'stable')),
+  );
+  const root = mount(element, (tree) => writes.push(tree));
+  await Promise.resolve();
+  const initialCommits = writes.length;
+  let completion;
+  Animated.timing(opacity, { toValue: 1, duration: 64, easing: Easing.linear }).start((result) => { completion = result; });
+  advance(clock, 100);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(writes.length > initialCommits);
+  assert.match(writes.at(-1)[0].style, /opacity:1/);
+  assert.equal(writes.at(-1)[1], writes[0][1]);
+  assert.deepEqual(completion, { finished: true });
+  const commitsBeforeUnmount = writes.length;
+  root.unmount();
+  advance(clock, 100);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(writes.length, commitsBeforeUnmount);
+});

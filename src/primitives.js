@@ -1,10 +1,22 @@
 import { createElement, isValidElement, useEffect, useImperativeHandle, useState } from 'react';
 import { toMiniStyle } from './styles.js';
 
-const viewDefaults = { display: 'flex', flexDirection: 'column', flexShrink: 0, position: 'relative' };
+const viewDefaults = { display: 'flex', flexDirection: 'column', flexShrink: 0, minHeight: 0, minWidth: 0, position: 'relative' };
+const scrollDefaults = { ...viewDefaults, flexGrow: 1, flexShrink: 1 };
 
 export function nativeEvent(event, detail = event.detail ?? {}) {
-  return { type: event.type, timeStamp: event.timeStamp, nativeEvent: detail };
+  let propagationStopped = false;
+  let defaultPrevented = false;
+  const target = event.currentTarget?.dataset?.nodeId;
+  return {
+    type: event.type, timeStamp: event.timeStamp, nativeEvent: detail, target, currentTarget: target,
+    bubbles: false, cancelable: true,
+    persist() {},
+    isPropagationStopped: () => propagationStopped,
+    isDefaultPrevented: () => defaultPrevented,
+    stopPropagation() { propagationStopped = true; },
+    preventDefault() { defaultPrevented = true; },
+  };
 }
 
 function pressEvent(event) {
@@ -12,15 +24,15 @@ function pressEvent(event) {
   return nativeEvent(event, { pageX: touch?.pageX ?? event.detail?.x, pageY: touch?.pageY ?? event.detail?.y });
 }
 
-export function View({ children, style, testID, nativeID }) {
-  return createElement('view', { style: toMiniStyle(style, viewDefaults), testID: testID ?? nativeID }, children);
+export function View({ children, style, testID, nativeID, pointerEvents, onLayout }) {
+  return createElement('view', { style: toMiniStyle([style, pointerEvents && { pointerEvents }], viewDefaults), testID: testID ?? nativeID, onLayout }, children);
 }
 
-export function Text({ children, style, testID, nativeID, selectable, numberOfLines, onPress, onLongPress }) {
+export function Text({ children, style, testID, nativeID, selectable, numberOfLines, onPress, onLongPress, pointerEvents, onLayout }) {
   const lines = numberOfLines > 0 ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: numberOfLines, overflow: 'hidden' } : null;
   return createElement('text', {
-    style: toMiniStyle([style, lines]), testID: testID ?? nativeID,
-    attributes: selectable ? { selectable } : undefined,
+    style: toMiniStyle([style, lines, pointerEvents && { pointerEvents }]), testID: testID ?? nativeID,
+    attributes: selectable ? { selectable } : undefined, onLayout,
     events: onPress || onLongPress ? {
       tap: onPress && ((event) => onPress(pressEvent(event))),
       longpress: onLongPress && ((event) => onLongPress(pressEvent(event))),
@@ -28,7 +40,7 @@ export function Text({ children, style, testID, nativeID, selectable, numberOfLi
   }, children);
 }
 
-export function Pressable({ children, style, testID, nativeID, disabled, onPress, onLongPress, onPressIn, onPressOut }) {
+export function Pressable({ children, style, testID, nativeID, disabled, onPress, onLongPress, onPressIn, onPressOut, pointerEvents, onLayout }) {
   const [pressed, setPressed] = useState(false);
   const state = { pressed: pressed && !disabled };
   const track = typeof style === 'function' || typeof children === 'function' || onPressIn || onPressOut;
@@ -44,7 +56,7 @@ export function Pressable({ children, style, testID, nativeID, disabled, onPress
     touchcancel: track && release,
   };
   return createElement('view', {
-    style: toMiniStyle(typeof style === 'function' ? style(state) : style, viewDefaults), testID: testID ?? nativeID, events,
+    style: toMiniStyle([typeof style === 'function' ? style(state) : style, pointerEvents && { pointerEvents }], viewDefaults), testID: testID ?? nativeID, events, onLayout,
   }, typeof children === 'function' ? children(state) : children);
 }
 
@@ -54,7 +66,8 @@ export function RefreshControl() {
 }
 
 export function ScrollView({ children, style, testID, nativeID, contentContainerStyle, horizontal = false,
-  scrollEnabled = true, contentOffset, onScroll, onEndReached, lowerThreshold, refreshControl, ref }) {
+  scrollEnabled = true, contentOffset, onScroll, onEndReached, lowerThreshold, refreshControl, ref, onLayout,
+  showsVerticalScrollIndicator, showsHorizontalScrollIndicator, bounces, pagingEnabled }) {
   const [position, setPosition] = useState(null);
   useImperativeHandle(ref, () => ({
     scrollTo({ x = 0, y = 0, animated = true } = {}) { setPosition({ x, y, animated }); },
@@ -67,15 +80,19 @@ export function ScrollView({ children, style, testID, nativeID, contentContainer
     ? createElement(View, { style: [horizontal && { flexDirection: 'row', alignSelf: 'flex-start' }, contentContainerStyle] }, children)
     : children;
   return createElement('scroll-view', {
-    style: toMiniStyle(style, viewDefaults), testID: testID ?? nativeID,
+    style: toMiniStyle(style, scrollDefaults), testID: testID ?? nativeID,
     attributes: {
-      'scroll-x': horizontal && scrollEnabled, 'scroll-y': !horizontal && scrollEnabled,
+      'enable-flex': true, 'scroll-x': horizontal && scrollEnabled, 'scroll-y': !horizontal && scrollEnabled,
       'scroll-top': !horizontal ? offset?.y ?? 0 : 0, 'scroll-left': horizontal ? offset?.x ?? 0 : 0,
       'scroll-with-animation': position?.animated ?? false, 'lower-threshold': lowerThreshold ?? 50,
       'refresher-enabled': !horizontal && typeof refresh.onRefresh === 'function',
       'refresher-triggered': Boolean(refresh.refreshing), 'refresher-background': refresh.progressBackgroundColor ?? '#fff',
       'refresher-default-style': refresh.tintColor === '#fff' || refresh.tintColor === 'white' ? 'white' : 'black',
+      enhanced: showsVerticalScrollIndicator !== undefined || showsHorizontalScrollIndicator !== undefined || bounces !== undefined || pagingEnabled !== undefined ? true : undefined,
+      'show-scrollbar': showsVerticalScrollIndicator === false || showsHorizontalScrollIndicator === false ? false : undefined,
+      bounces, 'paging-enabled': pagingEnabled === true ? true : undefined,
     },
+    onLayout,
     events: {
       scroll: onScroll && ((event) => {
         const { scrollLeft = 0, scrollTop = 0, scrollWidth, scrollHeight } = event.detail ?? {};
@@ -96,13 +113,13 @@ function imageSource(source) {
   return first ?? {};
 }
 
-export function Image({ source, src, style, testID, nativeID, resizeMode, loading, onLoadStart, onLoad, onError, onLoadEnd }) {
+export function Image({ source, src, style, testID, nativeID, resizeMode, loading, onLoadStart, onLoad, onError, onLoadEnd, onLayout }) {
   const { uri, width, height } = imageSource(src ?? source);
   const mode = resizeMode ?? 'cover';
   useEffect(() => { if (uri) onLoadStart?.(); }, [uri]);
   return createElement('image', {
     style: toMiniStyle(style, { width, height }), testID: testID ?? nativeID,
-    attributes: { src: uri ?? '', mode: imageModes[mode] ?? 'aspectFill', 'lazy-load': loading === 'lazy' },
+    attributes: { src: uri ?? '', mode: imageModes[mode] ?? 'aspectFill', 'lazy-load': loading === 'lazy' }, onLayout,
     events: {
       load(event) { onLoad?.(nativeEvent(event, { source: { uri, ...event.detail } })); onLoadEnd?.(); },
       error(event) { onError?.(nativeEvent(event, { error: event.detail?.errMsg ?? 'Image load failed' })); onLoadEnd?.(); },
@@ -120,11 +137,11 @@ const confirmTypes = { done: 'done', next: 'next', go: 'go', search: 'search', s
 
 export function TextInput({ value, defaultValue = '', style, testID, nativeID, multiline, editable = true, readOnly,
   placeholder = '', placeholderTextColor, secureTextEntry, keyboardType, inputMode, returnKeyType, enterKeyHint, maxLength,
-  autoFocus = false, onChange, onChangeText, onFocus, onBlur, onSubmitEditing, onEndEditing, onKeyboardHeightChange, ref }) {
+  autoFocus = false, onChange, onChangeText, onFocus, onBlur, onSubmitEditing, onEndEditing, onKeyboardHeightChange, ref, onLayout }) {
   const [local, setLocal] = useState(defaultValue);
   const [focus, setFocus] = useState(autoFocus);
   const controlled = value !== undefined;
-  const textEvent = (event) => nativeEvent(event, { text: event.detail?.value ?? '', target: event.currentTarget.dataset.nodeId });
+  const textEvent = (event) => nativeEvent(event, { text: event.detail?.value ?? '', target: event.currentTarget?.dataset?.nodeId });
   useImperativeHandle(ref, () => ({ focus: () => setFocus(true), blur: () => setFocus(false), clear: () => {
     if (!controlled) setLocal('');
     onChangeText?.('');
@@ -150,6 +167,7 @@ export function TextInput({ value, defaultValue = '', style, testID, nativeID, m
       confirm: onSubmitEditing && ((event) => onSubmitEditing(textEvent(event))),
       keyboardheightchange: onKeyboardHeightChange && ((event) => onKeyboardHeightChange(nativeEvent(event))),
     },
+    onLayout,
   });
 }
 

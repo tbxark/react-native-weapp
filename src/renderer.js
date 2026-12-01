@@ -5,46 +5,141 @@ import { hosts, templateDepth } from './host.js';
 const noop = () => {};
 const hostContext = {};
 let priority = NoEventPriority;
+let nextId = 1;
 
 function createNode(container, type, props, text = '') {
-  return { id: container.nextId++, type, props, text, hidden: false, children: [] };
+  return { id: nextId++, type, props, text, hidden: false, children: [], parent: null, root: container, dirty: true, cache: null, cacheDepth: -1, segmentChildren: undefined };
 }
 
-function serialize(node, events, depth) {
-  if (depth >= templateDepth) {
-    throw new Error(`react-native-weapp supports up to ${templateDepth} levels of rendered nodes`);
-  }
+function markDirty(node) {
+  for (let current = node; current && !current.isContainer; current = current.parent) current.dirty = true;
+}
+
+function updateEvent(node, events) {
   if (node.props.events && !node.hidden) events.set(node.id, node);
+  else events.delete(node.id);
+}
+
+function updateSegment(node, segments) {
+  if (node.segmentChildren) segments.set(node.id, node.segmentChildren);
+  else segments.delete(node.id);
+}
+
+function updateLayout(node, layouts) {
+  if (node.props.onLayout && !node.hidden) layouts.set(node.id, node);
+  else layouts.delete(node.id);
+}
+
+function layoutEvent(node, layout) {
+  let propagationStopped = false;
+  let defaultPrevented = false;
+  const target = String(node.id);
   return {
+    type: 'layout', timeStamp: Date.now(), nativeEvent: { layout }, target, currentTarget: target,
+    bubbles: false, cancelable: true,
+    persist() {},
+    isPropagationStopped: () => propagationStopped,
+    isDefaultPrevented: () => defaultPrevented,
+    stopPropagation() { propagationStopped = true; },
+    preventDefault() { defaultPrevented = true; },
+  };
+}
+
+function joinedText(node) {
+  if (node.type === '#text') return node.text;
+  return node.children.map((child) => joinedText(child)).join('');
+}
+
+function serialize(node, events, depth, segments, owner = 0) {
+  updateEvent(node, events);
+  updateLayout(node, node.root.layouts);
+  node.root.owners.set(node.id, owner);
+  if (!node.dirty && node.cacheDepth === depth) {
+    updateSegment(node, segments);
+    return node.cache;
+  }
+  let children = [];
+  let segment = false;
+  node.segmentChildren = undefined;
+  if (depth % templateDepth === templateDepth - 1 && node.children.length) {
+    if (node.type === 'text') {
+      children = [{ id: -node.id, type: '#text', testID: '', text: joinedText(node), style: '', hidden: false, children: [] }];
+    } else {
+      segment = true;
+      node.segmentChildren = node.children.map((child) => serialize(child, events, 0, segments, node.id));
+    }
+  } else {
+    children = node.children.map((child) => serialize(child, events, depth + 1, segments, owner));
+  }
+  const cache = {
     id: node.id,
     type: node.type,
     testID: node.props.testID ?? '',
     text: node.text,
     style: node.props.style ?? '',
     hidden: node.hidden,
+    cls: node.props.onLayout || node.children.some((child) => child.props.onLayout) ? `rn-l${node.id}` : '',
     ...(node.props.attributes && { attributes: node.props.attributes }),
-    children: node.children.map((child) => serialize(child, events, depth + 1)),
+    ...(segment && { segment: true }),
+    children,
   };
+  node.cache = cache;
+  node.cacheDepth = depth;
+  node.dirty = false;
+  if (node.props.onLayout && !node.hidden) node.root.layoutPending.add(node.id);
+  updateSegment(node, segments);
+  return cache;
+}
+
+function walk(node, visit) {
+  visit(node);
+  for (const child of node.children) walk(child, visit);
 }
 
 function remove(parent, child) {
   const index = parent.children.indexOf(child);
-  if (index !== -1) parent.children.splice(index, 1);
+  if (index === -1) return;
+  const { events } = child.root;
+  parent.children.splice(index, 1);
+  child.parent = null;
+  walk(child, (node) => {
+    events.delete(node.id);
+    child.root.segments.delete(node.id);
+    child.root.layouts.delete(node.id);
+    child.root.owners.delete(node.id);
+    child.root.layoutPending.delete(node.id);
+  });
+  markDirty(parent);
+}
+
+function attach(parent, child, index) {
+  if (child.parent) remove(child.parent, child);
+  child.parent = parent;
+  parent.children.splice(index, 0, child);
+  const { events } = child.root;
+  walk(child, (node) => {
+    updateEvent(node, events);
+    updateSegment(node, child.root.segments);
+    updateLayout(node, child.root.layouts);
+    if (child.root.layouts.has(node.id)) child.root.layoutPending.add(node.id);
+  });
+  markDirty(parent);
 }
 
 function append(parent, child) {
-  remove(parent, child);
-  parent.children.push(child);
+  attach(parent, child, parent.children.length);
 }
 
 function insert(parent, child, sibling) {
   if (child === sibling) return;
-  remove(parent, child);
-  parent.children.splice(parent.children.indexOf(sibling), 0, child);
+  if (child.parent) remove(child.parent, child);
+  const index = parent.children.indexOf(sibling);
+  attach(parent, child, index === -1 ? parent.children.length : index);
 }
 
 function setHidden(node, hidden) {
   node.hidden = hidden;
+  markDirty(node);
 }
 
 const renderer = Reconciler({
@@ -57,10 +152,7 @@ const renderer = Reconciler({
   prepareForCommit: () => null,
   resetAfterCommit(container) {
     if (container.closed) return;
-    const events = new Map();
-    const tree = container.children.map((node) => serialize(node, events, 0));
-    container.events = events;
-    container.write(tree);
+    container.write(container.children.map((node) => serialize(node, container.events, 0, container.segments)), container.segments);
   },
   preparePortalMount: noop,
   createInstance(type, props, container) {
@@ -77,18 +169,30 @@ const renderer = Reconciler({
   insertInContainerBefore: insert,
   removeChild: remove,
   removeChildFromContainer: remove,
-  clearContainer(container) { container.children.length = 0; },
+  clearContainer(container) {
+    for (const child of container.children) {
+      child.parent = null;
+      walk(child, (node) => {
+        container.events.delete(node.id);
+        container.segments.delete(node.id);
+        container.layouts.delete(node.id);
+        container.owners.delete(node.id);
+        container.layoutPending.delete(node.id);
+      });
+    }
+    container.children.length = 0;
+  },
   finalizeInitialChildren: () => false,
   shouldSetTextContent: () => false,
-  commitUpdate(instance, _type, _old, props) { instance.props = props; },
-  commitTextUpdate(instance, _old, text) { instance.text = text; },
+  commitUpdate(instance, _type, _old, props) { instance.props = props; markDirty(instance); },
+  commitTextUpdate(instance, _old, text) { instance.text = text; markDirty(instance); },
   hideInstance: (node) => setHidden(node, true),
   hideTextInstance: (node) => setHidden(node, true),
   unhideInstance: (node) => setHidden(node, false),
   unhideTextInstance: (node) => setHidden(node, false),
   detachDeletedInstance: noop,
-  scheduleTimeout: setTimeout,
-  cancelTimeout: clearTimeout,
+  scheduleTimeout: (callback, delay) => setTimeout(callback, delay),
+  cancelTimeout: (id) => clearTimeout(id),
   noTimeout: -1,
   supportsMicrotasks: true,
   scheduleMicrotask: (callback) => { void Promise.resolve().then(callback); },
@@ -106,33 +210,100 @@ const renderer = Reconciler({
 });
 
 export function mount(element, write) {
-  const container = { children: [], nextId: 1, closed: false, events: new Map(), write };
+  const container = { children: [], closed: false, events: new Map(), segments: new Map(), layouts: new Map(), owners: new Map(), layoutPending: new Set(), write, isContainer: true };
   const report = (error) => { throw error; };
   const root = renderer.createContainer(container, ConcurrentRoot, null, false, null, '', report, report, report, null);
   renderer.updateContainerSync(element, root, null, null);
   renderer.flushSyncWork();
+  const lastHandled = { key: '', node: null };
 
   return {
     dispatch(id, event) {
       const node = container.events.get(Number(id));
       const handler = node?.props.events[event.type];
       if (!handler) return;
+      const key = `${event.type}:${event.timeStamp}`;
+      if (lastHandled.key === key) {
+        for (let current = lastHandled.node?.parent; current; current = current.parent) {
+          if (current === node) return;
+        }
+      }
       const previous = priority;
       priority = DiscreteEventPriority;
       try {
         handler(event);
         renderer.flushSyncWork();
+        lastHandled.key = key;
+        lastHandled.node = node;
         // A native input event can return the controlled value to WeChat.
         if (event.type === 'input' && node.props.controlled) return node.props.attributes.value;
       } finally {
         priority = previous;
       }
     },
+    layout: {
+      pending(owner) {
+        const items = [];
+        for (const id of [...container.layoutPending]) {
+          const node = container.layouts.get(id);
+          if (!node) {
+            container.layoutPending.delete(id);
+            continue;
+          }
+          const nodeOwner = container.owners.get(id) ?? 0;
+          if (owner !== undefined && nodeOwner !== owner) continue;
+          container.layoutPending.delete(id);
+          const parent = node.parent?.isContainer ? null : node.parent;
+          items.push({ id, owner: nodeOwner, parent: parent?.id ?? null, parentOwner: parent ? container.owners.get(parent.id) ?? 0 : 0 });
+        }
+        return items;
+      },
+      all(owner) {
+        return [...container.layouts.keys()].flatMap((id) => {
+          const nodeOwner = container.owners.get(id) ?? 0;
+          if (owner !== undefined && nodeOwner !== owner) return [];
+          const node = container.layouts.get(id);
+          const parent = node.parent?.isContainer ? null : node.parent;
+          return [{ id, owner: nodeOwner, parent: parent?.id ?? null, parentOwner: parent ? container.owners.get(parent.id) ?? 0 : 0 }];
+        });
+      },
+      report(id, rect, parentRect) {
+        const node = container.layouts.get(Number(id));
+        if (!node || !rect) return;
+        const round = (value) => Math.round(value * 100) / 100;
+        const layout = {
+          x: round((rect.left ?? 0) - (parentRect?.left ?? 0)),
+          y: round((rect.top ?? 0) - (parentRect?.top ?? 0)),
+          width: round(rect.width ?? 0),
+          height: round(rect.height ?? 0),
+        };
+        const previous = node.lastLayout;
+        if (previous && previous.x === layout.x && previous.y === layout.y && previous.width === layout.width && previous.height === layout.height) return;
+        node.lastLayout = layout;
+        node.props.onLayout(layoutEvent(node, layout));
+        renderer.flushSyncWork();
+      },
+    },
     unmount() {
       container.closed = true;
       container.events.clear();
+      container.segments.clear();
+      container.layouts.clear();
+      container.owners.clear();
+      container.layoutPending.clear();
       renderer.updateContainerSync(null, root, null, null);
       renderer.flushSyncWork();
     },
   };
+}
+
+export function runDiscreteWork(callback) {
+  const previous = priority;
+  priority = DiscreteEventPriority;
+  try {
+    callback();
+    renderer.flushSyncWork();
+  } finally {
+    priority = previous;
+  }
 }

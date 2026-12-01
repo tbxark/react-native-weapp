@@ -12,8 +12,13 @@ if (configFile === '--help' || configFile === '-h') {
     const configPath = resolve(configFile);
     const { default: config } = await import(pathToFileURL(configPath).href);
     if (!config || typeof config !== 'object') throw new Error('The config must default-export an object.');
-    const output = await buildWeapp(config, dirname(configPath));
+    const cwd = dirname(configPath);
+    const output = await buildWeapp(config, cwd);
     console.log(`WeChat Mini Program built at ${output}`);
+    if (config.web) {
+      const web = config.web === true ? {} : config.web;
+      console.log(`Web build at ${resolve(cwd, web.outDir ?? 'dist-web')}`);
+    }
   } catch (error) {
     console.error(error);
     process.exitCode = 1;
