@@ -1,0 +1,209 @@
+import { createElement, isValidElement, useEffect, useImperativeHandle, useState } from 'react';
+import { toMiniStyle } from './styles.js';
+
+const viewDefaults = { display: 'flex', flexDirection: 'column', flexShrink: 0, position: 'relative' };
+
+export function nativeEvent(event, detail = event.detail ?? {}) {
+  return { type: event.type, timeStamp: event.timeStamp, nativeEvent: detail };
+}
+
+function pressEvent(event) {
+  const touch = event.changedTouches?.[0];
+  return nativeEvent(event, { pageX: touch?.pageX ?? event.detail?.x, pageY: touch?.pageY ?? event.detail?.y });
+}
+
+export function View({ children, style, testID, nativeID }) {
+  return createElement('view', { style: toMiniStyle(style, viewDefaults), testID: testID ?? nativeID }, children);
+}
+
+export function Text({ children, style, testID, nativeID, selectable, numberOfLines, onPress, onLongPress }) {
+  const lines = numberOfLines > 0 ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: numberOfLines, overflow: 'hidden' } : null;
+  return createElement('text', {
+    style: toMiniStyle([style, lines]), testID: testID ?? nativeID,
+    attributes: selectable ? { selectable } : undefined,
+    events: onPress || onLongPress ? {
+      tap: onPress && ((event) => onPress(pressEvent(event))),
+      longpress: onLongPress && ((event) => onLongPress(pressEvent(event))),
+    } : undefined,
+  }, children);
+}
+
+export function Pressable({ children, style, testID, nativeID, disabled, onPress, onLongPress, onPressIn, onPressOut }) {
+  const [pressed, setPressed] = useState(false);
+  const state = { pressed: pressed && !disabled };
+  const track = typeof style === 'function' || typeof children === 'function' || onPressIn || onPressOut;
+  const release = (event) => {
+    setPressed(false);
+    onPressOut?.(pressEvent(event));
+  };
+  const events = disabled ? undefined : {
+    tap: onPress && ((event) => onPress(pressEvent(event))),
+    longpress: onLongPress && ((event) => onLongPress(pressEvent(event))),
+    touchstart: track && ((event) => { setPressed(true); onPressIn?.(pressEvent(event)); }),
+    touchend: track && release,
+    touchcancel: track && release,
+  };
+  return createElement('view', {
+    style: toMiniStyle(typeof style === 'function' ? style(state) : style, viewDefaults), testID: testID ?? nativeID, events,
+  }, typeof children === 'function' ? children(state) : children);
+}
+
+export function RefreshControl() {
+  // ScrollView maps this element's props to its native refresher.
+  return null;
+}
+
+export function ScrollView({ children, style, testID, nativeID, contentContainerStyle, horizontal = false,
+  scrollEnabled = true, contentOffset, onScroll, onEndReached, lowerThreshold, refreshControl, ref }) {
+  const [position, setPosition] = useState(null);
+  useImperativeHandle(ref, () => ({
+    scrollTo({ x = 0, y = 0, animated = true } = {}) { setPosition({ x, y, animated }); },
+    scrollToEnd({ animated = true } = {}) { setPosition({ x: 10_000_000, y: 10_000_000, animated }); },
+  }), []);
+
+  const refresh = isValidElement(refreshControl) && refreshControl.type === RefreshControl ? refreshControl.props : {};
+  const offset = position ?? contentOffset;
+  const content = horizontal || contentContainerStyle != null
+    ? createElement(View, { style: [horizontal && { flexDirection: 'row', alignSelf: 'flex-start' }, contentContainerStyle] }, children)
+    : children;
+  return createElement('scroll-view', {
+    style: toMiniStyle(style, viewDefaults), testID: testID ?? nativeID,
+    attributes: {
+      'scroll-x': horizontal && scrollEnabled, 'scroll-y': !horizontal && scrollEnabled,
+      'scroll-top': !horizontal ? offset?.y ?? 0 : 0, 'scroll-left': horizontal ? offset?.x ?? 0 : 0,
+      'scroll-with-animation': position?.animated ?? false, 'lower-threshold': lowerThreshold ?? 50,
+      'refresher-enabled': !horizontal && typeof refresh.onRefresh === 'function',
+      'refresher-triggered': Boolean(refresh.refreshing), 'refresher-background': refresh.progressBackgroundColor ?? '#fff',
+      'refresher-default-style': refresh.tintColor === '#fff' || refresh.tintColor === 'white' ? 'white' : 'black',
+    },
+    events: {
+      scroll: onScroll && ((event) => {
+        const { scrollLeft = 0, scrollTop = 0, scrollWidth, scrollHeight } = event.detail ?? {};
+        onScroll(nativeEvent(event, { contentOffset: { x: scrollLeft, y: scrollTop }, contentSize: { width: scrollWidth, height: scrollHeight } }));
+      }),
+      scrolltolower: onEndReached && (() => onEndReached({ distanceFromEnd: 0 })),
+      refresherrefresh: refresh.onRefresh,
+    },
+  }, content);
+}
+
+const imageModes = { cover: 'aspectFill', contain: 'aspectFit', stretch: 'scaleToFill', center: 'center' };
+
+function imageSource(source) {
+  const first = Array.isArray(source) ? source[0] : source;
+  if (typeof first === 'string') return { uri: first };
+  if (typeof first === 'number') throw new Error('React Native numeric asset IDs cannot be used in WeChat. Import the image in the WeChat build.');
+  return first ?? {};
+}
+
+export function Image({ source, src, style, testID, nativeID, resizeMode, loading, onLoadStart, onLoad, onError, onLoadEnd }) {
+  const { uri, width, height } = imageSource(src ?? source);
+  const mode = resizeMode ?? 'cover';
+  useEffect(() => { if (uri) onLoadStart?.(); }, [uri]);
+  return createElement('image', {
+    style: toMiniStyle(style, { width, height }), testID: testID ?? nativeID,
+    attributes: { src: uri ?? '', mode: imageModes[mode] ?? 'aspectFill', 'lazy-load': loading === 'lazy' },
+    events: {
+      load(event) { onLoad?.(nativeEvent(event, { source: { uri, ...event.detail } })); onLoadEnd?.(); },
+      error(event) { onError?.(nativeEvent(event, { error: event.detail?.errMsg ?? 'Image load failed' })); onLoadEnd?.(); },
+    },
+  });
+}
+
+export function ImageBackground({ children, style, imageStyle, testID, ...image }) {
+  return createElement(View, { style, testID },
+    createElement(Image, { ...image, style: [{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }, imageStyle] }), children);
+}
+
+const inputTypes = { numeric: 'digit', decimal: 'digit', 'decimal-pad': 'digit', 'number-pad': 'number', 'phone-pad': 'number', tel: 'number' };
+const confirmTypes = { done: 'done', next: 'next', go: 'go', search: 'search', send: 'send' };
+
+export function TextInput({ value, defaultValue = '', style, testID, nativeID, multiline, editable = true, readOnly,
+  placeholder = '', placeholderTextColor, secureTextEntry, keyboardType, inputMode, returnKeyType, enterKeyHint, maxLength,
+  autoFocus = false, onChange, onChangeText, onFocus, onBlur, onSubmitEditing, onEndEditing, onKeyboardHeightChange, ref }) {
+  const [local, setLocal] = useState(defaultValue);
+  const [focus, setFocus] = useState(autoFocus);
+  const controlled = value !== undefined;
+  const textEvent = (event) => nativeEvent(event, { text: event.detail?.value ?? '', target: event.currentTarget.dataset.nodeId });
+  useImperativeHandle(ref, () => ({ focus: () => setFocus(true), blur: () => setFocus(false), clear: () => {
+    if (!controlled) setLocal('');
+    onChangeText?.('');
+  } }), [controlled, onChangeText]);
+
+  return createElement(multiline ? 'textarea' : 'input', {
+    style: toMiniStyle(style), testID: testID ?? nativeID, controlled,
+    attributes: {
+      value: controlled ? value : local, placeholder, 'placeholder-style': toMiniStyle({ color: placeholderTextColor }),
+      disabled: !editable || Boolean(readOnly), maxlength: maxLength ?? -1, focus,
+      'confirm-type': confirmTypes[enterKeyHint ?? returnKeyType] ?? 'done', 'adjust-position': true,
+      ...(multiline ? { 'show-confirm-bar': false } : { type: inputTypes[inputMode ?? keyboardType] ?? 'text', password: Boolean(secureTextEntry) }),
+    },
+    events: {
+      input(event) {
+        const change = textEvent(event);
+        if (!controlled) setLocal(change.nativeEvent.text);
+        onChange?.(change);
+        onChangeText?.(change.nativeEvent.text);
+      },
+      focus(event) { setFocus(true); onFocus?.(textEvent(event)); },
+      blur(event) { setFocus(false); const change = textEvent(event); onBlur?.(change); onEndEditing?.(change); },
+      confirm: onSubmitEditing && ((event) => onSubmitEditing(textEvent(event))),
+      keyboardheightchange: onKeyboardHeightChange && ((event) => onKeyboardHeightChange(nativeEvent(event))),
+    },
+  });
+}
+
+export function Switch({ value = false, onValueChange, onChange, disabled = false, trackColor, style, testID, nativeID }) {
+  return createElement('switch', {
+    style: toMiniStyle(style), testID: testID ?? nativeID,
+    attributes: { checked: value, disabled, color: trackColor?.true ?? '#07c160' },
+    events: disabled ? undefined : { change(event) {
+      const checked = Boolean(event.detail?.value);
+      onChange?.(nativeEvent(event, { value: checked }));
+      onValueChange?.(checked);
+    } },
+  });
+}
+
+export function Button({ title, onPress, disabled = false, color = '#1976d2', testID }) {
+  return createElement('button', {
+    style: toMiniStyle({ backgroundColor: color, color: '#fff' }), testID,
+    attributes: { disabled, 'hover-class': 'button-hover' },
+    events: disabled || !onPress ? undefined : { tap: (event) => onPress(pressEvent(event)) },
+  }, title);
+}
+
+export function ActivityIndicator({ animating = true, hidesWhenStopped = true, color = '#1976d2', size = 'small', style, testID }) {
+  if (!animating && hidesWhenStopped) return null;
+  const diameter = typeof size === 'number' ? size : size === 'large' ? 36 : 20;
+  return createElement(View, { style: [{ alignItems: 'center', justifyContent: 'center' }, style], testID },
+    createElement(View, { style: { width: diameter, height: diameter, borderWidth: 2, borderColor: 'transparent',
+      borderTopColor: color, borderRightColor: color, borderRadius: diameter / 2, boxSizing: 'border-box',
+      animation: animating ? 'rn-weapp-spin 0.8s linear infinite' : undefined } }));
+}
+
+export function ProgressBarAndroid({ progress = 0, indeterminate = true, color = '#1976d2', style, testID }) {
+  if (indeterminate) return createElement(ActivityIndicator, { color, style, testID });
+  return createElement('progress', {
+    style: toMiniStyle(style), testID,
+    attributes: { percent: Math.max(0, Math.min(100, progress * 100)), 'stroke-width': 4, activeColor: color, backgroundColor: '#ebebeb', 'show-info': false },
+  });
+}
+
+export function TouchableOpacity({ activeOpacity = 0.2, style, ...props }) {
+  return createElement(Pressable, { ...props, style: ({ pressed }) => [style, pressed && { opacity: activeOpacity }] });
+}
+
+export function TouchableHighlight({ activeOpacity = 0.85, underlayColor = '#000', style, children, ...props }) {
+  return createElement(Pressable, { ...props, style: ({ pressed }) => [style, pressed && { backgroundColor: underlayColor }] },
+    ({ pressed }) => createElement(View, { style: pressed && { opacity: activeOpacity } }, children));
+}
+
+export function TouchableNativeFeedback({ background, underlayColor, ...props }) {
+  return createElement(TouchableHighlight, { ...props, underlayColor: underlayColor ?? background?.color });
+}
+TouchableNativeFeedback.Ripple = (color) => ({ color });
+TouchableNativeFeedback.SelectableBackground = () => ({});
+TouchableNativeFeedback.SelectableBackgroundBorderless = () => ({});
+TouchableNativeFeedback.canUseNativeForeground = () => false;
+export const TouchableWithoutFeedback = Pressable;

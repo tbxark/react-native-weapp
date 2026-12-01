@@ -1,0 +1,8 @@
+{
+  "expo": {
+    "name": "Expo WeApp PoC",
+    "slug": "expo-weapp-poc",
+    "platforms": ["ios", "android", "web"],
+    "web": { "bundler": "metro", "output": "single" }
+  }
+}

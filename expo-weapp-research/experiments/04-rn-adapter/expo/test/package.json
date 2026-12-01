@@ -1,0 +1,7 @@
+{
+  "name": "expo-weapp-web-test",
+  "private": true,
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
+}

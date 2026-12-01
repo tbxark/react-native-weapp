@@ -1,0 +1,14 @@
+{
+  "name": "expo-weapp-reconciler-control",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs router-native && node build.mjs router-single && node build.mjs expo-module && node build.mjs layout && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.0",
+    "react-reconciler": "0.34.0",
+    "rolldown": "1.2.19"
+  }
+}

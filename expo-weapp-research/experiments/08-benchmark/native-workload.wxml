@@ -1,0 +1,8 @@
+<view>
+  <text>Count: {{ count }}</text>
+  <view bindtap="increment"><text>Increment</text></view>
+  <view bindtap="showList"><text>Show 100 rows</text></view>
+  <view>
+    <view wx:for="{{ rows }}" wx:key="*this"><text>{{ item }}</text></view>
+  </view>
+</view>

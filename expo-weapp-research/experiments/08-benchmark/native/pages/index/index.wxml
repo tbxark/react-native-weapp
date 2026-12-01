@@ -1,0 +1,6 @@
+<view class="container">
+  <text>Count: {{ count }}</text>
+  <view class="button" bindtap="increment"><text>Increment</text></view>
+  <view class="button" bindtap="readWidth"><text>Read wx.getWindowInfo</text></view>
+  <text wx:if="{{ width !== null }}">Native width: {{ width }}</text>
+</view>

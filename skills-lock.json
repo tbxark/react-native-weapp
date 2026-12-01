@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "skills": {
+    "wechatide-skill": {
+      "source": "../../../../../Applications/wechatwebdevtools.app/Contents/Resources/app.asar.unpacked/wechatide-skill",
+      "sourceType": "local",
+      "computedHash": "d13b8657a80510a9cd917da1b39d0804f8a63908ed59a216da8cd5fdd20e8a72"
+    }
+  }
+}

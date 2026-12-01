@@ -1,0 +1,8 @@
+node_modules/
+.expo/
+.taro/
+dist/
+dist-*/
+**/weapp/src/proof/
+**/weapp/src/app.config.ts
+project.private.config.json
