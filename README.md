@@ -233,7 +233,7 @@ Web 路由使用 `#/pages/index/index?name=x` 形式的 hash。Web 路由切换�
 
 `View`、`Text`、`Image`、`ScrollView`、`TextInput`、`Pressable` 及 Touchable 系列支持 `onLayout`。首次渲染和测量矩形变化（按两位小数去重）时回调；父节点能在同一次微信选择器查询中测量时，`x`、`y` 相对父宿主节点，否则相对页面 viewport。重新测量发生在相关 React 提交完成渲染后以及窗口尺寸变化时。微信端已知限制：仅由兄弟或祖先布局引起、且节点自身子树没有 React 变化的尺寸变化不会触发重新测量。浏览器端使用 `offset*` 几何值、`ResizeObserver` 和窗口 `resize`；因为宿主视图默认 `position:relative`，`offsetLeft/Top` 通常就是父相对坐标。
 
-`scrollToIndex` 的正 `viewOffset` 会让目标项相对于 `viewPosition` 定位点沿滚动轴远离可视区域起点。
+`scrollToIndex` 和 `scrollToItem` 都支持 `viewPosition` 与 `viewOffset`。正 `viewOffset` 会让目标项沿滚动轴远离可视区域起点。`initialScrollIndex` 会等目标项存在后再执行首次滚动。
 
 列表窗口化先按 `initialNumToRender` 渲染，再根据 viewport 和 `windowSize` 扩展；不可视区域用估算尺寸占位，测量到单元格后修正。估算尺寸被实测尺寸纠正时可能出现滚动锚定抖动，固定尺寸列表可用 `getItemLayout` 提供每行的 `length` 与 `offset`。偏移量从数据区起点算起，列表头单独测量。相邻偏移量之间的空间计入行占用尺寸，可包含分隔线或留白。`onEndReached` 在 JS 中按估算内容长度计算，不再依赖原生 `scrolltolower`；`scrollEventThrottle` 目前忽略，`minimumViewTime` 和 `waitForInteraction` 可见性配置也忽略。
 

@@ -182,7 +182,7 @@ export interface ListHandle {
   scrollToIndex(options: { index: number; animated?: boolean; viewPosition?: number; viewOffset?: number }): void;
   scrollToOffset(options: { offset: number; animated?: boolean }): void;
   scrollToEnd(options?: { animated?: boolean }): void;
-  scrollToItem<T = unknown>(options: { item: T; animated?: boolean }): void;
+  scrollToItem<T = unknown>(options: { item: T; animated?: boolean; viewPosition?: number; viewOffset?: number }): void;
   recordInteraction(): void;
   flashScrollIndicators(): void;
   getScrollableNode(): null;

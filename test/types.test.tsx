@@ -9,6 +9,7 @@ const list = <FlatList ref={listRef} data={rows} renderItem={({ item }) => <Text
 const scrollView = <ScrollView ref={scrollRef}>{list}</ScrollView>;
 
 listRef.current?.scrollToIndex({ index: 0 });
+listRef.current?.scrollToItem({ item: rows[0], viewPosition: 0.5, viewOffset: 10 });
 scrollRef.current?.scrollTo({ y: 10 });
 mountDom(scrollView, document.createElement('div')).unmount();
 

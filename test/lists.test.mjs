@@ -161,6 +161,40 @@ test('getItemLayout offsets govern list spacers, visibility and scroll targets',
   assert.equal(scroll().attributes['scroll-top'], 450);
 });
 
+test('scrollToItem aligns the actual row in a later section', async (t) => {
+  const ref = { current: null };
+  const { api, nodes, tree } = mountTree(createElement(SectionList, {
+    ref, sections: [{ data: ['a', 'b'] }, { data: ['c', 'd'] }], renderItem: renderCell,
+    getItemLayout: (_, index) => ({ length: 40, offset: index * 60, index }),
+  }));
+  t.after(() => api.unmount());
+  reportMeasurements(api, tree(), { viewport: 100 });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  ref.current.scrollToItem({ item: 'd', animated: false, viewPosition: 0.5, viewOffset: 10 });
+  assert.equal(nodes().find(({ type }) => type === 'scroll-view').attributes['scroll-top'], 140);
+});
+
+test('initialScrollIndex is applied when data arrives after an empty mount', async (t) => {
+  function Probe() {
+    const [items, setItems] = useState([]);
+    return createElement(View, null,
+      createElement(Pressable, { testID: 'load', onPress: () => setItems(data(40)) }),
+      createElement(FlatList, {
+        data: items, renderItem: renderCell, initialScrollIndex: 12, initialNumToRender: 4, windowSize: 1,
+        getItemLayout: (_, index) => ({ length: 100, offset: index * 100, index }),
+      }),
+    );
+  }
+  const { api, nodes } = mountTree(createElement(Probe));
+  t.after(() => api.unmount());
+  await new Promise((resolve) => setImmediate(resolve));
+  api.dispatch(nodes().find(({ testID }) => testID === 'load').id, { type: 'tap', timeStamp: 1 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes().find(({ type }) => type === 'scroll-view').attributes['scroll-top'], 1200);
+  assert.ok(nodes().some(({ testID }) => testID === 'cell-12'));
+});
+
 test('FlatList viewability and content-length rearming work', async () => {
   const viewable = [];
   const ends = [];

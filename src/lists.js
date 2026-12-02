@@ -69,9 +69,10 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   viewabilityConfig, viewabilityConfigCallbackPairs, initialScrollIndex, onScroll, onLayout, horizontal = false,
   ref, ...scroll }) {
   const count = rows.length;
-  const initialRow = initialScrollIndex == null ? 0 : Math.max(0, rows.findIndex((row) => row.itemIndexes?.includes(initialScrollIndex)));
-  const firstInitial = initialRow < 0 ? 0 : Math.max(0, initialRow - Math.floor(initialNumToRender / 2));
-  const [range, setRange] = useState(() => clampRange({ first: firstInitial, last: firstInitial + initialNumToRender - 1 }, count));
+  const initialRow = initialScrollIndex == null ? -1 : rows.findIndex((row) => row.itemIndexes?.includes(initialScrollIndex));
+  const firstInitial = Math.max(0, initialRow - Math.floor(initialNumToRender / 2));
+  const initialRange = () => clampRange({ first: firstInitial, last: firstInitial + initialNumToRender - 1 }, count);
+  const [range, setRange] = useState(initialRange);
   const [offset, setOffset] = useState(0);
   const fallbackViewport = horizontal ? Dimensions.get('window').width : Dimensions.get('window').height;
   const [viewport, setViewport] = useState(fallbackViewport);
@@ -223,8 +224,7 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   const scrollToOffset = ({ offset: next = 0, animated = true } = {}) => {
     runDiscreteWork(() => scrollRef.current?.scrollTo?.(horizontal ? { x: next, y: 0, animated } : { x: 0, y: next, animated }));
   };
-  const scrollToIndex = ({ index, animated = true, viewPosition = 0, viewOffset = 0 } = {}) => {
-    const rowIndex = rows.findIndex((row) => row.itemIndexes?.includes(index));
+  const scrollToRow = (rowIndex, { animated = true, viewPosition = 0, viewOffset = 0 }) => {
     if (rowIndex < 0) return;
     const length = geometry.lengths[rowIndex] ?? 0;
     const start = geometry.header + geometry.starts[rowIndex];
@@ -232,12 +232,13 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   };
 
   useImperativeHandle(ref, () => ({
-    scrollToIndex,
+    scrollToIndex({ index, ...options } = {}) {
+      scrollToRow(rows.findIndex((row) => row.itemIndexes?.includes(index)), options);
+    },
     scrollToOffset,
     scrollToEnd(options) { runDiscreteWork(() => scrollRef.current?.scrollToEnd?.(options)); },
-    scrollToItem({ item, animated = true } = {}) {
-      const row = rows.find((candidate) => candidate.items?.includes(item));
-      if (row?.itemIndexes?.length) scrollToIndex({ index: row.itemIndexes[0], animated });
+    scrollToItem({ item, ...options } = {}) {
+      scrollToRow(rows.findIndex((row) => row.items?.includes(item)), options);
     },
     recordInteraction: noop,
     flashScrollIndicators: noop,
@@ -245,11 +246,13 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   }), [rows, geometry, viewport, horizontal]);
 
   useEffect(() => {
-    if (!didInitialScroll.current && initialScrollIndex != null) {
-      didInitialScroll.current = true;
-      scrollToIndex({ index: initialScrollIndex, animated: false });
-    }
-  }, [initialScrollIndex]);
+    if (didInitialScroll.current || initialRow < 0) return;
+    didInitialScroll.current = true;
+    const start = geometry.header + geometry.starts[initialRow];
+    setOffset(start);
+    setRange(initialRange());
+    scrollToOffset({ offset: start, animated: false });
+  }, [initialRow]);
 
   useEffect(() => {
     const pairs = viewabilityConfigCallbackPairs ?? [{ viewabilityConfig: viewabilityConfig ?? {}, onViewableItemsChanged }];
