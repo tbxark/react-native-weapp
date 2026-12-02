@@ -358,6 +358,64 @@ test('file path operations preserve roots and resolve relative segments consiste
   assert.deepEqual(Paths.parse('wxfile://usr/photos/../.keep'), { root: 'wxfile://usr', dir: 'wxfile://usr', base: '.keep', ext: '', name: '.keep' });
 });
 
+test('File.copy and File.move use the source name when given a Directory', async () => {
+  await withWx(fileWx(), async () => {
+    const source = new File(Paths.document, 'report.txt');
+    source.writeSync('source');
+    const original = source.uri;
+    const target = new File(Paths.cache, source.name);
+    target.writeSync('existing');
+
+    assert.throws(() => source.copy(Paths.cache), { code: 'ERR_FILESYSTEM_FILE_EXISTS' });
+    assert.throws(() => source.move(target), { code: 'ERR_FILESYSTEM_FILE_EXISTS' });
+    assert.equal(source.uri, original);
+    assert.equal(source.textSync(), 'source');
+    assert.equal(target.textSync(), 'existing');
+
+    const copied = source.copy(Paths.cache, { overwrite: true });
+    assert.equal(copied.uri, target.uri);
+    assert.equal(copied.textSync(), 'source');
+    assert.equal(source.uri, original);
+
+    target.writeSync('another existing file');
+    const moved = source.move(Paths.cache, { overwrite: true });
+    assert.equal(moved.uri, target.uri);
+    assert.equal(source.uri, target.uri);
+    assert.equal(source.textSync(), 'source');
+    assert.equal(new File(original).exists, false);
+  });
+});
+
+test('file relocation validates both paths and keeps the source URI on rename failure', async () => {
+  const wx = fileWx();
+  await withWx(wx, async () => {
+    const source = new File(Paths.document, 'report.txt');
+    const missing = new Directory(Paths.document, 'missing');
+    const target = new File(missing, 'report.txt');
+    for (const method of ['copy', 'move']) {
+      assert.throws(() => source[method](target), { code: 'ERR_FILESYSTEM_FILE_NOT_FOUND' });
+      assert.equal(missing.exists, false);
+    }
+
+    source.writeSync('source');
+    for (const method of ['copy', 'move']) {
+      assert.throws(() => source[method](missing), { code: 'ERR_FILESYSTEM_DIRECTORY_NOT_FOUND' });
+      assert.throws(() => source[method](new File(Paths.document, 'cache', '..', source.name), { overwrite: true }),
+        { code: 'ERR_FILESYSTEM_INVALID_DESTINATION' });
+      assert.throws(() => source[method](new File(Paths.cache), { overwrite: true }),
+        { code: 'ERR_FILESYSTEM_INVALID_DESTINATION' });
+    }
+
+    const existing = new File(Paths.cache, 'existing.txt');
+    existing.writeSync('existing');
+    wx.getFileSystemManager().renameSync = () => { throw new Error('rename failed'); };
+    assert.throws(() => source.move(existing, { overwrite: true }), /rename failed/);
+    assert.equal(source.uri, Paths.join(Paths.document, 'report.txt'));
+    assert.equal(source.textSync(), 'source');
+    assert.equal(existing.textSync(), 'existing');
+  });
+});
+
 test('downloads reject HTTP errors and preserve successful response status', async () => {
   const wx = fileWx();
   wx.files.set('wxfile://tmp/response', { data: 'downloaded', encoding: 'utf8' });

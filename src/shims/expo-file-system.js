@@ -123,6 +123,28 @@ function ensureParent(uri) {
     try { fs().mkdirSync(parent, false); } catch { /* exists */ }
   }
 }
+
+function prepareFileDestination(source, destination, overwrite) {
+  if (!source.exists) throw fsError('ERR_FILESYSTEM_FILE_NOT_FOUND', `File does not exist: ${source.uri}`);
+
+  let target = destination;
+  if (destination instanceof Directory) {
+    if (!destination.exists) {
+      throw fsError('ERR_FILESYSTEM_DIRECTORY_NOT_FOUND', `Directory does not exist: ${destination.uri}`);
+    }
+    target = new File(destination, source.name);
+  } else if (!(destination instanceof File)) {
+    target = new File(destination);
+  }
+
+  if (Paths.normalize(source) === Paths.normalize(target)) {
+    throw fsError('ERR_FILESYSTEM_INVALID_DESTINATION', `File destination matches the source: ${source.uri}`);
+  }
+  assertFileDestination(target.uri, overwrite);
+  ensureParent(target.uri);
+  return target;
+}
+
 function bytesOf(value) {
   if (value instanceof Uint8Array) return value;
   if (typeof value === 'string') return base64ToBytes(value);
@@ -228,15 +250,12 @@ export class File {
     return new Uint8Array(data ?? []);
   }
   copy(destination, { overwrite = false } = {}) {
-    const target = destination instanceof File ? destination : new File(destination);
-    assertFileDestination(target.uri, overwrite);
-    ensureParent(target.uri);
+    const target = prepareFileDestination(this, destination, overwrite);
     fs().copyFileSync(this.uri, target.uri);
     return target;
   }
-  move(destination) {
-    const target = destination instanceof File ? destination : new File(destination);
-    ensureParent(target.uri);
+  move(destination, { overwrite = false } = {}) {
+    const target = prepareFileDestination(this, destination, overwrite);
     fs().renameSync(this.uri, target.uri);
     this.uri = target.uri;
     return target;
