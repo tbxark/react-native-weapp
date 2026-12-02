@@ -10,7 +10,7 @@ export function createPage(Screen, options = {}) {
     onLoad(query = {}) {
       let previous = [];
       const owned = new Set();
-      const holder = { page: this, closed: false };
+      const holder = { page: this, closed: false, pageLayout: { write: 0, completed: 0, snapshot: [] } };
       // Commits of one turn are applied together: an effect that sets state
       // right after a commit, or several updates inside one event, would
       // otherwise cross to the render layer once per commit. The initial
@@ -28,7 +28,13 @@ export function createPage(Screen, options = {}) {
         const paths = Object.keys(patch).length;
         if (paths) {
           if (observer) emitMetric(observer, { kind: 'setData', scope: 'page', paths, bytes: metricBytes(patch) });
-          this.setData(patch, () => measureLayouts(holder, 0, this));
+          const measurement = { sequence: ++holder.pageLayout.write, items: holder.layout.all(0) };
+          this.setData(patch, () => {
+            if (holder.closed || measurement.sequence < holder.pageLayout.completed) return;
+            holder.pageLayout.completed = measurement.sequence;
+            holder.pageLayout.snapshot = measurement.items;
+            measureLayouts(holder, 0, this);
+          });
         }
         flushSegments();
         previous = next;
@@ -68,7 +74,10 @@ export function createPage(Screen, options = {}) {
       return this.weappHolder?.dispatch(event.currentTarget.dataset.nodeId, event);
     },
     onUnload() {
-      if (this.weappHolder) this.weappHolder.closed = true;
+      if (this.weappHolder) {
+        this.weappHolder.closed = true;
+        this.weappHolder.pageLayout.snapshot = [];
+      }
       if (typeof wx !== 'undefined' && this.weappResizeHandler) wx.offWindowResize?.(this.weappResizeHandler);
       for (const id of this.weappOwnedSegments ?? []) registry.delete(id);
       this.weappOwnedSegments?.clear();

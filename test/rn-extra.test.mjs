@@ -50,6 +50,99 @@ test('Image statics resolve assets and use wx image information', async () => {
   assert.deepEqual(await rn.Image.queryCache(), {});
 });
 
+test('Image size methods return dimension-only promises without a success callback', async () => {
+  const previous = wx.getImageInfo;
+  const requests = [];
+  wx.getImageInfo = (options) => {
+    requests.push(options);
+    options.success({ width: 20, height: 10, path: 'local', errMsg: 'ok', orientation: 'up' });
+  };
+  try {
+    assert.deepEqual(await rn.Image.getSize('u'), { width: 20, height: 10 });
+    assert.deepEqual(await rn.Image.getSize('u', null), { width: 20, height: 10 });
+    assert.deepEqual(await rn.Image.getSizeWithHeaders('u', { Authorization: 'secret' }), { width: 20, height: 10 });
+    assert.equal(requests.length, 3);
+    for (const request of requests) {
+      assert.equal(request.src, 'u');
+      assert.deepEqual(Object.keys(request).sort(), ['fail', 'src', 'success']);
+    }
+    let callback;
+    const returned = rn.Image.getSizeWithHeaders('v', { Authorization: 'secret' }, (width, height) => { callback = [width, height]; });
+    assert.equal(returned, undefined);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.deepEqual(callback, [20, 10]);
+    assert.equal(requests.at(-1).src, 'v');
+    assert.deepEqual(Object.keys(requests.at(-1)).sort(), ['fail', 'src', 'success']);
+  } finally {
+    wx.getImageInfo = previous;
+  }
+});
+
+test('Image size methods preserve callback failures and reject promise failures', async () => {
+  const previous = wx.getImageInfo;
+  const error = { errMsg: 'getImageInfo:fail missing' };
+  wx.getImageInfo = ({ fail }) => fail(error);
+  try {
+    await assert.rejects(rn.Image.getSize('missing'), (value) => value === error);
+    await assert.rejects(rn.Image.getSizeWithHeaders('missing', {}), (value) => value === error);
+    let failureCalled = false;
+    await assert.rejects(rn.Image.getSize('missing', undefined, () => { failureCalled = true; }), (value) => value === error);
+    assert.equal(failureCalled, false, 'failure is only a callback when a success callback is supplied');
+    await new Promise((resolve) => {
+      const returned = rn.Image.getSize('missing', () => assert.fail('unexpected success'), (value) => {
+        assert.equal(value, error);
+        resolve();
+      });
+      assert.equal(returned, undefined);
+    });
+    await new Promise((resolve) => {
+      const returned = rn.Image.getSizeWithHeaders('missing', {}, () => assert.fail('unexpected success'), (value) => {
+        assert.equal(value, error);
+        resolve();
+      });
+      assert.equal(returned, undefined);
+    });
+    rn.Image.getSize('missing', () => assert.fail('unexpected success'));
+    await Promise.resolve();
+    await Promise.resolve();
+    delete wx.getImageInfo;
+    await assert.rejects(rn.Image.getSize('missing'), /unavailable/);
+    await new Promise((resolve) => rn.Image.getSize('missing', () => assert.fail('unexpected success'), (value) => {
+      assert.match(value.message, /unavailable/);
+      resolve();
+    }));
+  } finally {
+    wx.getImageInfo = previous;
+  }
+});
+
+test('Image size rejects when wx is unavailable', async () => {
+  const previous = globalThis.wx;
+  delete globalThis.wx;
+  try {
+    await assert.rejects(rn.Image.getSize('missing'), /unavailable/);
+    await assert.rejects(rn.Image.getSizeWithHeaders('missing', {}), /unavailable/);
+  } finally {
+    globalThis.wx = previous;
+  }
+});
+
+test('Image size handles asynchronous wx results and callback exceptions', async () => {
+  const previous = wx.getImageInfo;
+  const error = new Error('callback failed');
+  wx.getImageInfo = ({ success }) => queueMicrotask(() => success({ width: 0, height: 1 }));
+  try {
+    assert.deepEqual(await rn.Image.getSize('async'), { width: 0, height: 1 });
+    await new Promise((resolve) => rn.Image.getSize('async', () => { throw error; }, (value) => {
+      assert.equal(value, error);
+      resolve();
+    }));
+  } finally {
+    wx.getImageInfo = previous;
+  }
+});
+
 test('processColor parses supported colors and PlatformColor styles are dropped', () => {
   assert.equal(rn.processColor('#fff'), 4294967295);
   assert.equal(rn.processColor('#ff000080'), 2164195328);

@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
-import { createElement, Fragment, useMemo, useState } from 'react';
+import { createElement, Fragment, Suspense, useMemo, useState } from 'react';
+import { templateDepth } from '../src/host.js';
 import { nativeEvent, Pressable } from '../src/primitives.js';
 import { mount } from '../src/renderer.js';
 
@@ -408,18 +409,21 @@ test('children diffs stay small and event entries survive keyed moves', async (t
   const fresh = load('pages/list/index', { final: '1' });
   assert.deepEqual(stripIds(page.data.tree), stripIds(fresh.page.data.tree));
 
-  const bubble = (testID, type, timeStamp) => page.onWeappEvent({ type, currentTarget: { dataset: { nodeId: String(getNode(page, testID).id) } }, detail: {}, timeStamp });
+  const bubble = (testID, type, timeStamp, target = testID) => page.onWeappEvent({
+    type, target: { dataset: { nodeId: String(getNode(page, target).id) } },
+    currentTarget: { dataset: { nodeId: String(getNode(page, testID).id) } }, detail: {}, timeStamp,
+  });
   bubble('inner', 'tap', 42);
-  bubble('outer', 'tap', 42);
+  bubble('outer', 'tap', 42, 'inner');
   assert.equal(getNode(page, 'hits').children[0].text, 'inner');
   bubble('plain-child', 'tap', 43);
-  bubble('outer', 'tap', 43);
+  bubble('outer', 'tap', 43, 'plain-child');
   assert.equal(getNode(page, 'hits').children[0].text, 'inner,outer');
   bubble('inner', 'touchstart', 44);
-  bubble('outer', 'touchstart', 44);
+  bubble('outer', 'touchstart', 44, 'inner');
   assert.equal(getNode(page, 'hits').children[0].text, 'inner,outer,inner-start');
   bubble('plain-child', 'touchstart', 45);
-  bubble('outer', 'touchstart', 45);
+  bubble('outer', 'touchstart', 45, 'plain-child');
   assert.equal(getNode(page, 'hits').children[0].text, 'inner,outer,inner-start,outer-start');
 
   press(page, 'item-d');
@@ -512,6 +516,48 @@ test('renderer publishes stable segments and collapses text boundaries', () => {
   root.unmount();
 
   assert.doesNotThrow(() => mount(wrap(20, createElement('text', {}, 'bottom')), () => {}).unmount());
+});
+
+test('collapsed text boundaries exclude Suspense-hidden subtrees and restore them', async (t) => {
+  for (const nested of [false, true]) {
+    await t.test(nested ? 'hidden text ancestor' : 'hidden text node', async (subtest) => {
+      let resolvePending;
+      let ready = false;
+      const pending = new Promise((resolve) => { resolvePending = () => { ready = true; resolve(); }; });
+      let tree;
+      let notifyRecovery;
+      function Content({ suspended }) {
+        if (suspended && !ready) throw pending;
+        return nested ? createElement('text', null, createElement('text', null, 'old')) : 'old';
+      }
+      function App() {
+        const [suspended, setSuspended] = useState(false);
+        let boundary = createElement('text', { testID: 'text-boundary' }, 'before',
+          createElement(Suspense, { fallback: createElement('text', null, 'loading') },
+            createElement(Content, { suspended })), 'after');
+        for (let index = 1; index < templateDepth; index++) boundary = createElement('view', null, boundary);
+        return createElement(Fragment, null,
+          createElement('view', { testID: 'toggle', events: { tap: () => setSuspended((value) => !value) } }),
+          boundary);
+      }
+      const root = mount(createElement(App), (next) => {
+        tree = next;
+        if (ready && nodes(tree).find((node) => node.testID === 'text-boundary')?.children[0]?.text === 'beforeoldafter') notifyRecovery?.();
+      });
+      subtest.after(() => root.unmount());
+      const text = () => nodes(tree).find((node) => node.testID === 'text-boundary').children[0].text;
+      const toggle = () => root.dispatch(nodes(tree).find((node) => node.testID === 'toggle').id, { type: 'tap' });
+      assert.equal(text(), 'beforeoldafter');
+      toggle();
+      assert.equal(text(), 'beforeloadingafter');
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Suspense retry did not restore the text')), 2000);
+        notifyRecovery = () => { clearTimeout(timeout); resolve(); };
+        resolvePending();
+      });
+      assert.equal(text(), 'beforeoldafter');
+    });
+  }
 });
 
 test('deep trees are split into self-recursive segments with late-attach ordering', async (t) => {

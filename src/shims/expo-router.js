@@ -1,7 +1,7 @@
 import { createElement, useContext, useEffect, useMemo, useState, cloneElement, Children, isValidElement } from 'react';
 import 'react-native-weapp:router-manifest';
 import { navigation, resolveHref, getManifest } from '../router/router.js';
-import { RouteContext, FocusContext, Slot, currentRoute } from '../router/page.js';
+import { RouteContext, FocusContext, Slot } from '../router/page.js';
 import { Text, View, Pressable } from '../primitives.js';
 import { useSafeAreaInsets } from './safe-area-context.js';
 import * as SplashScreenModule from './expo-splash-screen.js';
@@ -115,7 +115,7 @@ export function useNavigation() {
     getParent: () => undefined,
     dispatch() {},
     getState: () => ({ routes: [{ name: context?.route?.name }], index: 0 }),
-    setParams: (params) => navigation.setParams(params),
+    setParams: (params) => context?.setParams?.(params),
   }), [focus, context]);
 }
 

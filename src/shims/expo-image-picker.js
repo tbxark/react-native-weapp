@@ -18,27 +18,30 @@ function mimeOf(path) {
 }
 
 function mediaTypesOf(options) {
-  const types = options.mediaTypes;
-  if (types === MediaTypeOptions.Videos || types === 'videos' || types === MediaType.Video || (Array.isArray(types) && types.every((t) => t === 'video' || t === MediaType.Video))) return ['video'];
-  if (types === MediaTypeOptions.All || types === 'all' || (Array.isArray(types) && types.some((t) => t === 'video' || t === MediaType.Video))) return ['image', 'video'];
-  return ['image'];
+  const types = Array.isArray(options.mediaTypes) ? options.mediaTypes : [options.mediaTypes];
+  if (types.includes(MediaTypeOptions.All) || types.includes('all')) return ['image', 'video'];
+  const video = types.some((type) => type === MediaTypeOptions.Videos || type === 'videos' || type === MediaType.Video);
+  const image = types.some((type) => type === MediaTypeOptions.Images || type === 'images' || type === MediaType.Image || type === 'livePhotos');
+  if (video && image) return ['image', 'video'];
+  return video ? ['video'] : ['image'];
 }
 
-function infoFor(file) {
+function infoFor(file, resultType) {
   const path = file.tempFilePath ?? file.path ?? '';
+  const type = file.fileType === 'video' || (!file.fileType && (resultType === 'video' || /\.(mp4|mov)(?:\?|$)/i.test(path))) ? 'video' : 'image';
   return new Promise((resolve) => {
-    const finish = (width = 0, height = 0) => resolve({
+    const finish = (width = file.width ?? 0, height = file.height ?? 0) => resolve({
       uri: path,
       assetId: null,
       width,
       height,
-      type: file.fileType === 'video' || /\.(mp4|mov)$/i.test(path) ? 'video' : 'image',
+      type,
       fileName: path.split('/').pop(),
       fileSize: file.size ?? file.fileSize,
       mimeType: mimeOf(path),
       duration: file.duration,
     });
-    if (typeof wx !== 'undefined' && typeof wx.getImageInfo === 'function' && !/\.(mp4|mov)$/i.test(path)) {
+    if (type === 'image' && typeof wx !== 'undefined' && typeof wx.getImageInfo === 'function') {
       wx.getImageInfo({ src: path, success: (info) => finish(info.width, info.height), fail: () => finish() });
     } else finish();
   });
@@ -54,9 +57,10 @@ function launch(sourceType, options) {
       mediaType: mediaTypesOf(options),
       sourceType: [sourceType],
       sizeType: ['original', 'compressed'],
-      success: async (result) => {
+      success: (result) => {
         const files = result.tempFiles ?? [];
-        resolve({ canceled: false, assets: await Promise.all(files.map(infoFor)) });
+        Promise.all(files.map((file) => infoFor(file, result.type)))
+          .then((assets) => resolve({ canceled: false, assets }), reject);
       },
       fail: (error) => {
         if (/cancel/i.test(error?.errMsg ?? '')) resolve({ canceled: true, assets: null });

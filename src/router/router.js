@@ -7,19 +7,30 @@ function setParam(params, key, value) {
 export function matchRoute(routes, pathname) {
   const parts = pathname.split('/').filter(Boolean);
   const sorted = [...routes].sort((a, b) => {
-    const rank = (route) => route.segments.some((segment) => segment.type === 'rest') ? 2 : route.segments.some((segment) => segment.type === 'param') ? 1 : 0;
-    return rank(a) - rank(b);
+    const rank = (segment, afterRest) => segment == null ? (afterRest ? 3 : -1) : segment.type === 'static' ? 0 : segment.type === 'param' ? 1 : 2;
+    let afterRest = false;
+    for (let index = 0; index < Math.max(a.segments.length, b.segments.length); index += 1) {
+      const difference = rank(a.segments[index], afterRest) - rank(b.segments[index], afterRest);
+      if (difference) return difference;
+      if (a.segments[index]?.type === 'rest') afterRest = true;
+    }
+    return 0;
   });
   for (const route of sorted) {
-    if (route.segments.length !== parts.length && !route.segments.some((segment) => segment.type === 'rest')) continue;
+    const restIndex = route.segments.findIndex((segment) => segment.type === 'rest');
+    // More than one catch-all has no unique division of path segments.
+    if (restIndex >= 0 && route.segments.slice(restIndex + 1).some((segment) => segment.type === 'rest')) continue;
+    if (restIndex < 0 ? route.segments.length !== parts.length : parts.length < route.segments.length - 1) continue;
     const params = {};
     let matched = true;
     let index = 0;
-    for (const segment of route.segments) {
+    for (let segmentIndex = 0; segmentIndex < route.segments.length; segmentIndex += 1) {
+      const segment = route.segments[segmentIndex];
       if (segment.type === 'rest') {
-        setParam(params, segment.name, parts.slice(index));
-        index = parts.length;
-        break;
+        const end = parts.length - (route.segments.length - segmentIndex - 1);
+        setParam(params, segment.name, parts.slice(index, end));
+        index = end;
+        continue;
       }
       const part = parts[index];
       if (part == null) { matched = false; break; }
@@ -118,7 +129,13 @@ function routePathname(route, params) {
   for (const segment of route.segments ?? []) {
     const value = Object.prototype.hasOwnProperty.call(params, segment.name) ? params[segment.name] : undefined;
     if (segment.type === 'param') pathname = pathname.replace(`[${segment.name}]`, encodeRouteSegment(Array.isArray(value) ? value.join('/') : (value ?? '')));
-    if (segment.type === 'rest') pathname = pathname.replace(`[...${segment.name}]`, restParts(value).map(encodeRouteSegment).join('/'));
+    if (segment.type === 'rest') {
+      const placeholder = `[...${segment.name}]`;
+      const text = restParts(value).map(encodeRouteSegment).join('/');
+      pathname = !text && pathname.includes(`${placeholder}/`)
+        ? pathname.replace(`${placeholder}/`, '')
+        : pathname.replace(placeholder, text);
+    }
   }
   return pathname;
 }
@@ -242,6 +259,22 @@ function tabTarget(page) {
   return (manifest.tabs ?? []).includes(page);
 }
 
+function switchToTab(w, resolved) {
+  // The unique params object is also this request's identity. A delayed failure
+  // must not delete a newer request or parameters already consumed by a page.
+  const request = { ...resolved.params, ...resolved.restParams };
+  pendingParams[resolved.page] = request;
+  const clearRequest = () => {
+    if (pendingParams[resolved.page] === request) delete pendingParams[resolved.page];
+  };
+  try {
+    w.switchTab({ url: `/${resolved.page}`, fail: (error) => { clearRequest(); failure(error); } });
+  } catch (error) {
+    clearRequest();
+    throw error;
+  }
+}
+
 function goTo(href, mode) {
   const resolved = resolveHref(href, currentPathname());
   if (resolved.notFound) {
@@ -260,8 +293,7 @@ function goTo(href, mode) {
     return;
   }
   if (tabTarget(resolved.page)) {
-    pendingParams[resolved.page] = { ...resolved.params, ...resolved.restParams };
-    w.switchTab({ url: `/${resolved.page}`, fail: failure });
+    switchToTab(w, resolved);
     return;
   }
   if (mode === 'replace') {
@@ -282,8 +314,7 @@ function navigateToTabOrReset(resolved) {
     return;
   }
   if (tabTarget(resolved.page)) {
-    pendingParams[resolved.page] = { ...resolved.params, ...resolved.restParams };
-    w.switchTab({ url: `/${resolved.page}`, fail: failure });
+    switchToTab(w, resolved);
     return;
   }
   w.reLaunch({ url: buildWeappUrl(resolved), fail: failure });

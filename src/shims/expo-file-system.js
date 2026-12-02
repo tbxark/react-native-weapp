@@ -155,22 +155,22 @@ export class File {
       write.call(manager, this.uri, String(contents), encoding);
     }
   }
-  text() {
-    return Promise.resolve(this.textSync());
+  async text() {
+    return this.textSync();
   }
   textSync() {
     if (!this.exists) throw fsError('ERR_FILESYSTEM_FILE_NOT_FOUND', `File does not exist: ${this.uri}`);
     return String(fs().readFileSync(this.uri, 'utf8') ?? '');
   }
-  base64() {
-    return Promise.resolve(this.base64Sync());
+  async base64() {
+    return this.base64Sync();
   }
   base64Sync() {
     if (!this.exists) throw fsError('ERR_FILESYSTEM_FILE_NOT_FOUND', `File does not exist: ${this.uri}`);
     return String(fs().readFileSync(this.uri, 'base64') ?? '');
   }
-  bytes() {
-    return Promise.resolve(this.bytesSync());
+  async bytes() {
+    return this.bytesSync();
   }
   bytesSync() {
     const data = fs().readFileSync(this.uri, 'binary');
@@ -262,7 +262,7 @@ export class Directory {
     try {
       fs().mkdirSync(this.uri, Boolean(intermediates));
     } catch (error) {
-      if (!idempotent) throw error;
+      if (!idempotent || !this.exists) throw error;
     }
   }
   delete() {
@@ -312,47 +312,43 @@ export class Directory {
 export const documentDirectory = `${userPath()}/`;
 export const cacheDirectory = `${userPath()}/cache/`;
 export const EncodingType = { UTF8: 'utf8', Base64: 'base64' };
-export function readAsStringAsync(uri, { encoding } = {}) {
+export async function readAsStringAsync(uri, { encoding } = {}) {
   try {
-    return Promise.resolve(String(fs().readFileSync(uri, encoding === EncodingType.Base64 ? 'base64' : 'utf8') ?? ''));
+    return String(fs().readFileSync(uri, encoding === EncodingType.Base64 ? 'base64' : 'utf8') ?? '');
   } catch {
-    return Promise.reject(fsError('ERR_FILESYSTEM_FILE_NOT_FOUND', `File does not exist: ${uri}`));
+    throw fsError('ERR_FILESYSTEM_FILE_NOT_FOUND', `File does not exist: ${uri}`);
   }
 }
-export function writeAsStringAsync(uri, contents, { encoding } = {}) {
+export async function writeAsStringAsync(uri, contents, { encoding } = {}) {
   fs().writeFileSync(uri, contents, encoding === EncodingType.Base64 ? 'base64' : 'utf8');
-  return Promise.resolve();
 }
-export function deleteAsync(uri) {
+export async function deleteAsync(uri) {
   const stat = statOrNull(uri);
-  if (!stat) return Promise.resolve();
+  if (!stat) return;
   if (stat.isDirectory?.()) fs().rmdirSync(uri, true);
   else fs().unlinkSync(uri);
-  return Promise.resolve();
 }
-export function getInfoAsync(uri) {
+export async function getInfoAsync(uri) {
   const stat = statOrNull(uri);
-  return Promise.resolve(stat
+  return stat
     ? { exists: true, uri, size: stat.size ?? 0, isDirectory: stat.isDirectory?.() ?? false, modificationTime: stat.lastModifiedTime ?? 0 }
-    : { exists: false, uri, isDirectory: false });
+    : { exists: false, uri, isDirectory: false };
 }
-export function makeDirectoryAsync(uri, { intermediates = false } = {}) {
+export async function makeDirectoryAsync(uri, { intermediates = false } = {}) {
   new Directory(uri).create({ intermediates, idempotent: true });
-  return Promise.resolve();
 }
-export function copyAsync({ from, to }) {
+export async function copyAsync({ from, to }) {
   fs().copyFileSync(from, to);
-  return Promise.resolve();
 }
-export function moveAsync({ from, to }) {
+export async function moveAsync({ from, to }) {
   fs().renameSync(from, to);
-  return Promise.resolve();
 }
-export function readDirectoryAsync(uri) {
-  return Promise.resolve(fs().readdirSync(uri) ?? []);
+export async function readDirectoryAsync(uri) {
+  return fs().readdirSync(uri) ?? [];
 }
-export function downloadAsync(url, toUri) {
-  return downloadFile(url, new File(toUri), { overwrite: true }).then(({ file, status, headers }) => ({ uri: file.uri, status, headers, md5: undefined }));
+export async function downloadAsync(url, toUri) {
+  const { file, status, headers } = await downloadFile(url, new File(toUri), { overwrite: true });
+  return { uri: file.uri, status, headers, md5: undefined };
 }
 export default {
   File, Directory, Paths, FileMode, documentDirectory, cacheDirectory, EncodingType,

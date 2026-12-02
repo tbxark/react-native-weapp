@@ -1,5 +1,5 @@
 import { createElement, isValidElement, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { toMiniStyle } from './styles.js';
+import { StyleSheet, toMiniStyle } from './styles.js';
 import { transferStaticIsland } from './static-islands.js';
 
 const viewDefaults = { display: 'flex', flexDirection: 'column', flexShrink: 0, minHeight: 0, minWidth: 0, position: 'relative' };
@@ -76,17 +76,16 @@ export function ScrollView({ children, style, testID, nativeID, contentContainer
   scrollEnabled = true, contentOffset, onScroll, onEndReached, lowerThreshold, refreshControl, ref, onLayout,
   showsVerticalScrollIndicator, showsHorizontalScrollIndicator, bounces, pagingEnabled }) {
   const [position, setPosition] = useState(null);
-  const sent = useRef(null);
-  // The native scroll view only scrolls when its scroll-top / scroll-left value
-  // changes. After the user scrolled away, repeating the last request would send
-  // the same value and be ignored, so it goes out a hair apart (and back again).
+  const offset = position ?? contentOffset;
+  const sent = useRef();
+  sent.current = horizontal ? offset?.x ?? 0 : offset?.y ?? 0;
+  // The native view reacts only to changes of the active axis, including its
+  // initial value. Nudge a matching request so it crosses the data boundary.
   const request = (x, y, animated) => {
-    const last = sent.current;
-    if (last && last.x === x && last.y === y) {
+    if (sent.current === (horizontal ? x : y)) {
       if (horizontal) x += 0.01;
       else y += 0.01;
     }
-    sent.current = { x, y };
     setPosition({ x, y, animated });
   };
   useImperativeHandle(ref, () => ({
@@ -95,7 +94,6 @@ export function ScrollView({ children, style, testID, nativeID, contentContainer
   }), [horizontal]);
 
   const refresh = isValidElement(refreshControl) && refreshControl.type === RefreshControl ? refreshControl.props : {};
-  const offset = position ?? contentOffset;
   const content = horizontal || contentContainerStyle != null
     ? createElement(View, { style: [horizontal && { flexDirection: 'row', alignSelf: 'flex-start' }, contentContainerStyle] }, children)
     : children;
@@ -135,7 +133,7 @@ function imageSource(source) {
 
 export function Image({ source, src, style, testID, nativeID, resizeMode, loading, pointerEvents, onLoadStart, onLoad, onError, onLoadEnd, onLayout }) {
   const { uri, width, height } = imageSource(src ?? source);
-  const mode = resizeMode ?? 'cover';
+  const mode = resizeMode || StyleSheet.flatten(style)?.resizeMode || 'cover';
   useEffect(() => { if (uri) onLoadStart?.(); }, [uri]);
   return createElement('image', {
     style: toMiniStyle([style, pointerStyle(pointerEvents)], { width, height }), testID: testID ?? nativeID, pointerEvents,

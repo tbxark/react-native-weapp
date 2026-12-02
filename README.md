@@ -135,11 +135,11 @@ npm run web              # Expo Web 开发服务器
 | `expo-glass-effect` | `GlassView`/`GlassContainer` 透传为普通 `View`，液态玻璃能力查询返回 false。 |
 | `expo-linear-gradient` | 按 start/end 向量计算 CSS 角度，渲染为 `backgroundImage` 渐变。 |
 | `expo-image` | `contentFit` 映射小程序 image mode，事件 reshape；prefetch/缓存清理为占位实现。 |
-| `expo-image-picker` | 走 `wx.chooseMedia`（相册/相机），尺寸经 `wx.getImageInfo` 尽力补全；权限接口恒 granted。真实字段名以设备为准。 |
-| `expo-file-system`、`expo-file-system/legacy` | 新 API（`File`/`Directory`/`Paths`/`FileMode`）与 legacy 函数 API 基于 `wx.getFileSystemManager()`；支持文件追加和 base64 写入，`Paths.document` 和 `Paths.cache` 返回 `Directory`。下载遇非 2xx 状态会报错；新 API 暂不支持下载到目录。无 wx 时调用抛错。 |
+| `expo-image-picker` | 走 `wx.chooseMedia`（相册/相机），支持 `images`/`videos` 媒体类型及其数组；图片尺寸经 `wx.getImageInfo` 尽力补全，视频尺寸使用微信返回值。权限接口恒 granted，视频时长单位和真机行为仍需验证。 |
+| `expo-file-system`、`expo-file-system/legacy` | 新 API（`File`/`Directory`/`Paths`/`FileMode`）与 legacy 函数 API 基于 `wx.getFileSystemManager()`；支持文件追加和 base64 写入，`Paths.document` 和 `Paths.cache` 返回 `Directory`。下载遇非 2xx 状态会报错；新 API 暂不支持下载到目录。无 wx 或文件操作失败时，异步方法返回拒绝的 Promise，同步方法抛错。 |
 | `expo-image-manipulator` | 按顺序使用 `wx.createOffscreenCanvas` 绘制；多步变换会产生中间 PNG 文件并尽力删除，清理失败时可能残留图片。提供假 canvas 回归测试，真机格式及几何行为尚未验证。 |
 | `expo-secure-store` | 微信端没有等价的安全存储。`isAvailableAsync()` 返回 `false`，读写和删除操作会报错；不会访问或删除旧版存入普通存储的 `rnw-secure:` 数据。 |
-| `@react-native-async-storage/async-storage` | 使用 `rnw-async:` 命名空间包装 wx storage；`mergeItem` 递归合并 JSON 对象并替换数组。`clear()` 只清理该前缀，不删除其他微信存储键。旧版无前缀键不会自动迁移；无 wx 环境退化为内存 Map（用于 web/测试）。 |
+| `@react-native-async-storage/async-storage` | 使用 `rnw-async:` 命名空间包装 wx storage；`mergeItem` 递归合并 JSON 对象并替换数组，存储失败会拒绝 Promise 并通知回调。`clear()` 只清理该前缀，不删除其他微信存储键。旧版无前缀键不会自动迁移；无 wx 环境退化为内存 Map（用于 web/测试）。 |
 | `react-native-safe-area-context` | inset 来自 `wx.getWindowInfo().safeArea`；非自定义导航栏时 top 为 0；监听 `wx.onWindowResize`。 |
 | `react-native-gesture-handler` | 组件透传、Gesture 链式构建器可用，但手势永远不会触发。 |
 | `react-native-screens` | 全部为 View 透传/空实现，`screensEnabled()` 为 false。 |
@@ -205,21 +205,21 @@ STATIC_ISLANDS=false RENDER_METRICS=true WEAPP_APPID=你的AppID node bin/react-
 | React Native 组件 | 微信端行为 |
 | --- | --- |
 | `View`、`Text` | 原生 `view`、`text`，支持样式、测试 ID、嵌套文本及文本按压。 |
-| `Image`、`ImageBackground` | 原生 `image`。支持 `{ uri }`、静态图片导入和 `require()`、四种缩放模式及加载事件。静态资源按内容哈希复制到 `assets/`，布局可通过 `style` 指定尺寸。 |
+| `Image`、`ImageBackground` | 原生 `image`。支持 `{ uri }`、静态图片导入和 `require()`、`cover`、`contain`、`stretch`、`center` 及加载事件。缩放模式可在属性或样式中设置，属性优先；`repeat`、`none` 等不支持的模式回退到 `cover`。静态资源按内容哈希复制到 `assets/`，布局可通过 `style` 指定尺寸。 |
 | `TextInput` | 原生 `input`、`textarea`，支持受控与非受控值、输入和提交事件、焦点、只读及常用键盘配置；`blurOnSubmit={false}` 或 `submitBehavior="submit"` 映射为 `confirm-hold`，多行输入关闭微信默认内边距，内边距完全由 `style` 决定。输入法候选、光标和选择范围仍需平台验证。 |
 | `Button`、`Switch`、`ActivityIndicator`、`ProgressBarAndroid` | 原生按钮、开关、进度条及 WXSS 加载动画。 |
 | `Pressable` 和四种 `Touchable` | 点击、长按、按压状态、禁用及透明度或背景反馈。Android 水波纹映射为背景高亮。 |
-| `ScrollView`、`RefreshControl` | 原生横向或纵向滚动、偏移回调、`scrollTo`、`scrollToEnd` 和纵向下拉刷新。用户手动滚动后重复请求同一偏移时，请求值会与上次发送值错开 0.01，保证原生 `scroll-view` 仍会响应。 |
+| `ScrollView`、`RefreshControl` | 原生横向或纵向滚动、偏移回调、`scrollTo`、`scrollToEnd` 和纵向下拉刷新。请求偏移与当前输出值相同时（包括初始值），发送值会错开 0.01 以产生数据差异；实际位置可能有微小误差，设备对小数偏移的处理尚需验证。同一轮的多个独立提交会合并，若最终值与上次页面数据相同仍可能没有补丁。 |
 | `FlatList`、`SectionList`、`VirtualizedList`、`VirtualizedSectionList` | 数据项、分组、表头表尾、空状态、分隔线和多列通过 `ScrollView` 组合。列表按滚动位置窗口化渲染，用上下占位视图维持估算内容尺寸；支持批量渲染、横向列表、`getItemLayout`、末端回调、可见项回调和 `scrollToIndex` 等引用方法。`inverted` 暂不支持。 |
 | `Modal`、`DrawerLayoutAndroid` | 页内遮罩弹层及可通过引用打开和关闭的抽屉。系统返回键、原生弹窗层级和抽屉滑动手势待适配。 |
 | `SafeAreaView`、`KeyboardAvoidingView` | 底部安全区 CSS 和键盘高度事件适配。 |
 | `InputAccessoryView`、`StatusBar` | 输入工具栏显示为页内区域。状态栏颜色传给微信导航栏接口。 |
 | `Dimensions`、`useWindowDimensions`、`PixelRatio` | 读取微信窗口信息和像素比，支持窗口尺寸变化监听。 |
-| `Alert`、`Keyboard`、`Appearance`、`useColorScheme` | 映射微信模态框、键盘高度、深浅色主题及对应监听；多按钮 Alert 使用 ActionSheet。 |
+| `Alert`、`Keyboard`、`Appearance`、`useColorScheme` | 映射微信模态框、键盘高度、深浅色主题及对应监听；多按钮 Alert 使用 ActionSheet 并在提示文案中显示标题和说明。 |
 | `Vibration`、`ToastAndroid`、`AppState` | 映射震动、无图标提示及应用前后台状态。 |
 | `Animated`、`Easing`、`useAnimatedValue` | JS 驱动的数值、插值、派生值、timing/spring/decay、组合动画和动画样式组件。 |
 | `Linking`、`Share` | 微信没有系统链接/分享面板；`Linking.openURL` 返回不支持错误，不会复制链接。`Share.share` 会尝试将分享内容复制到剪贴板并提示。`Linking.getInitialURL` 返回启动页面路径。 |
-| `Image` 静态方法 | 支持 `resolveAssetSource`、`getSize`、`getSizeWithHeaders`、`prefetch`、`queryCache`；尺寸读取使用 `wx.getImageInfo`。 |
+| `Image` 静态方法 | 支持 `resolveAssetSource`、`getSize`、`getSizeWithHeaders`、`prefetch`、`queryCache`；尺寸读取使用 `wx.getImageInfo`，支持 Promise 或回调。`getSizeWithHeaders` 的 headers 参数会被忽略，不能传递请求头。 |
 | `processColor`、`PlatformColor` | `processColor` 将 hex、rgb(a)、transparent 和少量CSS命名色转为 ARGB 数字；无法识别时返回 `undefined`。`PlatformColor` 是占位对象，对应样式值会被丢弃而不是输出 `[object Object]`。 |
 | `AppRegistry`、`BackHandler`、`InteractionManager`、`LayoutAnimation`、`PermissionsAndroid`、`ActionSheetIOS` 等 | 提供 RN 形状的空操作、Promise 或状态实现，便于跨平台代码构建；不改变小程序系统行为。`NativeEventEmitter`、`DeviceEventEmitter` 提供进程内事件。 |
 
@@ -257,8 +257,8 @@ export default {
 ```
 
 - File conventions follow Expo Router: `(group)` directories are URL-transparent, `[param]` dynamic, `[...rest]` catch-all, `index` the directory root, `+not-found.tsx` the fallback; layouts nest via `<Slot/>`. Route and `_layout` variants select `.weapp.*`, then `.native.*`, then ordinary files; `*.web/ios/android.*`, tests, `_`-prefixed files and `+html/+api/+middleware/+native-intent` are ignored.
-- Page paths map to `pages/...` (`/pet/[id]` -> `pages/pet/_id_`, `/` -> `pages/index/index`, single-segment routes get a trailing `/index`). Collisions are build errors. Static routes match before dynamic ones.
+- Page paths map to `pages/...` (`/pet/[id]` -> `pages/pet/_id_`, `/` -> `pages/index/index`, single-segment routes get a trailing `/index`). Collisions are build errors. Overlapping routes are compared segment by segment from left to right: static before dynamic before catch-all; an explicit object href template identifies its route.
 - `expo-router` is auto-aliased to a shim (disable with `shims: { 'expo-router': false }`). Supported: `router.push/replace/navigate/back/canGoBack/dismiss/dismissAll/dismissTo/setParams`, `useRouter`, `useLocalSearchParams`/`useGlobalSearchParams`, `usePathname`, `useSegments`, `useNavigation` (`setOptions` applies `title`/`headerTitle` to the native nav bar), `useFocusEffect`, `useIsFocused`, `Link` (incl. `asChild`), `Redirect`, `Slot`, `Stack`/`Stack.Screen` (title options only), `Tabs`/`Tabs.Screen` (custom `tabBar` prop receives `state`/`descriptors`/`navigation`/`insets` plus the newer `emitter`/`navigateToTab` bottom-tab-bar shape; `emitter.emit({ type: 'tabPress', canPreventDefault: true })` returns an event with `defaultPrevented`; without a custom bar a minimal default bar is rendered), `expo-router/js-tabs`, `SplashScreen`.
-- Navigation semantics: `push` -> `wx.navigateTo` (or `redirectTo` at the 10-page stack limit), `replace` -> `wx.redirectTo`, `navigate` pops back only to a registered page instance with matching route and params; navigating to the current page template with different params uses `redirectTo` to apply them. Tab pages use `wx.switchTab` when a native `tabBar` is configured (or configured with `hidden: true`) — query params cannot be passed there and are stashed and re-applied when the page loads or is shown again. With `hidden: true` the build calls `wx.hideTabBar` and the React tab bar stays mounted, preserving cached tab pages instead of reloading them. Without any tab bar configuration, switching tabs uses `wx.reLaunch` and resets the page stack. Unmatched hrefs navigate to `+not-found` with a `__path` param.
-- Limitations: no native stack animations or headers (`headerShown` etc. are ignored — the WeChat native navigation bar stays; set `window.navigationStyle: 'custom'` to hide it globally), `switchTab` drops query strings for other callers, no deep linking, no `Link` prefetch, `Stack.Protected`/`Drawer` unsupported, gestures never fire.
+- Navigation semantics: `push` -> `wx.navigateTo` (or `redirectTo` at the 10-page stack limit), `replace` -> `wx.redirectTo`, `navigate` pops back only to a registered page instance with matching route and params; navigating to the current page template with different params uses `redirectTo` to apply them. Relative hrefs and global `router.setParams` use the committed foreground page, including in its first layout and passive effects. `useNavigation().setParams` instead updates its calling page instance, even from a background callback. Tab pages use `wx.switchTab` when a native `tabBar` is configured (or configured with `hidden: true`) — query params cannot be passed there and are stashed for an empty initial query or re-applied when the page is shown again. A failed switch discards only its own pending params, not a newer request's. With `hidden: true` the build calls `wx.hideTabBar` and the React tab bar stays mounted, preserving cached tab pages instead of reloading them. Without any tab bar configuration, switching tabs uses `wx.reLaunch` and resets the page stack. Unmatched hrefs navigate to `+not-found` with a `__path` param.
+- Limitations: no native stack animations or headers (`headerShown` etc. are ignored — the WeChat native navigation bar stays; set `window.navigationStyle: 'custom'` to hide it globally), `switchTab` drops query strings for other callers. Concurrent `switchTab` requests to the same tab may associate params with the wrong navigation if their success/failure callbacks overlap; wait for one switch to finish before issuing another. No deep linking, no `Link` prefetch, `Stack.Protected`/`Drawer` unsupported, gestures never fire.
 - The web build hosts the same routes: `#/pages/<…>?query` hash paths, `router.push` sets `location.hash`, `replace` uses `location.replace`, `back` uses `history.back`, titles go to `document.title`.

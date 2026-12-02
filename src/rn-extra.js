@@ -188,8 +188,11 @@ function attachImageStatics() {
     wx.getImageInfo({ src: uri, success: resolve, fail: reject });
   });
   Image.getSize = (uri, success, failure) => {
-    imageInfo(uri).then((info) => success?.(info.width, info.height), (error) => failure?.(error));
+    const promise = imageInfo(uri).then(({ width, height }) => ({ width, height }));
+    if (typeof success !== 'function') return promise;
+    promise.then(({ width, height }) => success(width, height)).catch((error) => failure?.(error));
   };
+  // wx.getImageInfo does not accept request headers.
   Image.getSizeWithHeaders = (uri, _headers, success, failure) => Image.getSize(uri, success, failure);
   Image.prefetch = (uri) => imageInfo(uri).then(() => true, () => false);
   Image.queryCache = () => Promise.resolve({});

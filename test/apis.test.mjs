@@ -58,6 +58,7 @@ test('Alert maps one two and many buttons to wx modal and action sheet', (t) => 
   let dismissed = 0;
   Alert.alert('Title', 'Message', ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((text) => ({ text, onPress: () => { choice = text; } })), { onDismiss: () => dismissed++ });
   assert.equal(calls[2][0], 'sheet');
+  assert.equal(calls[2][1].alertText, 'Title\nMessage');
   assert.deepEqual(calls[2][1].itemList, ['A', 'B', 'C', 'D', 'E', 'F']);
   calls[2][1].success({ tapIndex: 1 });
   assert.equal(choice, 'B');

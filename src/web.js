@@ -109,6 +109,8 @@ export function mountDom(element, container, { document = globalThis.document, a
   if (!document) throw new Error('mountDom requires a document.');
   injectStyle(document);
   const byId = new Map();
+  const pointers = new Map();
+  const defaultPointer = Symbol('default pointer');
   let seen = new Set();
 
   function markSeen(node, segments) {
@@ -221,6 +223,9 @@ export function mountDom(element, container, { document = globalThis.document, a
         byId.delete(id);
       }
     }
+    for (const [id, items] of pointers) {
+      if (!items.some(isLive)) pointers.delete(id);
+    }
     syncObservers();
     queueMeasure();
   });
@@ -267,17 +272,22 @@ export function mountDom(element, container, { document = globalThis.document, a
     return items;
   }
 
-  function send(target, type, native, detail = {}, bubble = pressTypes.has(type)) {
-    const items = chain(target);
+  function isLive(el) {
+    return container.contains(el) && byId.get(Number(el.dataset.nodeId))?.el === el;
+  }
+
+  function send(target, type, native, detail = {}, bubble = pressTypes.has(type), items = chain(target)) {
     if (!items.length) return;
     const x = native.clientX ?? 0;
     const y = native.clientY ?? 0;
+    const identifier = native.pointerId;
     const base = {
       type, timeStamp: native.timeStamp, detail,
-      changedTouches: [{ pageX: x, pageY: y }],
+      changedTouches: [{ pageX: x, pageY: y, ...(Number.isFinite(identifier) && identifier >= 0 && { identifier }) }],
       target: { dataset: { nodeId: String(items[0].dataset.nodeId) } },
     };
     for (const el of bubble ? items : items.slice(0, 1)) {
+      if (!isLive(el)) continue;
       const id = el.dataset.nodeId;
       const event = { ...base, currentTarget: { dataset: { nodeId: String(id) } } };
       const result = root.dispatch(id, event);
@@ -296,14 +306,29 @@ export function mountDom(element, container, { document = globalThis.document, a
     send(event.target, 'tap', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
   });
   on('pointerdown', (event) => {
-    send(event.target, 'touchstart', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
+    const id = event.pointerId ?? defaultPointer;
+    const previous = pointers.get(id);
+    if (previous) send(null, 'touchcancel', event, {}, true, previous);
+    const items = chain(event.target);
+    if (!items.length) return;
+    pointers.set(id, items);
+    send(event.target, 'touchstart', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 }, true, items);
   });
-  on('pointerup', (event) => {
-    send(event.target, 'touchend', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
-  });
-  on('pointercancel', (event) => {
-    send(event.target, 'touchcancel', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
-  });
+  // Capture on the document so release outside the container, CSS pointerEvents
+  // changes, and lost pointer capture still end the original press path.
+  const endPointer = (event) => {
+    const id = event.pointerId ?? defaultPointer;
+    const items = pointers.get(id);
+    if (!items) return;
+    pointers.delete(id);
+    const type = event.type === 'pointerup' ? 'touchend' : 'touchcancel';
+    send(null, type, event, { x: event.clientX ?? 0, y: event.clientY ?? 0 }, true, items);
+  };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    document.addEventListener(type, endPointer, true);
+    // A mounted container may itself be detached from the document.
+    on(type, endPointer, true);
+  }
   on('input', (event) => send(event.target, 'input', event, { value: event.target?.value ?? '' }, false));
   on('focusin', (event) => send(event.target, 'focus', event, { value: event.target?.value ?? '' }, false));
   on('focusout', (event) => send(event.target, 'blur', event, { value: event.target?.value ?? '' }, false));
@@ -354,6 +379,8 @@ export function mountDom(element, container, { document = globalThis.document, a
       win?.removeEventListener?.('resize', onResize);
       observer?.disconnect();
       for (const [type, listener, options] of listeners) container.removeEventListener(type, listener, options);
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) document.removeEventListener(type, endPointer, true);
+      pointers.clear();
       root.unmount();
       container.replaceChildren();
       byId.clear();

@@ -77,6 +77,7 @@ export const Alert = {
     const choices = items.slice(0, 6);
     if (api?.showActionSheet) {
       api.showActionSheet({
+        alertText: [title, message].filter(Boolean).join('\n'),
         itemList: choices.map((button) => button.text ?? ''),
         success: (result) => pressButton(choices[result.tapIndex]),
         fail: () => options?.onDismiss?.(),

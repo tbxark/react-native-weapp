@@ -394,7 +394,9 @@ export const Platform: {
 
 export namespace Image {
   export function resolveAssetSource(source: ImageSource | readonly ImageSource[] | string | number): ImageSource & { scale: number };
+  export function getSize(uri: string): Promise<{ width: number; height: number }>;
   export function getSize(uri: string, success: (width: number, height: number) => void, failure?: (error: Error) => void): void;
+  export function getSizeWithHeaders(uri: string, headers: Record<string, string>): Promise<{ width: number; height: number }>;
   export function getSizeWithHeaders(uri: string, headers: Record<string, string>, success: (width: number, height: number) => void, failure?: (error: Error) => void): void;
   export function prefetch(uri: string): Promise<boolean>;
   export function queryCache(): Promise<Record<string, unknown>>;

@@ -72,48 +72,54 @@ function callbackify(promise, callback) {
   return promise;
 }
 
+function execute(operation, callback, multi = false, rejectMany = false) {
+  const notify = multi && typeof callback === 'function'
+    ? (error, value) => callback(error == null ? null : Array.isArray(error) ? error : [error], value)
+    : callback;
+  try {
+    return callbackify(Promise.resolve(operation()), notify);
+  } catch (error) {
+    return callbackify(Promise.reject(rejectMany ? [error] : error), notify);
+  }
+}
+
 export function getItem(key, callback) {
-  return callbackify(Promise.resolve(readRaw(key)), callback);
+  return execute(() => readRaw(key), callback);
 }
 export function setItem(key, value, callback) {
-  writeRaw(key, value);
-  return callbackify(Promise.resolve(), callback);
+  return execute(() => { writeRaw(key, value); }, callback);
 }
 export function removeItem(key, callback) {
-  removeRaw(key);
-  return callbackify(Promise.resolve(), callback);
+  return execute(() => { removeRaw(key); }, callback);
 }
 export function mergeItem(key, value, callback) {
-  writeRaw(key, mergeValues(readRaw(key), value));
-  return callbackify(Promise.resolve(), callback);
+  return execute(() => { writeRaw(key, mergeValues(readRaw(key), value)); }, callback);
 }
 export function clear(callback) {
-  const target = backend();
-  if (!target) memory.clear();
-  else {
-    for (const key of target.getStorageInfoSync?.().keys ?? []) {
-      if (key.startsWith(prefix)) target.removeStorageSync?.(key);
+  return execute(() => {
+    const target = backend();
+    if (!target) memory.clear();
+    else {
+      for (const key of target.getStorageInfoSync?.().keys ?? []) {
+        if (key.startsWith(prefix)) target.removeStorageSync?.(key);
+      }
     }
-  }
-  return callbackify(Promise.resolve(), callback);
+  }, callback);
 }
 export function getAllKeys(callback) {
-  return callbackify(Promise.resolve(allKeys()), callback);
+  return execute(allKeys, callback);
 }
 export function multiGet(keys, callback) {
-  return callbackify(Promise.resolve(keys.map((key) => [key, readRaw(key)])), callback);
+  return execute(() => keys.map((key) => [key, readRaw(key)]), callback, true);
 }
 export function multiSet(pairs, callback) {
-  for (const [key, value] of pairs) writeRaw(key, value);
-  return callbackify(Promise.resolve(), callback);
+  return execute(() => { for (const [key, value] of pairs) writeRaw(key, value); }, callback, true, true);
 }
 export function multiRemove(keys, callback) {
-  for (const key of keys) removeRaw(key);
-  return callbackify(Promise.resolve(), callback);
+  return execute(() => { for (const key of keys) removeRaw(key); }, callback, true, true);
 }
 export function multiMerge(pairs, callback) {
-  for (const [key, value] of pairs) writeRaw(key, mergeValues(readRaw(key), value));
-  return callbackify(Promise.resolve(), callback);
+  return execute(() => { for (const [key, value] of pairs) writeRaw(key, mergeValues(readRaw(key), value)); }, callback, true, true);
 }
 export function flushGetRequests() {}
 export function useAsyncStorage(key) {

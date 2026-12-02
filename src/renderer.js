@@ -48,6 +48,7 @@ function layoutEvent(node, layout) {
 }
 
 function joinedText(node) {
+  if (node.hidden) return '';
   if (node.type === '#text') return node.text;
   return node.children.map((child) => joinedText(child)).join('');
 }
@@ -199,6 +200,11 @@ function insert(parent, child, sibling) {
 function setHidden(node, hidden) {
   node.hidden = hidden;
   markDirty(node);
+  // Descendants can stay cached while an ancestor is hidden. Remeasure them
+  // when it returns, even if a previous pending query was already consumed.
+  if (!hidden) walk(node, (child) => {
+    if (child.props.onLayout) child.root.layoutPending.add(child.id);
+  });
 }
 
 const renderer = Reconciler({
@@ -210,6 +216,7 @@ const renderer = Reconciler({
   getChildHostContext: () => hostContext,
   prepareForCommit: () => null,
   resetAfterCommit(container) {
+    container.cleanupPresses?.();
     if (container.closed) return;
     const observer = metricObserver();
     const started = observer ? metricTime() : 0;
@@ -291,6 +298,9 @@ const renderer = Reconciler({
   maySuspendCommit: () => false,
   maySuspendCommitOnUpdate: () => false,
   maySuspendCommitInSyncRender: () => false,
+  startSuspendingCommit: noop,
+  suspendOnActiveViewTransition: noop,
+  waitForCommitToBeReady: () => null,
   getSuspendedCommitReason: () => null,
 });
 
@@ -300,53 +310,140 @@ export function mount(element, write) {
   const root = renderer.createContainer(container, ConcurrentRoot, null, false, null, '', report, report, report, null);
   renderer.updateContainerSync(element, root, null, null);
   renderer.flushSyncWork();
-  const lastHandled = { key: '', node: null };
-
+  const handledEvents = new Map();
+  const trackedStarts = new Map();
   const LONG_PRESS_DELAY = 500;
-  // nodeId -> { timer, fired, consumed }
+  const defaultTouch = Symbol('default touch');
+  // Node -> touch identifier -> timer and fired state.
   const pressStates = new Map();
+
+  function isVisible(node) {
+    let current = node;
+    while (current && !current.isContainer) {
+      if (current.hidden) return false;
+      current = current.parent;
+    }
+    return current === container && !container.closed;
+  }
+
+  function clearPresses(node, states) {
+    for (const state of states.values()) {
+      if (state.timer !== null) clearTimeout(state.timer);
+    }
+    pressStates.delete(node);
+  }
+
+  // React may remove and reattach a keyed node during one commit. Only prune
+  // after the commit, when its actual attachment and visibility are known.
+  container.cleanupPresses = () => {
+    for (const [node, states] of pressStates) {
+      if (!isVisible(node) || !node.props.events?.longpress) clearPresses(node, states);
+    }
+  };
+
+  function eventKey(event) {
+    // Without a timestamp, a target, and either a target ID or touch ID, distinct
+    // events cannot be distinguished from bubbling. Deliver both rather than guess;
+    // a genuinely bubbled event may then reach both nested handlers.
+    if (event.timeStamp == null || !event.target) return null;
+    const target = event.target.dataset?.nodeId ?? event.target.id;
+    const touches = event.changedTouches?.map((touch) => touch.identifier ?? null) ?? [];
+    if ((target == null || target === '') && !touches.some((touch) => touch != null)) return null;
+    return JSON.stringify([event.type, event.timeStamp, target == null ? null : String(target), touches]);
+  }
+
+  function rememberPath(records, node, event) {
+    const key = eventKey(event);
+    if (key === null) return;
+    const ancestors = new Set();
+    for (let current = node.parent; current && !current.isContainer; current = current.parent) ancestors.add(current);
+    records.delete(key);
+    if (ancestors.size) records.set(key, ancestors);
+    // Native events may be interleaved, but old paths must not accumulate indefinitely.
+    if (records.size > 64) records.delete(records.keys().next().value);
+  }
+
+  function isBubbled(records, node, event) {
+    const key = eventKey(event);
+    const ancestors = key === null ? null : records.get(key);
+    if (!ancestors?.delete(node)) return false;
+    if (!ancestors.size) records.delete(key);
+    return true;
+  }
 
   function fireLongPress(node, sourceEvent) {
     const handler = node.props.events?.longpress;
-    if (!handler) return;
-    const synthetic = { ...sourceEvent, type: 'longpress', currentTarget: sourceEvent.currentTarget };
+    if (!handler || !isVisible(node)) return;
+    const synthetic = { ...sourceEvent, type: 'longpress' };
+    rememberPath(handledEvents, node, synthetic);
     const previous = priority;
     priority = DiscreteEventPriority;
     try {
       handler(synthetic);
       renderer.flushSyncWork();
-      lastHandled.key = `longpress:${sourceEvent.timeStamp}`;
-      lastHandled.node = node;
     } finally {
       priority = previous;
     }
   }
 
-  function trackPress(container, node, event) {
-    const id = node.id;
+  function trackPress(node, event) {
+    let states = pressStates.get(node);
+    let touches = event.changedTouches?.map((touch) => touch.identifier ?? defaultTouch) ?? [defaultTouch];
+    if (!touches.length) touches = [defaultTouch];
     if (event.type === 'touchstart') {
-      if (!node.props.events?.longpress) return;
-      const state = { timer: null, fired: false, consumed: false };
-      state.timer = setTimeout(() => {
-        state.fired = true;
-        fireLongPress(node, event);
-      }, LONG_PRESS_DELAY);
-      pressStates.set(id, state);
+      // Even a bubbled start handled by a descendant may belong to a second
+      // finger, so it makes an existing unidentified ancestor press ambiguous.
+      if (states?.has(defaultTouch)) states.get(defaultTouch).ambiguous = true;
+      if (!node.props.events?.longpress || isBubbled(trackedStarts, node, event)) return;
+      rememberPath(trackedStarts, node, event);
+      if (!states) pressStates.set(node, states = new Map());
+      for (const touch of new Set(touches)) {
+        const previous = states.get(touch);
+        if (previous?.timer != null) clearTimeout(previous.timer);
+        // An identifier-less press cannot be distinguished from another overlapping
+        // touch, even if that other touch ends before an identifier-less tap.
+        if (touch !== defaultTouch && states.has(defaultTouch)) states.get(defaultTouch).ambiguous = true;
+        const ambiguous = touch === defaultTouch && states.size > 0;
+        const state = { timer: null, fired: false, ended: false, ambiguous };
+        const changedTouch = event.changedTouches?.find((item) => (item.identifier ?? defaultTouch) === touch);
+        const sourceEvent = changedTouch ? { ...event, changedTouches: [changedTouch] } : event;
+        state.timer = setTimeout(() => {
+          if (states.get(touch) !== state || !isVisible(node)) return;
+          state.timer = null;
+          state.fired = true;
+          fireLongPress(node, sourceEvent);
+        }, LONG_PRESS_DELAY);
+        states.set(touch, state);
+      }
       return;
     }
-    const state = pressStates.get(id);
-    if (!state) return;
-    if (event.type === 'touchend' || event.type === 'touchcancel') {
-      if (state.timer) clearTimeout(state.timer);
+    if (!states) return;
+    // A tap without an identifier cannot be assigned to an identified touch:
+    // another finger may have already ended and its state may have been removed.
+    let suppress = false;
+    for (const touch of new Set(touches)) {
+      const state = states.get(touch);
+      if (!state) continue;
+      if (state.timer !== null) clearTimeout(state.timer);
       state.timer = null;
-      state.consumed = state.fired;
-      if (!state.fired) pressStates.delete(id);
-      return;
+      if (event.type === 'tap' && state.fired && !state.ambiguous) suppress = true;
+      if (event.type === 'touchend' && state.fired) {
+        state.ended = true;
+        states.delete(touch);
+        states.set(touch, state);
+      } else {
+        states.delete(touch);
+      }
     }
-    if (event.type === 'tap') {
-      pressStates.delete(id);
-      if (state.consumed) return 'suppress';
+    // Some platforms never attach identifiers to tap events. Bound unmatched
+    // completed presses without evicting still-held touches or guessing a match.
+    let ended = [...states.values()].filter((state) => state.ended).length;
+    for (const [touch, state] of states) {
+      if (ended <= 64) break;
+      if (state.ended) { states.delete(touch); ended--; }
     }
+    if (!states.size) pressStates.delete(node);
+    if (suppress) return 'suppress';
   }
 
   return {
@@ -357,25 +454,23 @@ export function mount(element, write) {
       // longer than ~350ms, which killed tap handlers on nodes without onLongPress
       // (verified in DevTools). touchstart arms a timer; a tap is suppressed only when
       // a long press actually fired for the same node during the same press.
-      if (node && (event.type === 'touchstart' || event.type === 'touchend' || event.type === 'touchcancel' || event.type === 'tap')) {
-        const result = trackPress(container, node, event);
-        if (result === 'suppress') return;
-      }
-      const handler = node?.props.events[event.type];
-      if (!handler) return;
-      const key = `${event.type}:${event.timeStamp}`;
-      if (lastHandled.key === key) {
-        for (let current = lastHandled.node?.parent; current; current = current.parent) {
-          if (current === node) return;
+      if (!node || !isVisible(node)) return;
+      if (event.type === 'touchstart' || event.type === 'touchend' || event.type === 'touchcancel' || event.type === 'tap') {
+        const result = trackPress(node, event);
+        if (result === 'suppress') {
+          rememberPath(handledEvents, node, event);
+          return;
         }
       }
+      const handler = node.props.events[event.type];
+      if (!handler || isBubbled(handledEvents, node, event)) return;
+      // The callback may synchronously delete or move the target.
+      rememberPath(handledEvents, node, event);
       const previous = priority;
       priority = DiscreteEventPriority;
       try {
         handler(event);
         renderer.flushSyncWork();
-        lastHandled.key = key;
-        lastHandled.node = node;
         // A native input event can return the controlled value to WeChat.
         if (event.type === 'input' && node.props.controlled) return node.props.attributes.value;
       } finally {
@@ -396,6 +491,7 @@ export function mount(element, write) {
             container.layoutPending.delete(id);
             continue;
           }
+          if (!isVisible(node)) continue;
           const nodeOwner = container.owners.get(id) ?? 0;
           if (owner !== undefined && nodeOwner !== owner) continue;
           container.layoutPending.delete(id);
@@ -404,18 +500,25 @@ export function mount(element, write) {
         }
         return items;
       },
+      item(id) {
+        const node = container.layouts.get(Number(id));
+        if (!node || !isVisible(node)) return;
+        const parent = node.parent?.isContainer ? null : node.parent;
+        return { id: node.id, owner: container.owners.get(node.id) ?? 0, parent: parent?.id ?? null, parentOwner: parent ? container.owners.get(parent.id) ?? 0 : 0 };
+      },
       all(owner) {
         return [...container.layouts.keys()].flatMap((id) => {
           const nodeOwner = container.owners.get(id) ?? 0;
           if (owner !== undefined && nodeOwner !== owner) return [];
           const node = container.layouts.get(id);
+          if (!isVisible(node)) return [];
           const parent = node.parent?.isContainer ? null : node.parent;
           return [{ id, owner: nodeOwner, parent: parent?.id ?? null, parentOwner: parent ? container.owners.get(parent.id) ?? 0 : 0 }];
         });
       },
       report(id, rect, parentRect) {
         const node = container.layouts.get(Number(id));
-        if (!node || !rect) return;
+        if (!node || !rect || !isVisible(node)) return;
         const round = (value) => Math.round(value * 100) / 100;
         const layout = {
           x: round((rect.left ?? 0) - (parentRect?.left ?? 0)),
@@ -432,6 +535,9 @@ export function mount(element, write) {
     },
     unmount() {
       container.closed = true;
+      container.cleanupPresses();
+      handledEvents.clear();
+      trackedStarts.clear();
       container.events.clear();
       container.segments.clear();
       container.layouts.clear();

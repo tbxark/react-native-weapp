@@ -336,6 +336,101 @@ test('router.push builds wx.navigateTo urls and detail exposes params pathname f
   assert.ok(titles.includes('PetDetailTitle'), 'layout Stack.Screen applies title by name');
 });
 
+test('first effects and instance-bound navigation follow page lifecycle and nested routes', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'app/pet/_layout.tsx': `
+import { useEffect } from 'react';
+import { Slot, router, useLocalSearchParams } from 'expo-router';
+export default function PetLayout() {
+  const params = useLocalSearchParams();
+  useEffect(() => { if (params.id === 'abc') router.setParams({ nested: 'ok' }); }, []);
+  return <Slot />;
+}`,
+    'app/pet/[id].tsx': `
+import { useEffect, useLayoutEffect } from 'react';
+import { Text, Pressable } from 'react-native';
+import { Redirect, router, useNavigation, useLocalSearchParams, usePathname } from 'expo-router';
+export default function Detail() {
+  const params = useLocalSearchParams();
+  const nav = useNavigation();
+  useLayoutEffect(() => { if (params.id === 'abc') router.setParams({ layout: 'ok' }); }, []);
+  useEffect(() => {
+    if (params.id === 'abc') {
+      router.setParams({ first: 'ok' });
+      nav.setParams({ local: 'ok' });
+      wx.deferred = () => nav.setParams({ id: 'changed', bg: 'ok' });
+    }
+  }, []);
+  if (params.id === 'redirect') return <Redirect href="photos" />;
+  return <>
+    <Text testID="params">{JSON.stringify(params)}</Text>
+    <Text testID="pathname">{usePathname()}</Text>
+    <Text testID="nested">{params.nested ?? 'waiting'}</Text>
+    <Pressable testID="relative" onPress={() => router.push('photos')}><Text>relative</Text></Pressable>
+  </>;
+}`,
+    'app/pet/photos.tsx': `
+import { Text, Pressable } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+export default function Photos() {
+  const params = useLocalSearchParams();
+  return <>
+    <Text testID="photos-params">{JSON.stringify(params)}</Text>
+    <Pressable testID="foreground" onPress={() => router.setParams({ foreground: 'yes' })}><Text>set</Text></Pressable>
+    <Pressable testID="find-background" onPress={() => router.navigate('/pet/changed?ref=a%2Fb&layout=ok&first=ok&local=ok&nested=ok&bg=ok')}><Text>find</Text></Pressable>
+    <Pressable testID="relative-create" onPress={() => router.push('create')}><Text>create</Text></Pressable>
+  </>;
+}`,
+  });
+  await run(process.execPath, [cli, configFile]);
+  const calls = [];
+  const wx = makeWx(calls);
+  const stack = [];
+  const loadPage = loadProject(join(cwd, 'dist-weapp'), wx, stack);
+  const redirect = loadPage('pages/pet/_id_', { id: 'redirect' });
+  stack.push(redirect);
+  await tick();
+  assert.deepEqual(calls.filter(([name]) => name === 'redirectTo').pop(), ['redirectTo', '/pages/pet/photos'], 'the initial Redirect resolves against its own nested page');
+  redirect.onUnload();
+  stack.pop();
+
+  const detail = loadPage('pages/pet/_id_', { id: 'abc', ref: 'a%2Fb' });
+  stack.push(detail);
+  await waitForText(detail, 'nested', 'ok');
+  assert.deepEqual(JSON.parse(textOf(detail, 'params')), { id: 'abc', ref: 'a/b', layout: 'ok', first: 'ok', local: 'ok', nested: 'ok' });
+  detail.onHide();
+  const photos = loadPage('pages/pet/photos', { source: 'foreground' });
+  stack.push(photos);
+  await tick();
+  wx.deferred();
+  await waitForText(detail, 'pathname', '/pet/changed');
+  assert.deepEqual(JSON.parse(textOf(photos, 'photos-params')), { source: 'foreground' }, 'a hidden page callback must not update the foreground page');
+  press(photos, 'foreground');
+  await waitForText(photos, 'photos-params', '{"source":"foreground","foreground":"yes"}');
+  press(photos, 'find-background');
+  assert.equal(calls.filter(([name]) => name === 'navigateBack').pop()[1].delta, 1, 'the hidden instance retains its updated target');
+  press(photos, 'relative-create');
+  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), ['navigateTo', '/pages/pet/create'], 'a background commit does not become current');
+  photos.onUnload();
+  stack.pop();
+  detail.onShow();
+  press(detail, 'relative');
+  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), ['navigateTo', '/pages/pet/photos']);
+  while (stack.length < 10) stack.unshift({});
+  press(detail, 'relative');
+  assert.deepEqual(calls.filter(([name]) => name === 'redirectTo').pop(), ['redirectTo', '/pages/pet/photos'], 'push still respects the 10-page limit');
+  detail.onUnload();
+  stack.length = 0;
+  const replacement = loadPage('pages/pet/photos', { source: 'replacement' });
+  stack.push(replacement);
+  wx.deferred();
+  await tick();
+  assert.deepEqual(JSON.parse(textOf(replacement, 'photos-params')), { source: 'replacement' }, 'a callback from an unloaded instance cannot update its replacement');
+  press(replacement, 'foreground');
+  await waitForText(replacement, 'photos-params', '{"source":"replacement","foreground":"yes"}');
+  replacement.onUnload();
+});
+
 test('object hrefs carry special values and catch-all segments through page onLoad', async (t) => {
   const { cwd, configFile } = await fixture(t, {
     'app/(tabs)/index.tsx': `
@@ -563,6 +658,285 @@ export default function Pets() {
   assert.equal(textOf(pets, 'pets-state'), 'ready:1', 'repeated switches retain tab state');
 });
 
+test('restoring a tab commits params before layout and focus callbacks navigate', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'app/(tabs)/index.tsx': `
+import { Text, Pressable } from 'react-native';
+import { router } from 'expo-router';
+export default function Home() { return <>
+  {['old', 'new', 'third'].map((group) => <Pressable key={group} testID={group} onPress={() => router.push('/tabs/' + group + '/start')}><Text>{group}</Text></Pressable>)}
+</>; }`,
+    'app/tabs/[group]/_layout.tsx': `
+import { useCallback, useLayoutEffect } from 'react';
+import { Slot, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+export default function Layout() {
+  const { group } = useLocalSearchParams();
+  useLayoutEffect(() => { wx.focusEvents.push('layout:' + group); }, [group]);
+  useFocusEffect(useCallback(() => {
+    wx.focusEvents.push('focus:' + group);
+    if (group !== 'old') router.push('photos');
+    return () => wx.focusEvents.push('blur:' + group);
+  }, [group]));
+  useFocusEffect(useCallback(() => { wx.noCleanup.push(group); }, [group]));
+  return <Slot />;
+}`,
+    'app/tabs/[group]/[id].tsx': `
+import { Text } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+export default function Screen() { return <Text testID="group">{useLocalSearchParams().group}</Text>; }`,
+    'app/tabs/[group]/photos.tsx': 'export default function Photos() { return null; }',
+  });
+  await writeFile(configFile, `export default { router: { appDir: './app', tabBar: { list: [
+    { route: '/', text: 'Home' }, { route: '/tabs/[group]/[id]', text: 'Detail' },
+  ] } } };`);
+  await run(process.execPath, [cli, configFile]);
+  const calls = [];
+  const wx = makeWx(calls);
+  wx.focusEvents = [];
+  wx.noCleanup = [];
+  const loadPage = loadProject(join(cwd, 'dist-weapp'), wx, []);
+  const home = loadPage('pages/index/index');
+  press(home, 'old');
+  home.onHide();
+  const tab = loadPage('pages/tabs/_group_/_id_');
+  await waitForText(tab, 'group', 'old');
+  const waitForFocus = async (value, count) => {
+    const deadline = Date.now() + 2000;
+    while (wx.focusEvents.filter((event) => event === `focus:${value}`).length < count && Date.now() < deadline) await tick();
+    assert.equal(wx.focusEvents.filter((event) => event === `focus:${value}`).length, count);
+  };
+  await waitForFocus('old', 1);
+  tab.onHide();
+  home.onShow();
+  press(home, 'new');
+  home.onHide();
+  tab.onShow();
+  await waitForFocus('new', 1);
+  await waitForText(tab, 'group', 'new');
+  assert.deepEqual(wx.focusEvents, ['layout:old', 'focus:old', 'blur:old', 'layout:new', 'focus:new']);
+  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo'), [['navigateTo', '/pages/tabs/_group_/photos?group=new']]);
+
+  tab.onHide();
+  home.onShow();
+  home.onHide();
+  tab.onShow();
+  await waitForFocus('new', 2);
+  tab.onHide();
+  home.onShow();
+  press(home, 'third');
+  home.onHide();
+  tab.onShow();
+  tab.onHide();
+  tab.onShow(); // A second show must not release the still-uncommitted update.
+  await waitForFocus('third', 1);
+  await waitForText(tab, 'group', 'third');
+  assert.equal(wx.focusEvents.filter((event) => event === 'layout:third').length, 1);
+  assert.equal(wx.focusEvents.filter((event) => event === 'focus:new').length, 2);
+  assert.deepEqual(wx.noCleanup, ['old', 'new', 'new', 'third']);
+
+  tab.onHide();
+  home.onShow();
+  press(home, 'new');
+  home.onHide();
+  tab.onShow();
+  tab.onHide();
+  home.onShow();
+  const deadline = Date.now() + 2000;
+  while (!tab.weappPendingFocus?.ready && Date.now() < deadline) await tick();
+  assert.equal(tab.weappPendingFocus?.ready, true, 'the update can commit while the page is hidden');
+  assert.equal(wx.focusEvents.filter((event) => event === 'focus:new').length, 2);
+  home.onHide();
+  tab.onShow();
+  await waitForFocus('new', 3);
+  assert.deepEqual(wx.noCleanup, ['old', 'new', 'new', 'third', 'new']);
+  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo'), [
+    ['navigateTo', '/pages/tabs/_group_/photos?group=new'],
+    ['navigateTo', '/pages/tabs/_group_/photos?group=new'],
+    ['navigateTo', '/pages/tabs/_group_/photos?group=third'],
+    ['navigateTo', '/pages/tabs/_group_/photos?group=new'],
+  ]);
+  tab.onUnload();
+  home.onUnload();
+});
+
+test('tab switch failures preserve request identity in the covered lifecycle order', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'app/(tabs)/index.tsx': `
+import { Text, Pressable } from 'react-native';
+import { router } from 'expo-router';
+export default function Home() { return <>
+  <Pressable testID="home" onPress={() => router.push('/pets?from=home')}><Text>home</Text></Pressable>
+  <Pressable testID="again" onPress={() => router.push('/pets?from=again')}><Text>again</Text></Pressable>
+  <Pressable testID="reset" onPress={() => router.navigateToTabOrReset({ page: 'pages/pets/index', params: { from: 'reset' } })}><Text>reset</Text></Pressable>
+</>; }`,
+    'app/(tabs)/pets.tsx': `
+import { Text } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+export default function Pets() {
+  const params = useLocalSearchParams();
+  return <><Text testID="pets-text">pets:{params.from ?? 'none'}</Text><Text testID="pets-params">{JSON.stringify(params)}</Text></>;
+}`,
+  });
+  await writeFile(configFile, `export default { router: { appDir: './app', tabBar: { list: [
+    { route: '/', text: 'Home' }, { route: '/pets', text: 'Pets' },
+  ] } } };`);
+  await run(process.execPath, [cli, configFile]);
+  const wx = makeWx([]);
+  const requests = [];
+  wx.switchTab = (args) => requests.push(args);
+  const stack = [];
+  const loadPage = loadProject(join(cwd, 'dist-weapp'), wx, stack);
+  const home = loadPage('pages/index/index');
+  stack.push(home);
+  while (stack.length < 10) stack.unshift({});
+  press(home, 'home');
+  assert.equal(requests[0].url, '/pages/pets/index', 'tab switches still use switchTab at the 10-page limit');
+  stack.splice(0, 9);
+  requests[0].fail();
+  home.onHide();
+  const pets = loadPage('pages/pets/index');
+  stack.push(pets);
+  assert.equal(textOf(pets, 'pets-text'), 'pets:none', 'a failed first switch leaves no params for a later load');
+
+  pets.onHide();
+  home.onShow();
+  press(home, 'home');
+  press(home, 'again');
+  requests[1].fail();
+  home.onHide();
+  pets.onShow(); // The newer switch succeeds and delivers its pending params.
+  requests[2].success?.();
+  await waitForText(pets, 'pets-text', 'pets:again');
+
+  pets.onHide();
+  home.onShow();
+  press(home, 'home');
+  press(home, 'reset');
+  requests[3].fail();
+  home.onHide();
+  pets.onShow();
+  requests[4].success?.();
+  await waitForText(pets, 'pets-text', 'pets:reset');
+
+  pets.onHide();
+  home.onShow();
+  press(home, 'again');
+  requests[5].fail();
+  home.onHide();
+  pets.onShow();
+  await tick();
+  assert.equal(textOf(pets, 'pets-text'), 'pets:reset', 'a failure after a successful switch does not leak on a later show');
+
+  pets.onHide();
+  pets.onUnload();
+  stack.pop();
+  home.onShow();
+  press(home, 'home');
+  home.onHide();
+  const freshPets = loadPage('pages/pets/index', { source: 'a%2Fb' });
+  stack.push(freshPets);
+  requests[6].success?.();
+  assert.deepEqual(JSON.parse(textOf(freshPets, 'pets-params')), { source: 'a/b' }, 'an explicit initial query remains authoritative on load');
+  freshPets.onShow();
+  await waitForText(freshPets, 'pets-text', 'pets:home');
+  assert.deepEqual(JSON.parse(textOf(freshPets, 'pets-params')), { source: 'a/b', from: 'home' });
+
+  freshPets.onHide();
+  home.onShow();
+  press(home, 'again');
+  press(home, 'reset');
+  home.onHide();
+  freshPets.onShow();
+  requests[8].success?.();
+  await waitForText(freshPets, 'pets-text', 'pets:reset');
+  freshPets.onHide();
+  home.onShow();
+  press(home, 'home');
+  requests[7].fail(); // A much older failure arrives after another switch succeeded.
+  home.onHide();
+  freshPets.onShow();
+  requests[9].success?.();
+  await waitForText(freshPets, 'pets-text', 'pets:home');
+  freshPets.onUnload();
+  home.onUnload();
+});
+
+test('overlapping tab callbacks cannot be correlated with onLoad or onShow', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'app/(tabs)/index.tsx': `
+import { Text, Pressable } from 'react-native';
+import { router } from 'expo-router';
+export default function Home() { return <>
+  {['first', 'second', 'third'].map((value) => <Pressable key={value} testID={value} onPress={() => router.push('/pets?from=' + value)}><Text>{value}</Text></Pressable>)}
+</>; }`,
+    'app/(tabs)/pets.tsx': `
+import { Text } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+export default function Pets() { return <Text testID="params">{JSON.stringify(useLocalSearchParams())}</Text>; }`,
+  });
+  await writeFile(configFile, `export default { router: { appDir: './app', tabBar: { list: [
+    { route: '/', text: 'Home' }, { route: '/pets', text: 'Pets' },
+  ] } } };`);
+  await run(process.execPath, [cli, configFile]);
+  const wx = makeWx([]);
+  const requests = [];
+  wx.switchTab = (args) => requests.push(args);
+  const loadPage = loadProject(join(cwd, 'dist-weapp'), wx, []);
+  const home = loadPage('pages/index/index');
+
+  // A newer failure after an older success removes the only pending object;
+  // onLoad has no request ID with which to recover the older parameters.
+  press(home, 'first');
+  press(home, 'second');
+  requests[0].success?.();
+  requests[1].fail();
+  home.onHide();
+  const pets = loadPage('pages/pets/index', { source: 'a%2Fb' });
+  pets.onShow();
+  await tick();
+  assert.deepEqual(JSON.parse(textOf(pets, 'params')), { source: 'a/b' });
+
+  // If onShow arrives before either result, the same observable lifecycle can
+  // later mean either request succeeded. Current behavior delivers the latest.
+  pets.onHide();
+  home.onShow();
+  press(home, 'first');
+  press(home, 'second');
+  home.onHide();
+  pets.onShow();
+  requests[2].success?.();
+  requests[3].fail();
+  await waitForText(pets, 'params', '{"source":"a/b","from":"second"}');
+
+  pets.onHide();
+  home.onShow();
+  press(home, 'first');
+  press(home, 'second');
+  press(home, 'third');
+  requests[4].fail();
+  requests[5].fail();
+  home.onHide();
+  pets.onShow();
+  requests[6].success?.();
+  await waitForText(pets, 'params', '{"source":"a/b","from":"third"}');
+  pets.onHide();
+  pets.onUnload();
+
+  // The same ambiguity exists when onLoad precedes both callbacks.
+  home.onShow();
+  press(home, 'first');
+  press(home, 'second');
+  home.onHide();
+  const freshPets = loadPage('pages/pets/index');
+  assert.deepEqual(JSON.parse(textOf(freshPets, 'params')), { from: 'second' });
+  requests[7].success?.();
+  requests[8].fail();
+  await tick();
+  assert.deepEqual(JSON.parse(textOf(freshPets, 'params')), { from: 'second' });
+  freshPets.onUnload();
+  home.onUnload();
+});
+
 test('hidden native tabBar keeps the React tab bar and switches with switchTab', async (t) => {
   const { cwd, configFile } = await fixture(t);
   await writeFile(configFile, `export default { window: { backgroundColor: '#f3f6fa' }, router: { appDir: './app', tabBar: { hidden: true, list: [
@@ -673,6 +1047,48 @@ test('router build rejects grouped page collisions after selecting variants', as
     assert.ok(error.stderr.includes(join(cwd, 'app', '(tabs)', 'index.weapp.js')));
     return true;
   });
+});
+
+test('web route commits provide initial effects and relative redirects with their page context', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'app/pet/[id].tsx': `
+import { useEffect } from 'react';
+import { Text, Pressable } from 'react-native';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
+export default function Detail() {
+  const params = useLocalSearchParams();
+  useEffect(() => { if (params.id === 'abc') router.setParams({ first: 'ok' }); }, []);
+  if (params.id === 'redirect') return <Redirect href="photos" />;
+  return <><Text testID="params">{JSON.stringify(params)}</Text>
+    <Pressable testID="relative" onPress={() => router.push('photos')}><Text>photos</Text></Pressable></>;
+}`,
+  });
+  await writeFile(configFile, `export default { router: { appDir: './app' }, web: true };`);
+  await run(process.execPath, [cli, configFile]);
+  const webDir = join(cwd, 'dist-web');
+  const html = (await readFile(join(webDir, 'index.html'), 'utf8')).replace('<script src="app.js"></script>', '');
+  const script = await readFile(join(webDir, 'app.js'), 'utf8');
+  const { JSDOM } = await import('jsdom');
+  const open = (hash) => {
+    const dom = new JSDOM(html, { url: `https://example.com/${hash}`, runScripts: 'outside-only' });
+    t.after(() => dom.window.close());
+    dom.window.eval(script);
+    return dom;
+  };
+  const waitFor = async (condition) => {
+    const deadline = Date.now() + 2000;
+    while (!condition() && Date.now() < deadline) await tick();
+    assert.ok(condition(), 'timed out waiting for the web route');
+  };
+  const detail = open('#/pages/pet/_id_?id=abc&ref=1');
+  await waitFor(() => detail.window.document.querySelector('[data-testid="params"]')?.textContent.includes('"first":"ok"'));
+  assert.deepEqual(JSON.parse(detail.window.document.querySelector('[data-testid="params"]').textContent), { id: 'abc', ref: '1', first: 'ok' });
+  detail.window.document.querySelector('[data-testid="relative"]').click();
+  await waitFor(() => detail.window.location.hash === '#/pages/pet/photos');
+
+  const redirect = open('#/pages/pet/_id_?id=redirect');
+  await waitFor(() => redirect.window.location.hash === '#/pages/pet/photos');
+  await waitFor(() => redirect.window.document.querySelector('[data-testid="photos-text"]'));
 });
 
 test('web build renders routes navigates by hash and passes params', async (t) => {

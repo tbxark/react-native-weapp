@@ -203,6 +203,36 @@ test('expo-image-picker success cancel failure and permissions', async () => {
   assert.equal((await picker.requestCameraPermissionsAsync()).granted, true);
   await assert.rejects(withoutWx(() => picker.launchImageLibraryAsync()), /not available outside WeChat/);
 });
+test('expo-image-picker maps modern media types and preserves video dimensions', async () => {
+  const picker = await import('../src/shims/expo-image-picker.js');
+  for (const [mediaTypes, expected] of [
+    [['videos'], ['video']],
+    [['images'], ['image']],
+    [['images', 'videos'], ['image', 'video']],
+    [picker.MediaTypeOptions.Videos, ['video']],
+    [picker.MediaTypeOptions.All, ['image', 'video']],
+  ]) {
+    let selected;
+    const wx = fakeWx({
+      chooseMedia(options) {
+        selected = options.mediaType;
+        options.success({ type: 'video', tempFiles: [{ tempFilePath: 'wxfile://tmp/video', fileType: 'video', width: 1920, height: 1080, size: 42 }] });
+      },
+      getImageInfo() { throw new Error('video must not be inspected as an image'); },
+    });
+    await withWx(wx, async () => {
+      const { assets } = await picker.launchImageLibraryAsync({ mediaTypes });
+      assert.deepEqual(selected, expected);
+      assert.deepEqual({ type: assets[0].type, width: assets[0].width, height: assets[0].height }, { type: 'video', width: 1920, height: 1080 });
+    });
+  }
+  await withWx(fakeWx({
+    chooseMedia: ({ success }) => success({ type: 'image', tempFiles: [{ tempFilePath: '/tmp/image.png' }] }),
+    getImageInfo() { throw new Error('image info failed'); },
+  }), async () => {
+    await assert.rejects(picker.launchImageLibraryAsync(), /image info failed/);
+  });
+});
 function withoutWx(fn) {
   const previous = globalThis.wx;
   delete globalThis.wx;
@@ -345,6 +375,40 @@ test('expo-file-system File Directory Paths flows over wx fs', async () => {
   });
 });
 
+test('expo-file-system async APIs reject filesystem errors without throwing synchronously', async () => {
+  const mod = await import('../src/shims/expo-file-system.js');
+  const failure = new Error('filesystem unavailable');
+  const cases = [
+    ['readFileSync', () => new mod.File('wxfile://usr/file').text()],
+    ['readFileSync', () => new mod.File('wxfile://usr/file').base64()],
+    ['readFileSync', () => new mod.File('wxfile://usr/file').bytes()],
+    ['writeFileSync', () => mod.writeAsStringAsync('wxfile://usr/file', 'text')],
+    ['unlinkSync', () => mod.deleteAsync('wxfile://usr/file')],
+    ['mkdirSync', () => mod.makeDirectoryAsync('wxfile://usr/new')],
+    ['copyFileSync', () => mod.copyAsync({ from: 'a', to: 'b' })],
+    ['renameSync', () => mod.moveAsync({ from: 'a', to: 'b' })],
+    ['readdirSync', () => mod.readDirectoryAsync('wxfile://usr')],
+  ];
+  for (const [method, invoke] of cases) {
+    const manager = fakeFileSystem();
+    manager.writeFileSync('wxfile://usr/file', 'data', 'utf8');
+    manager[method] = () => { throw failure; };
+    await withWx(fakeWx({ getFileSystemManager: () => manager }), async () => {
+      let result;
+      assert.doesNotThrow(() => { result = invoke(); });
+      assert.ok(result instanceof Promise);
+      await assert.rejects(result, (error) => error === failure);
+    });
+  }
+  await withWx(fakeWx({ getFileSystemManager: () => fakeFileSystem() }), async () => {
+    const missing = new mod.File('wxfile://usr/missing');
+    assert.throws(() => missing.textSync(), /File does not exist/);
+    await assert.rejects(missing.text(), /File does not exist/);
+    await assert.rejects(missing.base64(), /File does not exist/);
+    await assert.rejects(mod.readAsStringAsync('missing'), /File does not exist/);
+  });
+});
+
 test('expo-image-manipulator renders geometry through a fake canvas', async () => {
   const { ImageManipulator, manipulateAsync, SaveFormat } = await import('../src/shims/expo-image-manipulator.js');
   const drawn = [];
@@ -452,6 +516,40 @@ test('async-storage keeps its namespace and storage semantics', async () => {
     assert.equal(wx.storage.get('rnw-secure:keep'), 'secure-value');
     assert.ok(![...wx.storage.keys()].some((key) => key.startsWith('rnw-async:')));
   });
+});
+
+test('async-storage returns rejected promises and invokes callbacks when WeChat storage fails', async () => {
+  const storage = (await import('../src/shims/async-storage.js')).default;
+  const cases = [
+    ['getStorageSync', (callback) => storage.getItem('k', callback)],
+    ['setStorageSync', (callback) => storage.setItem('k', 'v', callback)],
+    ['removeStorageSync', (callback) => storage.removeItem('k', callback)],
+    ['getStorageSync', (callback) => storage.mergeItem('k', '{}', callback)],
+    ['setStorageSync', (callback) => storage.mergeItem('k', '{}', callback)],
+    ['getStorageInfoSync', (callback) => storage.clear(callback)],
+    ['removeStorageSync', (callback) => storage.clear(callback)],
+    ['getStorageInfoSync', (callback) => storage.getAllKeys(callback)],
+    ['getStorageSync', (callback) => storage.multiGet(['k'], callback), 'multiGet'],
+    ['setStorageSync', (callback) => storage.multiSet([['k', 'v']], callback), 'multiWrite'],
+    ['removeStorageSync', (callback) => storage.multiRemove(['k'], callback), 'multiWrite'],
+    ['getStorageSync', (callback) => storage.multiMerge([['k', '{}']], callback), 'multiWrite'],
+    ['setStorageSync', (callback) => storage.multiMerge([['k', '{}']], callback), 'multiWrite'],
+  ];
+  for (const [method, invoke, multi] of cases) {
+    const failure = new Error(`failed ${method}`);
+    const wx = fakeWx({ [method]() { throw failure; } });
+    wx.storage.set('rnw-async:k', { v: '{}' });
+    await withWx(wx, async () => {
+      const calls = [];
+      let result;
+      assert.doesNotThrow(() => { result = invoke((...args) => calls.push(args)); });
+      assert.ok(result instanceof Promise);
+      await assert.rejects(result, (error) => multi === 'multiWrite' ? Array.isArray(error) && error[0] === failure : error === failure);
+      assert.equal(calls.length, 1);
+      if (multi) assert.deepEqual(calls[0][0], [failure]);
+      else assert.equal(calls[0][0], failure);
+    });
+  }
 });
 
 test('async-storage recursively merges objects and replaces arrays', async () => {

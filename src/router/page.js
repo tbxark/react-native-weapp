@@ -1,4 +1,4 @@
-import { createElement, createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createElement, createContext, useContext, useEffect, useInsertionEffect, useMemo, useState } from 'react';
 import { createPage } from '../page.js';
 
 export const RouteContext = createContext(null);
@@ -76,20 +76,12 @@ function decodeQuery(query, segments) {
 
 export function createRouteScreen({ route, layouts = [], Screen }) {
   return function RouteRoot({ query = {}, focus, routePage }) {
-    const [override, setOverride] = useState({});
+    const [overrideState, setOverride] = useState({ params: {}, focusToken: null });
+    const { params: override, focusToken } = overrideState;
     const focusStore = useMemo(() => focus ?? createFocusStore(), [focus]);
-    const pending = useMemo(() => {
-      try {
-        // eslint-disable-next-line global-require
-        const store = pendingParamsStore;
-        if (store && (!query || !Object.keys(query).length) && store[route.page]) {
-          const value = store[route.page];
-          delete store[route.page];
-          return value;
-        }
-      } catch {}
-      return null;
-    }, []);
+    // Read the initial tab parameters without consuming them during render:
+    // a render may be abandoned before it commits.
+    const pending = useMemo(() => Object.keys(query).length === 0 ? pendingParamsStore[route.page] ?? null : null, []);
     const info = useMemo(() => {
       const merged = { ...decodeQuery(query, route.segments), ...(pending ?? {}) };
       for (const segment of route.segments ?? []) {
@@ -103,18 +95,30 @@ export function createRouteScreen({ route, layouts = [], Screen }) {
         const raw = params[segment.name];
         const text = Array.isArray(raw) ? raw.join('/') : raw;
         if (segment.type === 'param') pathname = pathname.replace(`[${segment.name}]`, encodeRouteSegment(text ?? ''));
-        if (segment.type === 'rest') pathname = pathname.replace(`[...${segment.name}]`, (Array.isArray(raw) ? raw : String(text ?? '').split('/')).map(encodeRouteSegment).join('/'));
+        if (segment.type === 'rest') {
+          const placeholder = `[...${segment.name}]`;
+          const value = (Array.isArray(raw) ? raw : String(text ?? '').split('/')).map(encodeRouteSegment).join('/');
+          pathname = !value && pathname.includes(`${placeholder}/`)
+            ? pathname.replace(`${placeholder}/`, '')
+            : pathname.replace(placeholder, value);
+        }
       }
       if (route.notFound) pathname = typeof params.__path === 'string' ? params.__path : '/+not-found';
       return { route, params, pathname, segments: route.name.split('/') };
     }, [query, override]);
     const contextValue = useMemo(() => ({
       ...info,
-      setParams(next) {
-        setOverride((previous) => ({ ...previous, ...next }));
+      setParams(next, nextFocusToken) {
+        setOverride((previous) => ({
+          params: { ...previous.params, ...next },
+          focusToken: nextFocusToken ?? previous.focusToken,
+        }));
       },
     }), [info]);
-    useEffect(() => {
+    // Register in the commit phase before descendant layout and passive effects.
+    // This avoids publishing an uncommitted render or losing first-effect calls.
+    useInsertionEffect(() => {
+      if (pending && pendingParamsStore[route.page] === pending) delete pendingParamsStore[route.page];
       const entry = { ...contextValue, focus: focusStore };
       if (!routePage) {
         currentRoute.entry = entry;
@@ -129,6 +133,16 @@ export function createRouteScreen({ route, layouts = [], Screen }) {
         if (currentRoute.entry === entry) currentRoute.entry = null;
       };
     }, [contextValue, focusStore, routePage]);
+    // Descendant passive effects have refreshed their subscriptions by the time
+    // this effect runs. Only the render carrying the show token may release it.
+    useEffect(() => {
+      if (!focusToken || routePage?.weappPendingFocus !== focusToken) return;
+      focusToken.ready = true;
+      if (routePage.weappVisible) {
+        delete routePage.weappPendingFocus;
+        focusStore.set(true);
+      }
+    }, [focusToken, focusStore, routePage]);
     let child = createElement(Screen);
     for (let index = layouts.length - 1; index >= 0; index -= 1) {
       const Layout = layouts[index];
@@ -157,9 +171,15 @@ export function createRoutePage(definition) {
       const entry = currentRoute.pages.get(this);
       if (pending && entry) {
         delete pendingParamsStore[definition.route.page];
-        entry.setParams(pending);
+        const token = { ready: false };
+        this.weappPendingFocus = token;
+        entry.setParams(pending, token);
       }
-      this.weappFocusStore?.set(true);
+      const token = this.weappPendingFocus;
+      if (!token || token.ready) {
+        delete this.weappPendingFocus;
+        this.weappFocusStore?.set(true);
+      }
     },
     onHide() {
       this.weappVisible = false;
@@ -168,6 +188,7 @@ export function createRoutePage(definition) {
     },
     onUnload() {
       this.weappVisible = false;
+      delete this.weappPendingFocus;
       hideRoute(this);
       base.onUnload?.call(this);
     },

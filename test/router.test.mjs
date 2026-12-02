@@ -3,9 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { createElement, Suspense, useContext } from 'react';
+import { mount } from '../src/renderer.js';
 import { scanAppDir } from '../src/router/scan.js';
-import { resolveHref, buildWeappUrl, normalizePath, navigation, setManifest, getManifest } from '../src/router/router.js';
-import { currentRoute } from '../src/router/page.js';
+import { matchRoute, resolveHref, buildWeappUrl, normalizePath, navigation, setManifest, getManifest } from '../src/router/router.js';
+import { createRouteScreen, currentRoute, pendingParamsStore, RouteContext } from '../src/router/page.js';
 
 async function appFixture(t, files) {
   const cwd = await mkdtemp(join(tmpdir(), 'rnweapp-scan-'));
@@ -237,6 +239,82 @@ test('resolveHref resolves strings objects relatives and edge cases', () => {
   assert.equal(resolveHref('/nope', '/', manifest).notFound, true);
 });
 
+test('overlapping routes compare specificity from the first segment, independent of manifest order', async (t) => {
+  const appDir = await appFixture(t, {
+    '[id]/settings.tsx': '',
+    'user/[id].tsx': '',
+    '[...rest].tsx': '',
+    '[id]/[...rest].tsx': '',
+    'user/[...rest].tsx': '',
+    'user/index.tsx': '',
+  });
+  const { manifest: scanned } = await scanAppDir(appDir);
+  for (const routes of [scanned.routes, [...scanned.routes].reverse()]) {
+    const options = { ...scanned, routes };
+    assert.equal(resolveHref('/user/settings', '/', options).route.name, 'user/[id]');
+    assert.equal(resolveHref('/other/settings', '/', options).route.name, '[id]/settings');
+    assert.equal(resolveHref('/user/other/deep', '/', options).route.name, 'user/[...rest]');
+    assert.equal(resolveHref('/other/other/deep', '/', options).route.name, '[id]/[...rest]');
+    assert.equal(resolveHref('/user', '/', options).route.name, 'user/index');
+    assert.equal(resolveHref({ pathname: '/[id]/settings', params: { id: 'user' } }, '/', options).route.name, '[id]/settings', 'an explicit template still wins');
+  }
+});
+
+test('nonterminal catch-alls match the entire suffix and reject ambiguous multiple rests', async (t) => {
+  const appDir = await appFixture(t, {
+    'foo/[...rest]/edit.tsx': '',
+    'foo/[...rest]/[leaf]/view.tsx': '',
+    'foo/[...rest].tsx': '',
+    'foo/[id]/other.tsx': '',
+    'foo/[id]/edit.tsx': '',
+    'foo/fixed/edit.tsx': '',
+    'foo/[...left]/mid/[...right].tsx': '',
+  });
+  const { manifest: scanned } = await scanAppDir(appDir);
+  const edit = scanned.routes.find((route) => route.name === 'foo/[...rest]/edit');
+  const ambiguous = scanned.routes.find((route) => route.name === 'foo/[...left]/mid/[...right]');
+  assert.equal(matchRoute([edit], '/foo/a/other'), null);
+  assert.equal(matchRoute([edit], '/foo/a/edit/extra'), null);
+  assert.equal(matchRoute([ambiguous], '/foo/a/mid/b'), null);
+  assert.equal(matchRoute([ambiguous], '/foo/mid'), null);
+
+  for (const routes of [scanned.routes, [...scanned.routes].reverse()]) {
+    const options = { ...scanned, routes };
+    assert.equal(resolveHref('/foo/a/other', '/', options).route.name, 'foo/[id]/other');
+    assert.equal(resolveHref('/foo/fixed/edit', '/', options).route.name, 'foo/fixed/edit');
+    assert.equal(resolveHref('/foo/a/edit', '/', options).route.name, 'foo/[id]/edit');
+    assert.equal(resolveHref('/foo/a/b/edit', '/', options).route.name, 'foo/[...rest]/edit');
+    assert.equal(resolveHref('/foo/a/b/other', '/', options).route.name, 'foo/[...rest]');
+    assert.equal(resolveHref('/foo/edit', '/', options).route.name, 'foo/[...rest]/edit');
+    const empty = resolveHref('/foo/edit', '/', options);
+    assert.deepEqual(empty.restParams.rest, []);
+    assert.equal(empty.pathname, '/foo/edit');
+    const withParam = resolveHref('/foo/a/b/leaf/view', '/', options);
+    assert.equal(withParam.route.name, 'foo/[...rest]/[leaf]/view');
+    assert.deepEqual(withParam.restParams.rest, ['a', 'b']);
+    assert.equal(withParam.params.leaf, 'leaf');
+    assert.deepEqual(resolveHref('/foo', '/', options).restParams.rest, [], 'a trailing rest still accepts zero segments');
+    assert.deepEqual(resolveHref('/foo/a/b', '/', options).restParams.rest, ['a', 'b']);
+  }
+
+  const encoded = resolveHref({ pathname: '/foo/[...rest]/[leaf]/view', params: {
+    rest: ['a/b', '%2F', '中文'], leaf: 'x/y', source: 'q&v',
+  } }, '/', scanned);
+  assert.deepEqual(encoded.restParams.rest, ['a/b', '%2F', '中文']);
+  assert.equal(encoded.params.leaf, 'x/y');
+  assert.equal(encoded.pathname, '/foo/a%2Fb/%252F/%E4%B8%AD%E6%96%87/x%2Fy/view');
+  assert.equal(buildWeappUrl(encoded), '/pages/foo/_rest_/_leaf_/view?rest=a%2Fb/%252F/%E4%B8%AD%E6%96%87&leaf=x%2Fy&source=q%26v');
+  assert.deepEqual(resolveHref(encoded.pathname, '/', scanned).restParams.rest, encoded.restParams.rest);
+
+  const previousEntry = currentRoute.entry;
+  let screenInfo;
+  const Root = createRouteScreen({ route: edit, Screen() { screenInfo = useContext(RouteContext); return null; } });
+  const root = mount(createElement(Root, { query: { rest: '' } }), () => {});
+  assert.equal(screenInfo.pathname, '/foo/edit', 'an empty interior catch-all has no extra slash on screen');
+  root.unmount();
+  currentRoute.entry = previousEntry;
+});
+
 test('object dynamic values remain one segment and are decoded exactly once', () => {
   const id = 'a/b?role=admin#fragment %2F 中文';
   const href = { pathname: '/pet/[id]?from=url#ignored', params: { id, ref: 'a&b=c' } };
@@ -284,6 +362,102 @@ test('catch-all values preserve segment boundaries through query serialization',
   assert.equal(resolveHref('/docs/a/b/c', '/', manifest).params.rest, 'a/b/c');
   assert.equal(resolveHref('/pet/%252F', '/', manifest).params.id, '%2F');
   assert.equal(resolveHref('/pet/%ZZ', '/', manifest).params.id, '%ZZ', 'malformed escapes remain literal');
+});
+
+test('a suspended or abandoned route render does not publish context or consume pending params', async (t) => {
+  const route = manifest.routes[1];
+  const previousEntry = currentRoute.entry;
+  const previousPending = pendingParamsStore[route.page];
+  const prior = { pathname: '/previous' };
+  const page = { weappVisible: true };
+  const request = { from: 'tab' };
+  let resolveSuspended;
+  const suspended = new Promise((resolve) => { resolveSuspended = resolve; });
+  let ready = false;
+  let seen;
+  t.after(() => {
+    currentRoute.entry = previousEntry;
+    currentRoute.pages.delete(page);
+    if (previousPending === undefined) delete pendingParamsStore[route.page];
+    else pendingParamsStore[route.page] = previousPending;
+  });
+  currentRoute.entry = prior;
+  pendingParamsStore[route.page] = request;
+  function Screen() {
+    const context = useContext(RouteContext);
+    if (!ready) throw suspended;
+    seen = context;
+    return null;
+  }
+  const Root = createRouteScreen({ route, Screen });
+  const element = createElement(Suspense, { fallback: null }, createElement(Root, { routePage: page, query: {} }));
+  const abandoned = mount(element, () => {});
+  assert.equal(currentRoute.entry, prior);
+  assert.equal(currentRoute.pages.has(page), false);
+  assert.equal(pendingParamsStore[route.page], request);
+  abandoned.unmount();
+  assert.equal(currentRoute.entry, prior);
+  assert.equal(pendingParamsStore[route.page], request);
+
+  const committed = mount(element, () => {});
+  const newer = { from: 'newer' };
+  pendingParamsStore[route.page] = newer;
+  ready = true;
+  resolveSuspended();
+  const deadline = Date.now() + 2000;
+  while (!currentRoute.pages.has(page) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(seen?.params, { from: 'newer' }, 'a retried render reads the latest request');
+  assert.equal(currentRoute.pages.get(page)?.pathname, '/pets');
+  assert.equal(pendingParamsStore[route.page], undefined);
+  committed.unmount();
+  assert.equal(currentRoute.pages.has(page), false);
+  assert.equal(currentRoute.entry, null);
+});
+
+test('an explicit page query does not consume a pending switchTab request', (t) => {
+  const route = manifest.routes[1];
+  const previousEntry = currentRoute.entry;
+  const previousPending = pendingParamsStore[route.page];
+  const request = { from: 'pending' };
+  let seen;
+  t.after(() => {
+    currentRoute.entry = previousEntry;
+    if (previousPending === undefined) delete pendingParamsStore[route.page];
+    else pendingParamsStore[route.page] = previousPending;
+  });
+  pendingParamsStore[route.page] = request;
+  function Screen() { seen = useContext(RouteContext); return null; }
+  const Root = createRouteScreen({ route, Screen });
+  const root = mount(createElement(Root, { query: { source: 'a%2Fb' } }), () => {});
+  assert.deepEqual(seen.params, { source: 'a/b' });
+  assert.equal(pendingParamsStore[route.page], request);
+  root.unmount();
+});
+
+test('synchronous tab errors discard their own request without deleting a reentrant newer one', (t) => {
+  const previousManifest = getManifest();
+  const previousWx = globalThis.wx;
+  const page = 'pages/pets/index';
+  const previousPending = pendingParamsStore[page];
+  t.after(() => {
+    setManifest(previousManifest);
+    if (previousWx === undefined) delete globalThis.wx; else globalThis.wx = previousWx;
+    if (previousPending === undefined) delete pendingParamsStore[page]; else pendingParamsStore[page] = previousPending;
+  });
+  setManifest({ ...manifest, tabs: [page] });
+  globalThis.wx = { switchTab() { throw new Error('switch failed'); } };
+  assert.throws(() => navigation.push('/pets?from=failed'), /switch failed/);
+  assert.equal(pendingParamsStore[page], undefined);
+
+  let calls = 0;
+  globalThis.wx.switchTab = () => {
+    if (++calls === 1) {
+      navigation.push('/pets?from=new');
+      throw new Error('old switch failed');
+    }
+  };
+  assert.throws(() => navigation.replace('/pets?from=old'), /old switch failed/);
+  assert.deepEqual(pendingParamsStore[page], { from: 'new' });
 });
 
 test('navigate uses registered instances and compares complete parameter values', (t) => {

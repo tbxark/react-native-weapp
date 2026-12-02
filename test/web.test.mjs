@@ -9,8 +9,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { JSDOM } from 'jsdom';
-import { createElement } from 'react';
-import { View } from '../src/primitives.js';
+import { createElement, Suspense, useState } from 'react';
+import { Pressable, View } from '../src/primitives.js';
 import { mountDom, renderToHTML } from '../src/web.js';
 
 const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
@@ -226,6 +226,187 @@ test('web mountDom reports onLayout with offset metrics ResizeObserver and resiz
   assert.deepEqual(calls.at(-1), { x: 7, y: 9, width: 120, height: 50 });
   mounted.unmount();
   assert.equal(observers[0].elements.size, 0);
+});
+
+test('web remeasures a layout descendant after a Suspense ancestor is restored', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>');
+  t.after(() => dom.window.close());
+  const { document } = dom.window;
+  let width = 10;
+  Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return width; } });
+  const observers = [];
+  const previousObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; this.elements = new Set(); observers.push(this); }
+    observe(element) { this.elements.add(element); }
+    unobserve(element) { this.elements.delete(element); }
+    disconnect() { this.elements.clear(); }
+  };
+  t.after(() => { globalThis.ResizeObserver = previousObserver; });
+  const layouts = [];
+  const pending = new Promise(() => {});
+  function Content({ suspend }) {
+    if (suspend) throw pending;
+    return createElement(View, null, createElement(View, {
+      testID: 'child', onLayout: (event) => layouts.push(event.nativeEvent.layout.width),
+    }));
+  }
+  function App() {
+    const [suspend, setSuspend] = useState(false);
+    return createElement(View, null,
+      createElement(Pressable, { testID: 'hide', onPress: () => setSuspend(true) }),
+      createElement(Pressable, { testID: 'restore', onPress: () => setSuspend(false) }),
+      createElement(Suspense, { fallback: createElement(View, null) }, createElement(Content, { suspend })));
+  }
+  const mounted = mountDom(createElement(App), document.getElementById('root'), { document });
+  t.after(() => mounted.unmount());
+  await new Promise((resolve) => queueMicrotask(resolve));
+  const child = document.querySelector('[data-testid="child"]');
+  assert.deepEqual(layouts, [10]);
+  document.querySelector('[data-testid="hide"]').click();
+  assert.equal(document.querySelector('[data-testid="child"]'), null);
+  width = 20;
+  observers[0].callback([{ target: child }]);
+  assert.deepEqual(layouts, [10]);
+  document.querySelector('[data-testid="restore"]').click();
+  await new Promise((resolve) => queueMicrotask(resolve));
+  assert.ok(document.querySelector('[data-testid="child"]'));
+  assert.deepEqual(layouts, [10, 20]);
+});
+
+test('web releases the original press on the document and tracks each pointer', (t) => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div><div id="outside"></div></body></html>');
+  t.after(() => dom.window.close());
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { document, MouseEvent } = dom.window;
+  const hits = [];
+  const mounted = mountDom(createElement(View, null,
+    createElement(Pressable, {
+      testID: 'a', onLongPress: () => hits.push('a long'), onPress: () => hits.push('a tap'),
+      onPressOut: () => hits.push('a out'),
+    }),
+    createElement(Pressable, { testID: 'b', onLongPress: () => hits.push('b long'), onPressOut: () => hits.push('b out') })),
+  document.getElementById('root'), { document });
+  t.after(() => mounted.unmount());
+  const a = document.querySelector('[data-testid="a"]');
+  const b = document.querySelector('[data-testid="b"]');
+  const outside = document.getElementById('outside');
+  function pointer(target, type, id) {
+    const event = new MouseEvent(type, { bubbles: true, clientX: 3, clientY: 4 });
+    Object.defineProperty(event, 'pointerId', { value: id });
+    target.dispatchEvent(event);
+  }
+
+  b.addEventListener('pointerup', (event) => event.stopPropagation());
+  pointer(a, 'pointerdown', 1);
+  pointer(b, 'pointerup', 1);
+  t.mock.timers.tick(500);
+  assert.deepEqual(hits, ['a out'], 'releasing on B ends A, not B');
+  pointer(a, 'pointerdown', 2);
+  pointer(outside, 'pointercancel', 2);
+  pointer(a, 'pointerdown', 3);
+  pointer(outside, 'lostpointercapture', 3);
+  t.mock.timers.tick(500);
+  assert.deepEqual(hits, ['a out', 'a out', 'a out']);
+
+  pointer(a, 'pointerdown', 4);
+  pointer(a, 'pointerdown', 5);
+  pointer(outside, 'pointerup', 4);
+  pointer(a, 'click', 4);
+  t.mock.timers.tick(500);
+  assert.deepEqual(hits, ['a out', 'a out', 'a out', 'a out', 'a tap', 'a long']);
+  pointer(outside, 'pointerup', 5);
+  pointer(a, 'click', 5);
+  assert.deepEqual(hits, ['a out', 'a out', 'a out', 'a out', 'a tap', 'a long', 'a out']);
+});
+
+test('web releases pointers in a detached mount container', (t) => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>');
+  t.after(() => dom.window.close());
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { document, MouseEvent } = dom.window;
+  const container = document.createElement('div');
+  const hits = [];
+  const mounted = mountDom(createElement(Pressable, {
+    testID: 'a', onPressOut: () => hits.push('out'), onLongPress: () => hits.push('long'),
+  }), container, { document });
+  t.after(() => mounted.unmount());
+  const a = container.querySelector('[data-testid="a"]');
+  for (const type of ['pointerdown', 'pointerup']) {
+    const event = new MouseEvent(type, { bubbles: true });
+    Object.defineProperty(event, 'pointerId', { value: 1 });
+    a.dispatchEvent(event);
+  }
+  t.mock.timers.tick(500);
+  assert.deepEqual(hits, ['out']);
+});
+
+test('web releases a press after pointerEvents changes and cleans up on unmount', (t) => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div><div id="outside"></div></body></html>');
+  t.after(() => dom.window.close());
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const clear = t.mock.method(globalThis, 'clearTimeout');
+  const { document, MouseEvent } = dom.window;
+  const add = t.mock.method(document, 'addEventListener');
+  const remove = t.mock.method(document, 'removeEventListener');
+  const hits = [];
+  function App() {
+    const [blocked, setBlocked] = useState(false);
+    return createElement(Pressable, {
+      testID: 'a', pointerEvents: blocked ? 'none' : 'auto',
+      onPressIn: () => setBlocked(true), onPressOut: () => hits.push('out'), onLongPress: () => hits.push('long'),
+    });
+  }
+  const mounted = mountDom(createElement(App), document.getElementById('root'), { document });
+  const a = document.querySelector('[data-testid="a"]');
+  const outside = document.getElementById('outside');
+  function pointer(target, type, id) {
+    const event = new MouseEvent(type, { bubbles: true });
+    Object.defineProperty(event, 'pointerId', { value: id });
+    target.dispatchEvent(event);
+  }
+  pointer(a, 'pointerdown', 1);
+  assert.ok(a.classList.contains('rnw-pe-none'));
+  pointer(outside, 'pointerup', 1);
+  t.mock.timers.tick(500);
+  assert.deepEqual(hits, ['out']);
+  pointer(a, 'pointerdown', 2); // Synthetic events bypass CSS hit testing in jsdom.
+  const beforeUnmount = clear.mock.callCount();
+  mounted.unmount();
+  assert.ok(clear.mock.callCount() > beforeUnmount, 'unmount cancels the active timer');
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    const registration = add.mock.calls.find(({ arguments: args }) => args[0] === type && args[2] === true);
+    assert.ok(registration);
+    assert.ok(remove.mock.calls.some(({ arguments: args }) => args[0] === type && args[1] === registration.arguments[1] && args[2] === true));
+  }
+  pointer(outside, 'pointerup', 2);
+  t.mock.timers.tick(500);
+  assert.deepEqual(hits, ['out'], 'unmount removes document listeners and clears pending timers');
+});
+
+test('web releases the surviving ancestor when the original target is removed on pointerdown', (t) => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div><div id="outside"></div></body></html>');
+  t.after(() => dom.window.close());
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { document, MouseEvent } = dom.window;
+  const hits = [];
+  function App() {
+    const [shown, setShown] = useState(true);
+    return createElement(Pressable, { testID: 'outer', onLongPress: () => hits.push('long'), onPressOut: () => hits.push('out') },
+      shown && createElement(Pressable, { testID: 'inner', onPressIn: () => setShown(false) }));
+  }
+  const mounted = mountDom(createElement(App), document.getElementById('root'), { document });
+  t.after(() => mounted.unmount());
+  function pointer(target, type) {
+    const event = new MouseEvent(type, { bubbles: true });
+    Object.defineProperty(event, 'pointerId', { value: 1 });
+    target.dispatchEvent(event);
+  }
+  pointer(document.querySelector('[data-testid="inner"]'), 'pointerdown');
+  assert.equal(document.querySelector('[data-testid="inner"]'), null);
+  pointer(document.getElementById('outside'), 'pointerup');
+  t.mock.timers.tick(500);
+  assert.deepEqual(hits, ['out']);
 });
 
 test('rpx unit applies only to the WeChat bundle', async (t) => {
