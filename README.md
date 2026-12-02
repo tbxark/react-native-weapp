@@ -24,7 +24,7 @@ npm run build:showcase
 
 在微信开发者工具导入 `dist-weapp-showcase/`。默认使用游客 AppID；如工具要求真实 AppID，可执行 `WEAPP_APPID=你的AppID npm run build:showcase`。Web 预览可执行 `python3 -m http.server 4173 --directory dist-web-showcase`，然后打开 `http://localhost:4173/`。
 
-Showcase 按布局、文字图片、触摸、输入、列表、弹层、动画、设备生态、路由和实验组件分类，每项列出预期并显示实际回调。可手动标记“正常/异常”，异常分类会显示 `!`；标记保存在当前运行期间，Web 内路由往返会保留，刷新页面会清除；重置本页会清除该分类的标记与交互状态。回调发生不等于视觉或真机表现通过，建议在微信开发者工具和 iOS/Android 真机分别检查。
+Showcase 使用 5 个底部 tab（基础、交互、列表、平台、路由），每个 tab 列出示例分类，点击分类进入动态详情页；详情页支持返回、预期说明和正常/异常标记。标记按分类保存在隔离的 AsyncStorage 键中，微信端跨页面和重启保留，Web 预览使用内存；详情页可重置本分类标记。回调发生不等于视觉或真机表现通过，建议在微信开发者工具和 iOS/Android 真机分别检查。
 
 剪贴板、震动、文件和相册等有副作用或需要权限的操作只在点击后触发；存储示例仅读写自身测试键，不会清空用户数据。文件和图片处理示例仅创建专用测试文件，并提供删除按钮。Web 是本库的微信兼容层预览，并非 React Native Web，微信专有能力和下拉刷新在 Web 不可用。
 
@@ -34,7 +34,7 @@ Expo 的 iOS、Android 和 Web 继续使用原来的入口及构建命令。微�
 
 ### 1. 安装构建依赖
 
-在本仓库根目录运行 `npm pack`，得到 `react-native-weapp-0.1.0.tgz`。切换到 Expo 项目根目录，确认项目的 React 版本是 `19.3.0`，然后把 tarball 作为开发依赖安装。React 版本不同时，先核对 Expo SDK 支持的版本。
+需要 Node `^20.19.0 || >=22.12.0`；当前包要求 React **19.3.0**。在本仓库根目录运行 `npm pack`，得到 `react-native-weapp-0.1.0.tgz`。切换到 Expo 项目根目录，检查 React 版本，然后把 tarball 作为开发依赖安装。若版本不匹配，先确认 Expo SDK 与 React 的兼容组合，不要强行升级 React 或忽略 peer 依赖错误。当前真实示例使用 Expo SDK 58，其他 SDK 尚未验证。
 
 ```sh
 npm ls react --depth=0
@@ -59,16 +59,20 @@ export default {
 };
 ```
 
-`alias` 的值可以是相对配置文件的路径、包名，或 `false`（构建期替换为空实现）。命中别名后仍会走正常模块解析，因此 `@/foo` 可以指向目录并由 `index.ts(x)` 等扩展名补全。用户别名优先于内置第三方适配，但不能覆盖 `react-native`、React 和 JSX runtime 的固定映射。`exclude` 的字符串可按导入 specifier 精确或包前缀匹配；含 `/` 且不是裸包名时也可按解析后的路径后缀（忽略扩展名）匹配，因此能移除静态 `require('../../widgets/Foo')`；正则同时测试 specifier 和解析路径。被排除模块导入本身不会抛错，调用或构造时才抛出说明该模块已从微信构建排除的错误。`define` 会作为编译期常量注入。`env` 默认开启，按 `process.env`、`.env.local`、`.env` 的优先级注入 `EXPO_PUBLIC_*`，同时把 `__DEV__` 定义为 `false`、未识别的 `process.env` 对象定义为空对象；`env: false` 时只保留 `NODE_ENV`。
+`alias` 的值可以是相对配置文件的路径、包名，或 `false`（构建期替换为空实现）。命中别名后仍会走正常模块解析，因此 `@/foo` 可以指向目录并由 `index.ts(x)` 等扩展名补全；现有项目的 `tsconfig` 路径别名需要在此显式配置。用户别名优先于内置第三方适配，但不能覆盖 `react-native`、React 和 JSX runtime 的固定映射。`exclude` 的字符串可按导入 specifier 精确或包前缀匹配；含 `/` 且不是裸包名时也可按解析后的路径后缀（忽略扩展名）匹配，因此能移除静态 `require('../../widgets/Foo')`；正则同时测试 specifier 和解析路径。被排除模块导入本身不会抛错，调用或构造时才抛出说明该模块已从微信构建排除的错误。`define` 会作为编译期常量注入。`env` 默认开启，按 `process.env`、`.env.local`、`.env` 的优先级注入 `EXPO_PUBLIC_*`，同时把 `__DEV__` 定义为 `false`、未识别的 `process.env` 对象定义为空对象；`env: false` 时只保留 `NODE_ENV`。微信构建不会自动读取 `.env.production` 等其他环境文件，也不会应用项目的 Metro 或 Babel 配置。
 
 普通 Expo 项目可以直接配置 `./App.tsx`，前提是它默认导出兼容的页面组件。若项目有自定义启动文件，页面路径指向组件文件，Expo 的启动注册留在原入口。
 
-使用 Expo Router 的项目可以把页面组件放在 `src/screens/Home.tsx`，再从 `app/index.tsx` 导出给 Expo 使用。微信 CLI 根据 `pages` 配置生成路由。`Stack`、`useRouter` 等调用留在 Expo 的路由文件里，涉及导航的共享组件可通过 props 接收回调。[Expo Router 文档](https://docs.expo.dev/router/introduction/)
+使用 Expo Router 的项目可直接扫描现有路由目录，无需把 `expo-router/entry` 当作页面入口：
 
-```tsx
-// app/index.tsx
-export { default } from '../src/screens/Home';
+```js
+export default {
+  router: { appDir: './app', initialRoute: '/' }, // 根据项目改为 ./src/app 等
+  window: { navigationBarTitleText: '我的应用' },
+};
 ```
+
+微信端只支持下面 [Expo Router](#expo-router) 所列的路由和导航子集。如果仅共享某个独立页面，也可以继续使用 `pages` 配置，并通过 props 为共享组件传入导航回调。`pages` 路径不能与扫描出的路由页面重复。
 
 ### 3. 构建并在微信开发者工具打开
 
@@ -78,11 +82,44 @@ npx --no-install react-native-weapp
 
 在微信开发者工具导入生成的 `dist-weapp/`。本地模拟器可以先用默认的 `touristappid`，也可以在 `weapp.config.mjs` 中通过 `appid` 指定项目的 AppID。`outDir` 可以改为其他目录名，路径仍相对于配置文件。重建会替换上次生成的目录，业务源码放在目录外。默认长度单位是 `px`；配置 `unit: 'rpx'` 后数值长度按 `rpxRatio`（默认 2，对应 375dp 设计宽度）换算为 rpx，浏览器预览始终使用 px。
 
+默认仅自动读取配置目录或其父目录的 `app.json`，不会自动执行 `app.config.js` / `app.config.ts`。动态配置项目可在微信配置中显式调用项目安装的 Expo 配置解析器：
+
+```js
+import { getConfig } from 'expo/config';
+import { fileURLToPath } from 'node:url';
+
+const projectRoot = fileURLToPath(new URL('.', import.meta.url));
+export default {
+  router: { appDir: './app' },
+  expoConfig: getConfig(projectRoot, { isPublicConfig: true }).exp,
+};
+```
+
+这会执行项目的 Expo 配置；微信构建不会自动应用原生配置插件的效果。若动态配置依赖 `.env`，应在调用 `getConfig` 前自行加载环境变量：微信构建的 `.env` 读取只用于后续代码注入。Expo 配置和 `EXPO_PUBLIC_*` 会进入客户端产物，**不要放入密钥或其他秘密**。
+
+构建日志会列出依赖图实际解析到的 shim、已排除的桩和已知严重降级；调用桩会抛错。根据日志和下表检查每项能力：构建成功不代表模块行为与 Expo 原生实现相同，未触达的动态路径也不能据此判定。
+
+### 从示例开始新项目
+
+[Expo SDK 58 示例](examples/expo-integration)保留 `expo-router/entry`，同一套路由既可由 Expo 构建，也可生成小程序和兼容层 Web 预览。示例使用 React Native 0.88.1，其 Node 要求为 `^22.13.0 || ^24.3.0 || >=26.0.0`（CI 使用 Node 24）：
+
+```sh
+cd examples/expo-integration
+npm ci --install-links
+npm run export:web       # 原生 Expo Web 产物 dist/
+npm run build:weapp      # 小程序 dist-weapp/ 和兼容层预览 dist-web/
+npm run web              # Expo Web 开发服务器
+```
+
+将 `dist-weapp/` 导入微信开发者工具；兼容层预览可运行 `python3 -m http.server 4174 --directory dist-web`。示例的 `file:../..` 指向当前仓库，`--install-links` 将库安装为副本；修改本库源码后需重新安装示例依赖。复制示例到仓库外时，先将 `react-native-weapp` 依赖改为发布包或本地 tarball，并重新生成锁文件。原 Expo Web 与兼容层预览是不同构建，不能相互代替验证。
+
+示例锁文件的 `npm audit` 当前报告 3 项中危告警，来自 Expo 的 `@expo/fingerprint` → `minimatch` 传递依赖；不要对不可信的 glob 输入运行相关指纹工具。`npm audit fix --force` 会建议更换 Expo 主版本，不应盲目执行。
+
 仓库里的「北岛咖啡」使用 [Dashboard 示例](examples/Dashboard.tsx)。[微信构建配置](weapp.config.mjs)
 
 ## Expo 生态包 shim
 
-构建默认把常见 Expo/RN 生态包自动替换为小程序实现（`shims` 配置，默认 `true`；`shims: false` 全部关闭，`shims: { 'expo-image': false }` 关闭单个）。优先级：用户 `alias` > shim > 原包。只有精确的包名会被替换，子路径导入（如 `expo-constants/build/Foo`）不受影响。`expoConfig` 配置项（对象或 JSON 文件路径）注入编译期常量，未配置时读取 `<configDir>/app.json` 或其父目录 `app.json` 的 `expo` 字段；`window.navigationStyle === 'custom'` 决定 safe-area 顶部 inset 是否包含状态栏。
+构建默认把常见 Expo/RN 生态包自动替换为小程序实现（`shims` 配置，默认 `true`；`shims: false` 全部关闭 shim，`shims: { 'expo-image': false }` 关闭单个）。优先级：用户 `alias` > shim > 排除规则 > 原包；关闭 shim 不会关闭默认排除。只有显式列出的 specifier 会被替换，包含 `expo-file-system/legacy`、`expo-router/js-tabs` 和 `expo-router/entry`；其他子路径不自动匹配。`expoConfig` 可直接传配置对象，也可传包含配置对象或 `{ "expo": ... }` 的 JSON 文件路径；未配置时读取 `<configDir>/app.json` 或其父目录 `app.json` 的 `expo` 字段，微信与兼容层 Web 均注入该编译期常量。`window.navigationStyle === 'custom'` 决定 safe-area 顶部 inset 是否包含状态栏。
 
 | 包 | 微信端映射与已知差距 |
 | --- | --- |
@@ -99,7 +136,7 @@ npx --no-install react-native-weapp
 | `expo-linear-gradient` | 按 start/end 向量计算 CSS 角度，渲染为 `backgroundImage` 渐变。 |
 | `expo-image` | `contentFit` 映射小程序 image mode，事件 reshape；prefetch/缓存清理为占位实现。 |
 | `expo-image-picker` | 走 `wx.chooseMedia`（相册/相机），尺寸经 `wx.getImageInfo` 尽力补全；权限接口恒 granted。真实字段名以设备为准。 |
-| `expo-file-system` | 新 API（`File`/`Directory`/`Paths`/`FileMode`）与 legacy 函数 API 均基于 `wx.getFileSystemManager()` 同步方法；`Paths.document` 为 `wx.env.USER_DATA_PATH`。无 wx 时调用抛错。 |
+| `expo-file-system`、`expo-file-system/legacy` | 新 API（`File`/`Directory`/`Paths`/`FileMode`）与 legacy 函数 API 均基于 `wx.getFileSystemManager()` 同步方法；`Paths.document` 为 `wx.env.USER_DATA_PATH`。无 wx 时调用抛错。 |
 | `expo-image-manipulator` | 经 `wx.createOffscreenCanvas` 绘制、`toDataURL` 导出 base64 后写文件；几何与操作顺序已用假 canvas 单测，真机未验证。 |
 | `expo-secure-store` | 用普通 `wx.setStorageSync` 存储（前缀 `rnw-secure:`），**不是加密存储**，`isAvailableAsync()` 返回 `false`，首次写入会警告。 |
 | `@react-native-async-storage/async-storage` | 使用 `rnw-async:` 命名空间包装 wx storage；`clear()` 只清理该前缀，不删除其他微信存储键。旧版无前缀键不会自动迁移，避免误删其他数据。无 wx 环境退化为内存 Map（用于 web/测试）。 |
@@ -140,7 +177,7 @@ export default {
 
 ## 浏览器预览构建
 
-配置 `web: true` 或 `web: { outDir: 'dist-web', title: '我的应用' }` 后，CLI 会同时生成可用浏览器打开的 `index.html` 和单文件 `app.js`，路由使用 `#/pages/index/index?name=x` 形式的 hash。Web 端暂不支持下拉刷新；`Platform.OS` 目前仍固定为 `weapp`，不会改变 `.weapp.*` 模块解析。
+配置 `web: true` 或 `web: { outDir: 'dist-web', title: '我的应用' }` 后，CLI 会同时生成可用浏览器打开的 `index.html` 和单文件 `app.js`，路由使用 `#/pages/index/index?name=x` 形式的 hash。Web 路由切换会重新挂载页面，返回后页面本地 state 可能重置，不能代替微信页面栈验证。Web 端暂不支持下拉刷新；`Platform.OS` 目前仍固定为 `weapp`，不会改变 `.weapp.*` 模块解析。
 
 ## 组件兼容范围
 
@@ -197,7 +234,7 @@ export default {
 };
 ```
 
-- File conventions follow Expo Router: `(group)` directories are URL-transparent, `[param]` dynamic, `[...rest]` catch-all, `index` the directory root, `+not-found.tsx` the fallback; `_layout.tsx` files nest via `<Slot/>`; `*.web/ios/android.*`, tests, `_`-prefixed files and `+html/+api/+middleware/+native-intent` are ignored.
+- File conventions follow Expo Router: `(group)` directories are URL-transparent, `[param]` dynamic, `[...rest]` catch-all, `index` the directory root, `+not-found.tsx` the fallback; layouts nest via `<Slot/>`. Route and `_layout` variants select `.weapp.*`, then `.native.*`, then ordinary files; `*.web/ios/android.*`, tests, `_`-prefixed files and `+html/+api/+middleware/+native-intent` are ignored.
 - Page paths map to `pages/...` (`/pet/[id]` -> `pages/pet/_id_`, `/` -> `pages/index/index`, single-segment routes get a trailing `/index`). Collisions are build errors. Static routes match before dynamic ones.
 - `expo-router` is auto-aliased to a shim (disable with `shims: { 'expo-router': false }`). Supported: `router.push/replace/navigate/back/canGoBack/dismiss/dismissAll/dismissTo/setParams`, `useRouter`, `useLocalSearchParams`/`useGlobalSearchParams`, `usePathname`, `useSegments`, `useNavigation` (`setOptions` applies `title`/`headerTitle` to the native nav bar), `useFocusEffect`, `useIsFocused`, `Link` (incl. `asChild`), `Redirect`, `Slot`, `Stack`/`Stack.Screen` (title options only), `Tabs`/`Tabs.Screen` (custom `tabBar` prop receives `state`/`descriptors`/`navigation`/`insets` plus the newer `emitter`/`navigateToTab` bottom-tab-bar shape; `emitter.emit({ type: 'tabPress', canPreventDefault: true })` returns an event with `defaultPrevented`; without a custom bar a minimal default bar is rendered), `expo-router/js-tabs`, `SplashScreen`.
 - Navigation semantics: `push` -> `wx.navigateTo` (or `redirectTo` at the 10-page stack limit), `replace` -> `wx.redirectTo`, `navigate` pops back if the page is already in the stack; navigating to the current page template with different params uses `redirectTo` to apply them. Tab pages (with a native `tabBar` configured) use `wx.switchTab` — query params cannot be passed there and are stashed and re-applied on page load instead. Without a native tab bar, switching tabs uses `wx.reLaunch` so the page stack resets. Unmatched hrefs navigate to `+not-found` with a `__path` param.

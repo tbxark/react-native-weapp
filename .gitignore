@@ -173,3 +173,9 @@ dist
 
 # wx API probe mini program (local DevTools verification scratch)
 /.probe-wx/
+
+# Independent Expo integration example
+/examples/expo-integration/.expo/
+/examples/expo-integration/dist-weapp/
+/examples/expo-integration/dist-web/
+/.qoder

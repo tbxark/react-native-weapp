@@ -100,6 +100,12 @@ const rnInternalExports = new Map(Object.entries({
   'Libraries/Animated/Easing': 'Easing',
 }));
 const fixedAliases = new Set(['react-native', 'react', 'react/jsx-runtime', 'react/jsx-dev-runtime']);
+const shimLimitations = {
+  'expo-secure-store': 'uses unencrypted WeChat storage',
+  'expo-image-picker': 'permission checks are placeholders',
+  'react-native-gesture-handler': 'gestures do not fire',
+  '@react-native-community/datetimepicker': 'renders nothing',
+};
 
 function stubId(name) {
   return `\0react-native-weapp-stub:${name}`;
@@ -130,7 +136,7 @@ function exclusionMatch(rule, source, resolved) {
   return specifierMatch(rule, source) || pathMatch(rule, resolved);
 }
 
-function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAliases = {} }) {
+function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAliases = {}, usedShims, stubbedModules }) {
   const aliasEntries = Object.entries(alias);
   return {
     name: 'react-native-weapp-module-policy',
@@ -151,7 +157,10 @@ function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAl
       const aliasHit = aliasEntries.find(([key]) => specifierMatch(key, source));
       if (aliasHit) {
         const [key, target] = aliasHit;
-        if (target === false) return { id: stubId(source) };
+        if (target === false) {
+          stubbedModules.add(source);
+          return { id: stubId(source) };
+        }
         const rest = source.slice(key.length);
         const aliased = `${target}${rest}`;
         const resolvedTarget = /^(?:\.{1,2})?\//.test(aliased) ? resolve(cwd, aliased) : aliased;
@@ -160,14 +169,17 @@ function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAl
         return { id: resolvedTarget };
       }
       if (Object.prototype.hasOwnProperty.call(shimAliases, source)) {
+        usedShims.add(source);
         return { id: shimAliases[source] };
       }
 
       if (exclude.some((rule) => rule instanceof RegExp ? rule.test(source) : exclusionMatch(rule, source))) {
+        stubbedModules.add(source);
         return { id: stubId(source) };
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true });
       if (resolved?.id && exclude.some((rule) => exclusionMatch(rule, source, resolved.id))) {
+        stubbedModules.add(source);
         return { id: stubId(source) };
       }
       return null;
@@ -290,7 +302,7 @@ function routerManifestPlugin(manifest) {
   };
 }
 
-function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, alias, exclude, unknownDeep, missingExports, shimAliases, manifest, optimizeImages }) {
+function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages }) {
   return {
     cwd,
     input,
@@ -307,7 +319,7 @@ function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, a
       },
     },
     shimMissingExports: true,
-    plugins: [modulePolicyPlugin({ cwd, alias, exclude, unknownDeep, shimAliases }), imagesPlugin(project, assetPrefix, optimizeImages, cwd), routerManifestPlugin(manifest)],
+    plugins: [modulePolicyPlugin({ cwd, alias, exclude, unknownDeep, shimAliases, usedShims, stubbedModules }), imagesPlugin(project, assetPrefix, optimizeImages, cwd), routerManifestPlugin(manifest)],
     onwarn(warning, warn) {
       if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(`${warning.message} (add it to \`alias\` or \`exclude\` if it is native-only)`);
       if ((warning.code === 'IMPORT_IS_UNDEFINED' || warning.code === 'MISSING_EXPORT' || warning.code === 'SHIMMED_EXPORT') && /react-native|src\/index\.js/.test(warning.message)) {
@@ -338,7 +350,7 @@ async function writeBundle(bundle, options) {
   }
 }
 
-async function writeProject({ project, staging, cwd, pages, projectName, appid, window, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, expoDefines, routeData, manifest, tabBar, optimizeImages }) {
+async function writeProject({ project, staging, cwd, pages, projectName, appid, window, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, tabBar, optimizeImages }) {
   await mkdir(project);
   const entryFiles = {};
   const template = entrySource();
@@ -385,7 +397,7 @@ Component(createSegmentComponent());
     __RN_WEAPP_UNIT__: JSON.stringify(unit),
     __RN_WEAPP_RPX_RATIO__: JSON.stringify(rpxRatio),
   };
-  const bundle = await rolldown(bundleConfig({ cwd, input: entryFiles, project, platform: 'neutral', assetPrefix: '/assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, manifest, optimizeImages }));
+  const bundle = await rolldown(bundleConfig({ cwd, input: entryFiles, project, platform: 'neutral', assetPrefix: '/assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages }));
   await writeBundle(bundle, { dir: project, entryFileNames: '[name].js', chunkFileNames: 'chunks/[name]-[hash].js', format: 'cjs', minify: true });
 
   await Promise.all([
@@ -397,7 +409,7 @@ Component(createSegmentComponent());
   ]);
 }
 
-async function writeWebProject({ project, staging, cwd, pages, title, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, expoDefines, routeData, manifest, optimizeImages }) {
+async function writeWebProject({ project, staging, cwd, pages, title, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, optimizeImages }) {
   await mkdir(project);
   const entryFile = join(staging, 'web-entry.js');
   const parts = pages.map(([route, entry], index) => {
@@ -413,11 +425,12 @@ async function writeWebProject({ project, staging, cwd, pages, title, alias, exc
   await writeFile(entryFile, `${imports}\nimport 'react-native-weapp:router-manifest';\nimport { start } from ${JSON.stringify(webRuntime)};\nstart({${routeMap}}, ${JSON.stringify(pages[0][0])});\n`);
   const constants = {
     ...await environmentDefines(cwd, env),
+    ...expoDefines,
     ...Object.fromEntries(Object.entries(define ?? {}).map(([key, value]) => [key, JSON.stringify(value) ?? 'undefined'])),
     __RN_WEAPP_UNIT__: '"px"',
     __RN_WEAPP_RPX_RATIO__: '2',
   };
-  const bundle = await rolldown(bundleConfig({ cwd, input: { app: entryFile }, project, platform: 'browser', assetPrefix: 'assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, manifest, optimizeImages }));
+  const bundle = await rolldown(bundleConfig({ cwd, input: { app: entryFile }, project, platform: 'browser', assetPrefix: 'assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages }));
   await writeBundle(bundle, { dir: project, entryFileNames: '[name].js', format: 'iife', minify: true, codeSplitting: false });
   await Promise.all([
     writeFile(join(project, 'index.html'), `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${escapeHtml(title)}</title><div id="root"></div><script src="app.js"></script>\n`),
@@ -501,15 +514,25 @@ export async function buildWeapp(config, cwd) {
     let expoConfigObject = {};
     if (expoConfig && typeof expoConfig === 'object') expoConfigObject = expoConfig;
     else if (typeof expoConfig === 'string') {
-      expoConfigObject = JSON.parse(await readFile(resolve(cwd, expoConfig), 'utf8'));
+      const contents = JSON.parse(await readFile(resolve(cwd, expoConfig), 'utf8'));
+      expoConfigObject = contents?.expo ?? contents;
+      if (!expoConfigObject || typeof expoConfigObject !== 'object' || Array.isArray(expoConfigObject)) {
+        throw new Error('expoConfig JSON must contain an Expo configuration object.');
+      }
     } else {
-      for (const candidate of [join(cwd, 'app.json'), join(cwd, '..', 'app.json')]) {
-        const text = await readFile(candidate, 'utf8').catch(() => '');
+      const configDirs = [cwd, dirname(cwd)];
+      for (const dir of configDirs) {
+        const text = await readFile(join(dir, 'app.json'), 'utf8').catch(() => '');
         if (text) {
           expoConfigObject = JSON.parse(text).expo ?? {};
           break;
         }
       }
+      const dynamicConfigs = await Promise.all(configDirs.flatMap((dir) => ['app.config.js', 'app.config.ts', 'app.config.mjs', 'app.config.cjs'].map((name) => lstat(join(dir, name)).then(() => true, (error) => {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+      }))));
+      if (dynamicConfigs.some(Boolean)) console.warn('[react-native-weapp] Dynamic Expo configuration is not loaded automatically; set expoConfig explicitly with expo/config.');
     }
     const expoDefines = {
       __RN_WEAPP_EXPO_CONFIG__: JSON.stringify(expoConfigObject),
@@ -517,6 +540,8 @@ export async function buildWeapp(config, cwd) {
     };
     const unknownDeep = new Set();
     const missingExports = new Set();
+    const usedShims = new Set();
+    const stubbedModules = new Set();
     let mergedPages = pages;
     let routeData;
     let manifest;
@@ -532,6 +557,9 @@ export async function buildWeapp(config, cwd) {
         routeData.set(record.page, { record });
       }
       if (!routerPages.length) throw new Error(`No routes found in ${router.appDir}.`);
+      for (const [route] of pages) {
+        if (routeData.has(route)) throw new Error(`Configured page ${route} conflicts with a scanned router page.`);
+      }
       mergedPages = [...routerPages, ...pages];
       if (router.tabBar) {
         const tabIcons = [];
@@ -560,7 +588,7 @@ export async function buildWeapp(config, cwd) {
         };
       }
     }
-    const options = { alias, exclude: mergedExclude, define, env, unknownDeep, missingExports, shimAliases, expoDefines, routeData, manifest, optimizeImages: optimizeImages === true ? {} : optimizeImages };
+    const options = { alias, exclude: mergedExclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, optimizeImages: optimizeImages === true ? {} : optimizeImages };
     await writeProject({ project: join(staging, 'project'), staging, cwd, pages: mergedPages, projectName, appid, window, unit, rpxRatio, tabBar: tabBarConfig, ...options });
     if (pendingTabIcons.length) {
       await mkdir(join(staging, 'project', 'assets', 'tabbar'), { recursive: true });
@@ -569,6 +597,13 @@ export async function buildWeapp(config, cwd) {
       }
     }
     if (web) await writeWebProject({ project: join(staging, 'web'), staging, cwd, pages: mergedPages, title: webOptions.title ?? projectName, ...options });
+    if (usedShims.size) {
+      console.warn(`[react-native-weapp] Compatibility shims resolved: ${[...usedShims].sort().join(', ')}. These may differ from native implementations; see the shim compatibility documentation.`);
+      for (const name of [...usedShims].sort()) {
+        if (shimLimitations[name]) console.warn(`[react-native-weapp] ${name}: ${shimLimitations[name]}.`);
+      }
+    }
+    if (stubbedModules.size) console.warn(`[react-native-weapp] Excluded modules resolved as stubs: ${[...stubbedModules].sort().join(', ')}. Calling them will throw; configure an alias if needed.`);
     if (missingExports.size) console.warn(`[react-native-weapp] React Native exports used but not provided: ${[...missingExports].sort().join(', ')}`);
     await installOutput(join(staging, 'project'), output, staging);
     if (web) await installOutput(join(staging, 'web'), webOutput, staging);

@@ -371,6 +371,79 @@ test('native tabBar config resolves pages copies icons and uses switchTab with p
   assert.equal(textOf(pets, 'pets-text'), 'pets:home', 'pending params consumed when query is empty');
 });
 
+test('router build selects platform variants and renders each layout once', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'app/_layout.weapp.jsx': `
+import { Slot } from 'expo-router';
+import { View, Text } from 'react-native';
+export default function Layout() { return <View testID="root-layout"><Text>root</Text><Slot /></View>; }`,
+    'app/_layout.native.tsx': 'export default function Wrong() { throw new Error("native root layout"); }',
+    'app/_layout.web.weapp.tsx': 'invalid web layout',
+    'app/_layout.ios.native.tsx': 'invalid ios layout',
+    'app/_layout.android.tsx': 'invalid android layout',
+    'app/(tabs)/_layout.native.jsx': `
+import { Slot } from 'expo-router';
+import { View, Text } from 'react-native';
+export default function Layout() { return <View testID="tabs-layout"><Text>tabs</Text><Slot /></View>; }`,
+    'app/(tabs)/_layout.web.weapp.tsx': 'invalid web tabs layout',
+    'app/(tabs)/_layout.ios.tsx': 'invalid ios tabs layout',
+    'app/(tabs)/_layout.android.native.tsx': 'invalid android tabs layout',
+    'app/(tabs)/index.weapp.js': `
+import { createElement } from 'react';
+import { Text } from 'react-native';
+export default function Screen() { return createElement(Text, { testID: 'selected-screen' }, 'weapp screen'); }`,
+    'app/(tabs)/index.native.tsx': 'invalid native screen',
+    'app/(tabs)/index.web.weapp.tsx': 'invalid web screen',
+    'app/(tabs)/index.ios.weapp.tsx': 'invalid ios screen',
+    'app/(tabs)/index.android.weapp.tsx': 'invalid android screen',
+    'app/(tabs)/unused.web.tsx': 'invalid web route',
+    'app/(tabs)/unused.ios.tsx': 'invalid ios route',
+    'app/(tabs)/unused.android.tsx': 'invalid android route',
+    'app/pet/photos.native.js': `
+import { createElement } from 'react';
+import { Text } from 'react-native';
+export default function Screen() { return createElement(Text, { testID: 'selected-photos' }, 'native photos'); }`,
+    'app/pet/photos.web.weapp.tsx': 'invalid web photos',
+    'app/pet/create.ts': 'invalid lower priority screen',
+  });
+  await writeFile(configFile, `export default { router: { appDir: './app', initialRoute: '/pet/photos' } };`);
+  await run(process.execPath, [cli, configFile]);
+  const output = join(cwd, 'dist-weapp');
+  const appJson = JSON.parse(await readFile(join(output, 'app.json'), 'utf8'));
+  assert.equal(appJson.pages[0], 'pages/pet/photos');
+  assert.deepEqual(new Set(appJson.pages), new Set([
+    'pages/index/index', 'pages/pets/index', 'pages/pet/_id_', 'pages/pet/photos',
+    'pages/pet/create', 'pages/onboarding/index', 'pages/_not-found/index',
+  ]));
+  const loadPage = loadProject(output, makeWx([]), [{}]);
+  const home = loadPage('pages/index/index');
+  assert.equal(textOf(home, 'selected-screen'), 'weapp screen');
+  const rendered = nodes(home.data.tree, home.weappInstances);
+  for (const testID of ['root-layout', 'tabs-layout', 'selected-screen']) {
+    assert.equal(rendered.filter((node) => node.testID === testID).length, 1, `${testID} appears once`);
+  }
+  const root = getNode(home, 'root-layout');
+  const tabs = getNode(home, 'tabs-layout');
+  assert.ok(nodes([root], home.weappInstances).includes(tabs), 'root layout wraps tabs layout');
+  assert.ok(nodes([tabs], home.weappInstances).includes(getNode(home, 'selected-screen')), 'tabs layout wraps screen');
+  const photos = loadPage('pages/pet/photos');
+  assert.equal(textOf(photos, 'selected-photos'), 'native photos');
+  assert.ok(!getNode(photos, 'tabs-layout'), 'sibling group layout is not applied');
+});
+
+test('router build rejects grouped page collisions after selecting variants', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'app/index.weapp.tsx': 'export default function Root() {}',
+    'app/(tabs)/index.weapp.js': 'export default function Grouped() {}',
+  });
+  await assert.rejects(() => run(process.execPath, [cli, configFile]), (error) => {
+    assert.match(error.stderr, /same WeChat page pages\/index\/index/);
+    assert.ok(error.stderr.includes(join(cwd, 'app', 'index.weapp.tsx')));
+    assert.ok(error.stderr.includes(join(cwd, 'app', '(tabs)', 'index.weapp.js')));
+    return true;
+  });
+});
+
 test('web build renders routes navigates by hash and passes params', async (t) => {
   const { cwd, configFile } = await fixture(t);
   await writeFile(configFile, `export default { router: { appDir: './app' }, web: true };`);

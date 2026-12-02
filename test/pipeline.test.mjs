@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -108,6 +108,56 @@ test('alias and exclude rules replace modules with runtime-throwing stubs', asyn
   const button = findTestId(page, 'call');
   assert.throws(() => page.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: String(button.id) } }, detail: {}, timeStamp: 1 }), /excluded-pkg\/sub is excluded from the react-native-weapp build/);
 
+});
+
+test('build diagnostics summarize resolved shims and stubs without exposing configuration values', async (t) => {
+  const { configFile } = await fixture(t, {
+    'App.tsx': `
+      import { Text } from 'react-native';
+      import * as SecureStore from 'expo-secure-store';
+      import * as Haptics from 'expo-haptics';
+      import widgets from 'expo-widgets';
+      export default function App() {
+        return <Text>{String(SecureStore.isAvailableAsync)}:{Haptics.custom}:{String(widgets)}:{process.env.EXPO_PUBLIC_TEST_SECRET}</Text>;
+      }
+    `,
+    'custom.js': 'export const custom = "user alias";',
+    '.env': 'EXPO_PUBLIC_TEST_SECRET=private-config-value',
+  }, {
+    pages: { 'pages/index/index': './App.tsx' },
+    alias: { 'expo-haptics': './custom.js' },
+    web: true,
+  });
+  const { stderr } = await run(process.execPath, [cli, configFile]);
+  assert.match(stderr, /Compatibility shims resolved: expo-secure-store/);
+  assert.match(stderr, /expo-secure-store: uses unencrypted WeChat storage/);
+  assert.match(stderr, /Excluded modules resolved as stubs: expo-widgets/);
+  assert.doesNotMatch(stderr, /expo-haptics|private-config-value/);
+  assert.equal((stderr.match(/Compatibility shims resolved/g) ?? []).length, 1);
+  assert.equal((stderr.match(/Excluded modules resolved as stubs/g) ?? []).length, 1);
+});
+
+test('shim paths decode spaces and non-ASCII characters in installed package paths', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp 空格 '));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const source = fileURLToPath(new URL('../src/shims/index.js', import.meta.url));
+  await copyFile(source, join(cwd, 'index.js'));
+  await writeFile(join(cwd, 'package.json'), '{"type":"module"}');
+  const { shimMap } = await import(pathToFileURL(join(cwd, 'index.js')).href);
+  const actualDir = await realpath(cwd);
+  assert.equal(shimMap['expo-constants'], join(actualDir, 'expo-constants.js'));
+  assert.equal(shimMap['expo-file-system/legacy'], join(actualDir, 'expo-file-system.js'));
+});
+
+test('manual pages cannot collide with scanned router pages', async (t) => {
+  const { configFile } = await fixture(t, {
+    'app/index.tsx': 'export default function Index(){ return null }',
+    'Other.tsx': 'export default function Other(){ return null }',
+  }, {
+    pages: { 'pages/index/index': './Other.tsx' },
+    router: { appDir: './app' },
+  });
+  await assert.rejects(run(process.execPath, [cli, configFile]), /Configured page pages\/index\/index conflicts with a scanned router page/);
 });
 
 test('exclusion stubs have thenable-safe dynamic shapes', () => {

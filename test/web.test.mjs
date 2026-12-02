@@ -18,6 +18,28 @@ const dashboard = fileURLToPath(new URL('./fixtures/dashboard.tsx', import.meta.
 const components = fileURLToPath(new URL('../examples/Components.tsx', import.meta.url));
 const run = promisify(execFile);
 
+test('web preview receives the same Expo configuration as the WeChat build', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-expo-web-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'app.json'), JSON.stringify({ expo: { name: 'Expo example', version: '1.2.3', extra: { label: 'shared' } } }));
+  await writeFile(join(cwd, 'App.tsx'), `
+    import { Text } from 'react-native';
+    import Constants from 'expo-constants';
+    export default function App() {
+      return <Text testID="config">{Constants.expoConfig.name}:{Constants.nativeAppVersion}:{Constants.expoConfig.extra.label}</Text>;
+    }
+  `);
+  const configFile = join(cwd, 'weapp.config.mjs');
+  await writeFile(configFile, 'export default { pages: { "pages/index/index": "./App.tsx" }, expoConfig: "app.json", web: true };');
+  await run(process.execPath, [cli, configFile]);
+  const html = await readFile(join(cwd, 'dist-web/index.html'), 'utf8');
+  const app = await readFile(join(cwd, 'dist-web/app.js'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/' });
+  t.after(() => dom.window.close());
+  dom.window.eval(app);
+  assert.equal(dom.window.document.querySelector('[data-testid="config"]').textContent, 'Expo example:1.2.3:shared');
+});
+
 test('renderToHTML maps host nodes and escapes output', () => {
   const text = (id, value) => ({ id, type: '#text', testID: '', text: value, style: '', hidden: false, children: [] });
   const html = renderToHTML([{ id: 1, type: 'view', testID: 'root', text: '', style: 'display:flex', hidden: false, children: [

@@ -1,4 +1,6 @@
-const shim = (name) => new URL(`./${name}.js`, import.meta.url).pathname;
+import { fileURLToPath } from 'node:url';
+
+const shim = (name) => fileURLToPath(new URL(`./${name}.js`, import.meta.url));
 
 export const shimMap = {
   expo: shim('expo'),
@@ -15,6 +17,7 @@ export const shimMap = {
   'expo-image': shim('expo-image'),
   'expo-image-picker': shim('expo-image-picker'),
   'expo-file-system': shim('expo-file-system'),
+  'expo-file-system/legacy': shim('expo-file-system'),
   'expo-image-manipulator': shim('expo-image-manipulator'),
   'expo-secure-store': shim('expo-secure-store'),
   '@react-native-async-storage/async-storage': shim('async-storage'),

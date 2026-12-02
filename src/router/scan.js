@@ -2,6 +2,12 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const sourcePattern = /\.(tsx|ts|jsx|js)$/;
+// Keep this order in sync with the build resolver's source extensions.
+const sourceExtensions = [
+  '.weapp.tsx', '.weapp.ts', '.weapp.jsx', '.weapp.js',
+  '.native.tsx', '.native.ts', '.native.jsx', '.native.js',
+  '.tsx', '.ts', '.jsx', '.js',
+];
 const ignoredFile = (name) => name.endsWith('.d.ts')
   || /\.(test|spec)\.[tj]sx?$/.test(name)
   || /^(html|api|middleware|native-intent)\./.test(name.replace(/^\+/, ''));
@@ -11,6 +17,10 @@ function stripMarkers(base) {
 }
 function isPlatformVariant(base) {
   return /\.(web|ios|android)$/.test(base);
+}
+function compareSources(a, b) {
+  const priority = (name) => sourceExtensions.findIndex((extension) => name.endsWith(extension));
+  return priority(a) - priority(b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
 function segmentsOf(pattern) {
@@ -60,15 +70,15 @@ async function walk(dir, prefix = '') {
     if (!sourcePattern.test(entry.name)) continue;
     const base = entry.name.replace(sourcePattern, '');
     if (entry.name.endsWith('.d.ts') || /\.(test|spec)\.[tj]sx?$/.test(entry.name)) continue;
+    if (isPlatformVariant(stripMarkers(base))) continue;
     if (base.startsWith('+') && !base.startsWith('+not-found')) continue;
     if (/^\+(html|api|middleware|native-intent)/.test(base)) continue;
     if (base === '_layout' || base.startsWith('_layout.')) {
-      if (!isPlatformVariant(stripMarkers(base))) output.layouts.push({ rel, abs: join(dir, entry.name), dir: prefix });
+      output.layouts.push({ rel, abs: join(dir, entry.name), dir: prefix });
       continue;
     }
     if (base.startsWith('_')) continue;
     if (ignoredFile(entry.name)) continue;
-    if (isPlatformVariant(base)) continue;
     output.files.push({ rel, abs: join(dir, entry.name), base: stripMarkers(base) });
   }
   return output;
@@ -84,16 +94,23 @@ export async function scanAppDir(appDir, { initialRoute = '/' } = {}) {
     const nameParts = [...dirParts];
     nameParts.push(base);
     const name = nameParts.join('/') || 'index';
-    if (!byName.has(name)) {
+    const previous = byName.get(name);
+    if (!previous || compareSources(file.abs, previous.file) < 0) {
       byName.set(name, { name, file: file.abs, rel: relNoExt });
     }
   }
+  const layoutsByDir = new Map();
+  for (const layout of layouts) {
+    const previous = layoutsByDir.get(layout.dir);
+    if (!previous || compareSources(layout.abs, previous.abs) < 0) layoutsByDir.set(layout.dir, layout);
+  }
+  const selectedLayouts = [...layoutsByDir.values()].sort((a, b) => a.rel.localeCompare(b.rel));
   const routes = [];
   for (const item of byName.values()) {
     const pattern = item.name.startsWith('+not-found') ? '/+not-found' : patternOf(item.name);
     const dirParts = item.rel.split('/').slice(0, -1);
     const layoutFiles = [];
-    for (const layout of layouts.sort((a, b) => a.rel.localeCompare(b.rel))) {
+    for (const layout of selectedLayouts) {
       const layoutDir = layout.dir;
       const depth = layoutDir ? layoutDir.split('/').length : 0;
       if (dirParts.slice(0, depth).join('/') === layoutDir) layoutFiles.push(layout.abs);

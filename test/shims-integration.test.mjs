@@ -251,4 +251,70 @@ test('expoConfig resolution order: app.json config dir, parent dir, explicit ove
   await run(process.execPath, [cli, override.configFile]);
   node = allNodes(executePage(join(override.cwd, 'dist-weapp'), 'pages/index/index', {}).data.tree).find((item) => item.testID === 'v');
   assert.equal((node.children ?? []).map((child) => child.text).join(''), 'Override');
+
+  for (const [source, expected] of [
+    ['{"expo":{"name":"Wrapped"}}', 'Wrapped'],
+    ['{"name":"Flat"}', 'Flat'],
+  ]) {
+    const explicit = await fixture(t, { 'App.tsx': page, 'custom.json': source }, 'export default { pages: { "pages/index/index": "./App.tsx" }, expoConfig: "custom.json" };');
+    await run(process.execPath, [cli, explicit.configFile]);
+    node = allNodes(executePage(join(explicit.cwd, 'dist-weapp'), 'pages/index/index', {}).data.tree).find((item) => item.testID === 'v');
+    assert.equal((node.children ?? []).map((child) => child.text).join(''), expected);
+  }
+  const invalid = await fixture(t, { 'App.tsx': page, 'custom.json': 'null' }, 'export default { pages: { "pages/index/index": "./App.tsx" }, expoConfig: "custom.json" };');
+  await assert.rejects(run(process.execPath, [cli, invalid.configFile]), /expoConfig JSON must contain an Expo configuration object/);
+});
+
+test('dynamic Expo configuration warns unless expoConfig is explicitly supplied', async (t) => {
+  const files = {
+    'App.tsx': 'export default function App() { return null; }',
+    'app.json': '{"expo":{"name":"Static"}}',
+    'app.config.js': 'throw new Error("dynamic config must not be executed");',
+  };
+  const automatic = await fixture(t, files, 'export default { pages: { "pages/index/index": "./App.tsx" } };');
+  const result = await run(process.execPath, [cli, automatic.configFile]);
+  assert.match(result.stderr, /Dynamic Expo configuration is not loaded automatically/);
+  assert.doesNotMatch(result.stderr, /dynamic config must not be executed/);
+
+  const explicit = await fixture(t, files, 'export default { pages: { "pages/index/index": "./App.tsx" }, expoConfig: { name: "Explicit" } };');
+  const explicitResult = await run(process.execPath, [cli, explicit.configFile]);
+  assert.doesNotMatch(explicitResult.stderr, /Dynamic Expo configuration/);
+});
+
+test('expo-file-system legacy subpath uses the WeChat file system shim', { timeout: 10000 }, async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import { useState } from 'react';
+      import { View, Text, Pressable } from 'react-native';
+      import { documentDirectory, readAsStringAsync, writeAsStringAsync } from 'expo-file-system/legacy';
+      export default function App() {
+        const [value, setValue] = useState('waiting');
+        async function save() {
+          const file = documentDirectory + 'example.txt';
+          await writeAsStringAsync(file, 'saved');
+          setValue(await readAsStringAsync(file));
+        }
+        return <View><Text testID="value">{value}</Text><Pressable testID="save" onPress={save}><Text>save</Text></Pressable></View>;
+      }
+    `,
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" } };');
+  const result = await run(process.execPath, [cli, configFile]);
+  assert.match(result.stderr, /Compatibility shims resolved: expo-file-system\/legacy/);
+  const files = new Map();
+  const wx = {
+    env: { USER_DATA_PATH: 'wxfile://usr' },
+    getFileSystemManager: () => ({
+      writeFileSync: (path, contents) => files.set(path, contents),
+      readFileSync: (path) => files.get(path),
+    }),
+  };
+  const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index', wx);
+  const button = allNodes(page.data.tree).find((node) => node.testID === 'save');
+  const update = new Promise((resolve) => {
+    page.setData = (change, callback) => { callback?.(); resolve(change); };
+  });
+  page.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: String(button.id) } }, detail: {}, timeStamp: 1 });
+  const change = await update;
+  assert.equal(files.get('wxfile://usr/example.txt'), 'saved');
+  assert.match(JSON.stringify(change), /saved/);
 });

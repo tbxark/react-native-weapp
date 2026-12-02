@@ -62,12 +62,137 @@ test('scanAppDir maps a PawDays-like app directory to routes and pages', async (
   assert.ok(staticBeforeDynamic, 'static sorts before dynamic');
 });
 
+test('scanAppDir selects route and layout extensions in build resolution order', async (t) => {
+  const extensions = [
+    '.weapp.tsx', '.weapp.ts', '.weapp.jsx', '.weapp.js',
+    '.native.tsx', '.native.ts', '.native.jsx', '.native.js',
+    '.tsx', '.ts', '.jsx', '.js',
+  ];
+  const files = {
+    '_layout.js': '',
+    '_layout.native.tsx': '',
+    '_layout.weapp.js': '',
+    '_layout.weapp.ts': '',
+    '(group)/_layout.tsx': '',
+    '(group)/_layout.native.tsx': '',
+    '(group)/_layout.weapp.js': '',
+  };
+  for (let index = 0; index < extensions.length - 1; index += 1) {
+    const name = `choice-${index}`;
+    const section = `section-${index}`;
+    // Create the lower-priority candidate first; selection must not depend on readdir order.
+    for (const extension of [extensions[index + 1], extensions[index]]) {
+      files[`${name}${extension}`] = '';
+      files[`(group)/${section}/_layout${extension}`] = '';
+    }
+    files[`(group)/${section}/index.tsx`] = '';
+  }
+  const appDir = await appFixture(t, files);
+  const { routes } = await scanAppDir(appDir);
+  const byName = Object.fromEntries(routes.map((route) => [route.name, route]));
+  assert.equal(routes.length, (extensions.length - 1) * 2);
+  for (let index = 0; index < extensions.length - 1; index += 1) {
+    const name = `choice-${index}`;
+    const section = `section-${index}`;
+    assert.equal(byName[name].file, join(appDir, `${name}${extensions[index]}`));
+    assert.deepEqual(byName[name].layouts, [join(appDir, '_layout.weapp.ts')]);
+    const grouped = byName[`(group)/${section}/index`];
+    assert.equal(grouped.pattern, `/${section}`);
+    assert.deepEqual(grouped.layouts, [
+      join(appDir, '_layout.weapp.ts'),
+      join(appDir, '(group)', '_layout.weapp.js'),
+      join(appDir, '(group)', section, `_layout${extensions[index]}`),
+    ]);
+  }
+});
+
+test('scanAppDir ignores unsupported platform variants and retains native fallback', async (t) => {
+  const appDir = await appFixture(t, {
+    'index.tsx': '',
+    'index.weapp.js': '',
+    'index.native.tsx': '',
+    'index.web.weapp.tsx': '',
+    'index.ios.weapp.tsx': '',
+    'index.android.weapp.tsx': '',
+    'index.weapp.web.tsx': '',
+    'fallback.tsx': '',
+    'fallback.native.js': '',
+    'fallback.web.native.tsx': '',
+    'only.web.tsx': '',
+    'only.ios.ts': '',
+    'only.android.jsx': '',
+    'only.web.weapp.tsx': '',
+    'only.ios.native.ts': '',
+    'only.android.native.js': '',
+    'webinar.tsx': '',
+    'ignored.d.ts': '',
+    'ignored.test.tsx': '',
+    '_layout.tsx': '',
+    '_layout.native.tsx': '',
+    '_layout.weapp.js': '',
+    '_layout.web.weapp.tsx': '',
+    '_layout.ios.native.tsx': '',
+    '_layout.android.tsx': '',
+    '(group)/_layout.web.tsx': '',
+    '(group)/_layout.ios.weapp.tsx': '',
+    '(group)/_layout.android.native.tsx': '',
+    '(group)/nested.tsx': '',
+  });
+  const { routes } = await scanAppDir(appDir);
+  const byName = Object.fromEntries(routes.map((route) => [route.name, route]));
+  assert.deepEqual(Object.keys(byName).sort(), ['(group)/nested', 'fallback', 'index', 'webinar']);
+  assert.equal(byName.index.file, join(appDir, 'index.weapp.js'));
+  assert.equal(byName.fallback.file, join(appDir, 'fallback.native.js'));
+  assert.deepEqual(byName['(group)/nested'].layouts, [join(appDir, '_layout.weapp.js')]);
+});
+
+test('scanAppDir preserves explicit and fallback initial route selection', async (t) => {
+  const appDir = await appFixture(t, {
+    'static.tsx': '',
+    'static.weapp.js': '',
+    'docs/[id].tsx': '',
+    'docs/[id].native.tsx': '',
+    'docs/[id].weapp.js': '',
+    'docs/[...rest].ts': '',
+    'docs/[...rest].native.js': '',
+    '+not-found.tsx': '',
+    '+not-found.native.tsx': '',
+    '+not-found.weapp.js': '',
+  });
+  const explicit = await scanAppDir(appDir, { initialRoute: '/docs/[id]' });
+  assert.equal(explicit.initial.pattern, '/docs/[id]');
+  assert.equal(explicit.initial.file, join(appDir, 'docs', '[id].weapp.js'));
+  assert.equal(explicit.manifest.routes[0].pattern, '/docs/[id]');
+  assert.equal(explicit.routes.find((route) => route.notFound).file, join(appDir, '+not-found.weapp.js'));
+  assert.equal(explicit.routes.find((route) => route.name === 'docs/[...rest]').file, join(appDir, 'docs', '[...rest].native.js'));
+  assert.equal(explicit.manifest.notFound, 'pages/_not-found/index');
+  const fallback = await scanAppDir(appDir, { initialRoute: '/missing' });
+  assert.equal(fallback.initial.pattern, '/static');
+  assert.equal(fallback.initial.file, join(appDir, 'static.weapp.js'));
+  assert.equal(fallback.manifest.routes[0].pattern, '/static');
+});
+
 test('scanAppDir reports page collisions', async (t) => {
   const appDir = await appFixture(t, {
     'pet create.tsx': 'export default function A(){}',
     'pet~create.tsx': 'export default function B(){}',
   });
   await assert.rejects(() => scanAppDir(appDir), /same WeChat page/);
+});
+
+test('scanAppDir still reports grouped page collisions using selected variants', async (t) => {
+  const appDir = await appFixture(t, {
+    '(left)/index.tsx': '',
+    '(left)/index.weapp.js': '',
+    '(right)/index.tsx': '',
+    '(right)/index.native.js': '',
+  });
+  await assert.rejects(() => scanAppDir(appDir), (error) => {
+    assert.match(error.message, /same WeChat page pages\/index\/index/);
+    assert.ok(error.message.includes(join(appDir, '(left)', 'index.weapp.js')));
+    assert.ok(error.message.includes(join(appDir, '(right)', 'index.native.js')));
+    return true;
+  });
 });
 
 const manifest = {

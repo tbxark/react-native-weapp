@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Expo Integration",
+    "slug": "expo-integration-example",
+    "version": "1.0.0",
+    "scheme": "expo-integration-example",
+    "plugins": ["expo-router"],
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    }
+  }
+}

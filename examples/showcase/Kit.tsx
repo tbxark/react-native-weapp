@@ -1,8 +1,66 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
-type ReviewStatus = 'ok' | 'issue';
-export const ReviewContext = createContext<{ category: string; marks: Record<string, ReviewStatus>; setMark: (key: string, status: ReviewStatus) => void } | null>(null);
+export type ReviewStatus = 'ok' | 'issue';
+type ReviewContextValue = { category: string; marks: Record<string, ReviewStatus>; setMark: (key: string, status: ReviewStatus) => void; reset: () => void };
+export const ReviewContext = createContext<ReviewContextValue | null>(null);
+const reviewStore = ((globalThis as any).__rnWeappShowcaseReview ??= { marks: {} as Record<string, ReviewStatus> });
+const REVIEW_STORAGE_KEY = 'rnw-showcase:review-marks';
+
+function persistReview(marks: Record<string, ReviewStatus>) {
+  reviewStore.marks = marks;
+  void AsyncStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(marks));
+}
+
+export function ReviewProvider({ category, children }: { category: string; children: ReactNode }) {
+  const [marks, setMarksState] = useState<Record<string, ReviewStatus>>(() => reviewStore.marks);
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(REVIEW_STORAGE_KEY).then((raw) => {
+      if (!active || !raw) return;
+      try {
+        const stored = JSON.parse(raw);
+        if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+          const next = { ...reviewStore.marks, ...stored };
+          reviewStore.marks = next;
+          setMarksState(next);
+        }
+      } catch {}
+    });
+    return () => { active = false; };
+  }, []);
+  const setMark = (key: string, status: ReviewStatus) => {
+    setMarksState((previous) => {
+      const next = { ...previous, [key]: status };
+      persistReview(next);
+      return next;
+    });
+  };
+  const reset = () => {
+    setMarksState((previous) => {
+      const next = Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith(`${category}:`)));
+      persistReview(next);
+      return next;
+    });
+  };
+  return <ReviewContext.Provider value={{ category, marks, setMark, reset }}>{children}</ReviewContext.Provider>;
+}
+
+export function ReviewSummary({ testID = 'review-summary' }: { testID?: string }) {
+  const review = useContext(ReviewContext);
+  if (!review) return null;
+  const entries = Object.entries(review.marks).filter(([key]) => key.startsWith(`${review.category}:`));
+  const ok = entries.filter(([, value]) => value === 'ok').length;
+  const issues = entries.filter(([, value]) => value === 'issue').length;
+  return <Text testID={testID} style={styles.reviewSummary}>{`本页标记 · 正常 ${ok} · 异常 ${issues}`}</Text>;
+}
+
+export function ReviewReset({ id = 'reset-section' }: { id?: string }) {
+  const review = useContext(ReviewContext);
+  if (!review) return null;
+  return <Pressable testID={id} onPress={review.reset} style={styles.reviewReset}><Text style={styles.reviewButtonText}>重置本页标记</Text></Pressable>;
+}
 
 export const colors = {
   ink: '#17243a', muted: '#66758b', line: '#e0e7ef', surface: '#ffffff',
@@ -65,6 +123,8 @@ export const styles = StyleSheet.create({
   reviewOk: { backgroundColor: '#c7f0d9' },
   reviewIssue: { backgroundColor: '#ffd9d9' },
   reviewButtonText: { color: colors.ink, fontSize: 11, fontWeight: '600' },
+  reviewSummary: { color: colors.green, fontSize: 11, fontWeight: '700' },
+  reviewReset: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#f2f5f9', borderRadius: 6 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   stack: { gap: 10 },
   sample: { backgroundColor: '#f5f8fc', borderRadius: 8, padding: 12, gap: 8 },
