@@ -493,7 +493,7 @@ test('web FlatList windows DOM cells and reuses nodes while scrolling', async (t
         data={data}
         initialNumToRender={10}
         windowSize={5}
-        getItemLayout={(_, index) => ({ length: 100, offset: index * 100, index })}
+        getItemLayout={(_, index) => ({ length: 100, offset: index * 120, index })}
         renderItem={({ item }) => <View testID={'cell-' + item} style={{ height: 100 }}><Text>{item}</Text></View>}
       />;
     }
@@ -522,13 +522,14 @@ test('web FlatList windows DOM cells and reuses nodes while scrolling', async (t
 
   const list = q('list');
   const reused = q('cell-5');
+  assert.equal(reused.parentElement.style.height, '120px');
   list.scrollTop = 500;
-  Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 50000 });
+  Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 59980 });
   Object.defineProperty(list, 'clientHeight', { configurable: true, value: 300 });
   list.dispatchEvent(new Event('scroll', { bubbles: true }));
   assert.equal(q('cell-5'), reused);
 
-  list.scrollTop = 20000;
+  list.scrollTop = 24000;
   list.dispatchEvent(new Event('scroll', { bubbles: true }));
   assert.equal(q('cell-0'), null);
   assert.ok(q('cell-200'));

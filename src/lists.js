@@ -55,10 +55,10 @@ function expandRange(current, target, amount) {
 }
 
 
-const ListCell = memo(function ListCell({ row, makeLayout }) {
-  const onLayout = useMemo(() => row.layoutLength == null ? makeLayout(row.key) : undefined, [row, makeLayout]);
+const ListCell = memo(function ListCell({ row, makeLayout, extent, horizontal }) {
+  const onLayout = useMemo(() => row.layout?.length == null ? makeLayout(row.key) : undefined, [row, makeLayout]);
   return createElement(View, {
-    style: { flexShrink: 0 },
+    style: { flexShrink: 0, [horizontal ? 'width' : 'height']: extent },
     onLayout,
   }, row.render());
 });
@@ -102,15 +102,16 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
       number += 1;
     }
     const average = number ? sum / number : 50;
-    const lengthOf = (row) => row?.layoutLength ?? measured.get(row.key) ?? average;
     const starts = [];
     const lengths = [];
     let cursor = 0;
-    rows.forEach((row, index) => {
-      starts.push(cursor);
-      lengths.push(lengthOf(row));
-      cursor += lengths[index];
-    });
+    for (const row of rows) {
+      const length = row.layout?.length ?? measured.get(row.key) ?? average;
+      const start = Number.isFinite(row.layout?.offset) ? Math.max(cursor, row.layout.offset) : cursor;
+      starts.push(start);
+      lengths.push(length);
+      cursor = start + length;
+    }
     return {
       starts, lengths,
       rowsLength: cursor,
@@ -310,7 +311,8 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   const first = Math.max(0, Math.min(range.first, count - 1));
   const last = Math.max(first - 1, Math.min(range.last, count - 1));
   const top = count ? geometry.starts[first] : 0;
-  const renderedEnd = count && last >= first ? geometry.starts[last] + geometry.lengths[last] : 0;
+  // The last rendered cell also occupies any space up to the next row.
+  const renderedEnd = last >= first ? geometry.starts[last + 1] ?? geometry.rowsLength : top;
   const bottom = Math.max(0, geometry.rowsLength - renderedEnd);
   const spacer = (length, key) => length > 0 ? createElement(View, {
     key,
@@ -319,7 +321,10 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   const cells = [];
   for (let index = first; index <= last; index += 1) {
     const row = rows[index];
-    cells.push(createElement(ListCell, { key: row.key, row, makeLayout: measureKey }));
+    const extent = (geometry.starts[index + 1] ?? geometry.rowsLength) - geometry.starts[index];
+    const measured = row.layout?.length == null;
+    cells.push(createElement(ListCell, { key: row.key, row, makeLayout: measureKey, horizontal, extent: measured ? undefined : extent }));
+    if (measured) cells.push(spacer(extent - geometry.lengths[index], `$gap-${index}`));
   }
   return createElement(ScrollView, { ...scroll, horizontal, onScroll: handleScroll, onLayout: handleListLayout, refreshControl: refresh, ref: scrollRef },
     createElement(View, { key: '$header', onLayout: measureKey('$header') }, renderSlot(ListHeaderComponent)),
@@ -352,7 +357,7 @@ export function VirtualizedList({ data, getItem = arrayItem, getItemCount = arra
       itemIndexes: indexes,
       itemKeys: rowKeys,
       items,
-      layoutLength: props.getItemLayout ? props.getItemLayout(data, rowStart)?.length : undefined,
+      layout: props.getItemLayout?.(data, rowStart),
       render() {
         const rendered = indexes.map((index, position) => renderItem?.({
           item: items[position], index, separators,
@@ -405,7 +410,7 @@ export function SectionList({ sections = [], renderItem, renderSectionHeader, re
       rows.push({ key: `section:${sectionKey}:separator`, kind: 'separator', section, render: () => renderSlot(SectionSeparatorComponent, { section }) });
     }
   });
-  if (props.getItemLayout) rows.forEach((row, index) => { row.layoutLength = props.getItemLayout(sections, index)?.length; });
+  if (props.getItemLayout) rows.forEach((row, index) => { row.layout = props.getItemLayout(sections, index); });
   return createElement(WindowedList, { ...props, rows, empty: sections.length === 0 });
 }
 

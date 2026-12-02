@@ -133,6 +133,34 @@ test('FlatList supports getItemLayout numColumns horizontal scrolling imperative
   api.unmount();
 });
 
+test('getItemLayout offsets govern list spacers, visibility and scroll targets', async (t) => {
+  const ref = { current: null };
+  const seen = [];
+  const { api, nodes, tree } = mountTree(createElement(FlatList, {
+    ref, data: data(20), renderItem: renderCell, initialNumToRender: 1, windowSize: 1,
+    ListHeaderComponent: createElement(Text, { testID: 'header' }, 'header'),
+    ItemSeparatorComponent: () => createElement(View, { style: { height: 20 } }),
+    getItemLayout: (_, index) => ({ length: 40, offset: 10 + index * 60, index }),
+    onViewableItemsChanged: ({ viewableItems }) => seen.push(viewableItems.map(({ item }) => item)),
+  }));
+  t.after(() => api.unmount());
+  const scroll = () => nodes().find((node) => node.type === 'scroll-view');
+  const cellIds = () => nodes().filter(({ testID }) => /^cell-/.test(testID)).map(({ testID }) => testID);
+  assert.equal(heightOf(scroll().children[1]), 10, 'reserve the first row offset');
+  const header = parentMap(tree()).get(nodes().find(({ testID }) => testID === 'header'));
+  api.layout.report(header.id, { left: 0, top: 0, width: 100, height: 20 });
+  reportMeasurements(api, tree(), { viewport: 35 });
+
+  api.dispatch(scroll().id, { type: 'scroll', timeStamp: 1, detail: { scrollTop: 210 } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(cellIds(), ['cell-3']);
+  assert.deepEqual(seen.at(-1), [3]);
+  assert.deepEqual(scroll().children.slice(1, -1).map(heightOf), [190, 60, 940]);
+
+  ref.current.scrollToIndex({ index: 7, animated: false });
+  assert.equal(scroll().attributes['scroll-top'], 450);
+});
+
 test('FlatList viewability and content-length rearming work', async () => {
   const viewable = [];
   const ends = [];
