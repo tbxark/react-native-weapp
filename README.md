@@ -233,7 +233,7 @@ Web 路由使用 `#/pages/index/index?name=x` 形式的 hash。Web 路由切换�
 
 列表窗口化先按 `initialNumToRender` 渲染，再根据 viewport 和 `windowSize` 扩展；不可视区域用估算尺寸占位，测量到单元格后修正。估算尺寸被实测尺寸纠正时可能出现滚动锚定抖动，固定高度列表建议提供 `getItemLayout`（提供后对应行不再依赖测量）。`onEndReached` 在 JS 中按估算内容长度计算，不再依赖原生 `scrolltolower`；`scrollEventThrottle` 目前忽略，`minimumViewTime` 和 `waitForInteraction` 可见性配置也忽略。
 
-组件接口、事件及样式采用已测试的兼容子集。`Animated` 使用共享的 JS 帧调度器。动画样式更新会触发 React 渲染，微信端通过 `setData` 发送实际变化。动画节点支持用于 `style` 和 `transform`。插值和派生值仅在有监听器时订阅上游值，动画组件卸载时会释放它的监听器。组合动画可以重复启动。再次启动会结束仍在运行的上一轮，并回调 `{ finished: false }`。`parallel` 只在所有子动画完成时返回 `{ finished: true }`。Expo 原生模块和第三方原生组件属于独立的适配范围。[原型调研](expo-weapp-research/README.md)
+组件接口、事件及样式采用已测试的兼容子集。`Animated` 使用共享的 JS 帧调度器。动画样式更新会触发 React 渲染，微信端通过 `setData` 发送实际变化。动画节点支持用于 `style` 和 `transform`。每个数值同时由一个动画驱动。启动新动画或调用 `setValue` 会结束旧动画。偏移量独立于动画更新。插值和派生值仅在有监听器时订阅上游值，动画组件卸载时会释放它的监听器。组合动画可以重复启动。再次启动会结束仍在运行的上一轮，并回调 `{ finished: false }`。`parallel` 只在所有子动画完成时返回 `{ finished: true }`。Expo 原生模块和第三方原生组件属于独立的适配范围。[原型调研](expo-weapp-research/README.md)
 
 
 ## Expo Router

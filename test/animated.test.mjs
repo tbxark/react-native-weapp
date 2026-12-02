@@ -55,6 +55,53 @@ test('starting an animation from a completion callback keeps one update per fram
   assert.deepEqual(updates, [0, 0.5, 1]);
 });
 
+test('a new animation takes ownership of its value and stops the prior writer', (t) => {
+  const clock = timers(t);
+  const value = new Animated.Value(0);
+  const results = [];
+  Animated.timing(value, { toValue: 10, duration: 160 }).start(({ finished }) => results.push(['first', finished]));
+  advance(clock, 32);
+  Animated.timing(value, { toValue: 20, duration: 16 }).start(({ finished }) => results.push(['second', finished]));
+  assert.deepEqual(results, [['first', false]]);
+  advance(clock, 200);
+  assert.equal(value.getValue(), 20);
+  assert.deepEqual(results, [['first', false], ['second', true]]);
+});
+
+test('animations preserve offsets and setting a value stops its active animation', (t) => {
+  const clock = timers(t);
+  const value = new Animated.Value(3);
+  value.setOffset(5);
+  const results = [];
+  Animated.timing(value, { toValue: 10, duration: 32, easing: Easing.linear }).start(({ finished }) => results.push(finished));
+  clock.tick(16);
+  assert.equal(value.getValue(), 8);
+  advance(clock, 32);
+  assert.equal(value.getValue(), 15);
+
+  Animated.timing(value, { toValue: 20, duration: 64 }).start(({ finished }) => results.push(finished));
+  value.setValue(3);
+  advance(clock, 100);
+  assert.equal(value.getValue(), 8);
+  assert.deepEqual(results, [true, false]);
+});
+
+test('a value listener can restart its animation on the completing frame', (t) => {
+  const clock = timers(t);
+  const value = new Animated.Value(0);
+  const animation = Animated.timing(value, { toValue: 5, duration: 0 });
+  const results = [];
+  const listener = value.addListener(() => {
+    value.removeListener(listener);
+    animation.start(({ finished }) => results.push(['second', finished]));
+  });
+  animation.start(({ finished }) => results.push(['first', finished]));
+  clock.tick(16);
+  assert.deepEqual(results, [['first', false]]);
+  clock.tick(16);
+  assert.deepEqual(results, [['first', false], ['second', true]]);
+});
+
 test('interpolate supports numbers strings clamping and multiple segments', () => {
   const value = new Animated.Value(0);
   assert.equal(value.interpolate({ inputRange: [0, 10], outputRange: [0, 100] }).getValue(), 0);

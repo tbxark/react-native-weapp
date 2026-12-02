@@ -91,16 +91,21 @@ class AnimatedNode {
 export class AnimatedValue extends AnimatedNode {
   constructor(initial) {
     super();
-    this.value = initial;
+    this.baseValue = initial;
     this.offset = 0;
-    this.animation = null;
+    this.animation = undefined;
   }
   setValue(value) {
-    this.value = value;
+    this.baseValue = value;
+    this.animation?.finish(false);
+    this.notify();
+  }
+  updateBaseValue(value) {
+    this.baseValue = value;
     this.notify();
   }
   getValue() {
-    return this.value + this.offset;
+    return this.baseValue + this.offset;
   }
   __getValue() {
     return this.getValue();
@@ -109,12 +114,11 @@ export class AnimatedValue extends AnimatedNode {
     this.offset = offset;
   }
   flattenOffset() {
-    this.value += this.offset;
+    this.baseValue += this.offset;
     this.offset = 0;
   }
   stopAnimation(callback) {
-    this.animation?.stop();
-    this.animation = null;
+    this.animation?.finish(false);
     callback?.(this.getValue());
   }
   resetAnimation(callback) {
@@ -122,65 +126,44 @@ export class AnimatedValue extends AnimatedNode {
   }
 }
 
-const running = new Set();
+const frames = new Set();
 let timer;
 function tick() {
   timer = undefined;
   const now = Date.now();
   try {
-    for (const animation of [...running]) animation.step(now);
+    for (const frame of [...frames]) frame(now);
   } finally {
     requestFrame();
   }
 }
 
 function requestFrame() {
-  if (running.size && timer === undefined) timer = setTimeout(tick, 16);
+  if (frames.size && timer === undefined) timer = setTimeout(tick, 16);
 }
 
-function schedule(animation) {
-  running.add(animation);
-  requestFrame();
-}
-function unschedule() {
-  if (running.size || timer === undefined) return;
-  clearTimeout(timer);
-  timer = undefined;
-}
-
-class SingleAnimation {
-  constructor(value, createStep) {
-    this.value = value;
-    this.createStep = createStep;
-    this.started = false;
-    this.settled = false;
-  }
-  start(callback) {
-    this.callback = callback;
-    this.started = true;
-    this.settled = false;
-    this.stepper = this.createStep();
-    this.value.animation = this;
-    schedule(this);
-  }
-  finish(finished) {
-    if (this.settled) return;
-    this.settled = true;
-    running.delete(this);
-    unschedule();
-    if (this.value.animation === this) this.value.animation = null;
-    this.callback?.({ finished });
-  }
-  step(now) {
-    if (!this.settled && this.stepper(now)) this.finish(true);
-  }
-  stop() {
-    if (!this.started) return;
-    this.finish(false);
-  }
-  reset() {
-    this.stop();
-  }
+function valueAnimation(value, createStep) {
+  return composite((run) => {
+    const step = createStep();
+    const frame = (now) => {
+      if (run.active && step(now)) run.finish(true);
+    };
+    run.dispose = () => {
+      if (value.animation === run) value.animation = undefined;
+      frames.delete(frame);
+      if (!frames.size && timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    const previous = value.animation;
+    value.animation = run;
+    previous?.finish(false);
+    if (run.active) {
+      frames.add(frame);
+      requestFrame();
+    }
+  });
 }
 
 function numericInterpolation(input, inputRange, outputRange, config) {
@@ -278,15 +261,15 @@ export class AnimatedValueXY {
 }
 
 function timing(value, { toValue, duration = 500, easing = Easing.inOut(Easing.ease), delay = 0 }) {
-  return new SingleAnimation(value, () => {
+  return valueAnimation(value, () => {
     let startTime;
-    const from = value.getValue();
+    const from = value.baseValue;
     return (now) => {
       startTime ??= now;
       const elapsed = now - startTime - delay;
       if (elapsed < 0) return false;
       const progress = duration <= 0 ? 1 : Math.min(1, elapsed / duration);
-      value.setValue(from + (toValue - from) * easing(progress));
+      value.updateBaseValue(from + (toValue - from) * easing(progress));
       return progress >= 1;
     };
   });
@@ -327,10 +310,10 @@ function spring(value, config) {
   const { stiffness, damping, mass } = springConstants(config);
   const restDisplacement = config.restDisplacementThreshold ?? 0.001;
   const restSpeed = config.restSpeedThreshold ?? 0.001;
-  return new SingleAnimation(value, () => {
+  return valueAnimation(value, () => {
     let lastTime;
     let startTime;
-    let position = value.getValue();
+    let position = value.baseValue;
     const startPosition = position;
     let velocity = config.velocity ?? 0;
     return (now) => {
@@ -353,20 +336,20 @@ function spring(value, config) {
           velocity = 0;
         }
       }
-      value.setValue(position);
+      value.updateBaseValue(position);
       return Math.abs(position - config.toValue) <= restDisplacement && Math.abs(velocity) <= restSpeed;
     };
   });
 }
 
 function decay(value, { velocity, deceleration = 0.998 }) {
-  return new SingleAnimation(value, () => {
+  return valueAnimation(value, () => {
     let startTime;
-    const from = value.getValue();
+    const from = value.baseValue;
     return (now) => {
       startTime ??= now;
       const elapsed = now - startTime;
-      value.setValue(from + velocity * (1 - deceleration ** elapsed) / (1 - deceleration));
+      value.updateBaseValue(from + velocity * (1 - deceleration ** elapsed) / (1 - deceleration));
       return Math.abs(velocity * deceleration ** elapsed) < 0.1;
     };
   });
@@ -379,12 +362,12 @@ function composite(execute) {
       const previous = current;
       const run = {
         active: true,
-        cancel: undefined,
+        dispose: undefined,
         finish(finished) {
           if (!run.active) return;
           run.active = false;
           if (current === run) current = undefined;
-          if (!finished) run.cancel?.();
+          run.dispose?.();
           callback?.({ finished });
         },
       };
@@ -402,13 +385,13 @@ function sequence(animations) {
     let index = 0;
     const next = ({ finished }) => {
       if (!run.active) return;
-      run.cancel = undefined;
+      run.dispose = undefined;
       if (!finished || index >= animations.length) {
         run.finish(finished);
         return;
       }
       const animation = animations[index++];
-      run.cancel = () => animation.stop();
+      run.dispose = () => animation.stop();
       animation.start(next);
     };
     next({ finished: true });
@@ -424,7 +407,7 @@ function parallel(animations, { stopTogether = true } = {}) {
     }
     let allFinished = true;
     const pending = new Set();
-    run.cancel = () => {
+    run.dispose = () => {
       for (const stop of pending) stop();
     };
     for (const animation of animations) {
@@ -449,7 +432,7 @@ function stagger(time, animations) {
 function delayAnimation(time) {
   return composite((run) => {
     const timeout = setTimeout(() => run.finish(true), time);
-    run.cancel = () => clearTimeout(timeout);
+    run.dispose = () => clearTimeout(timeout);
   });
 }
 
@@ -465,16 +448,16 @@ function loop(animation, { iterations = -1, resetBeforeIteration = true } = {}) 
       if (resetBeforeIteration) animation.reset?.();
       if (!run.active) return;
       let starting = true;
-      run.cancel = () => animation.stop();
+      run.dispose = () => animation.stop();
       animation.start(({ finished }) => {
         if (!run.active) return;
-        run.cancel = undefined;
+        run.dispose = undefined;
         if (!finished) {
           run.finish(false);
         } else if (starting && (iterations < 0 || count < iterations)) {
           // An empty group can complete during start. Yield before repeating it.
           const timeout = setTimeout(next, 16);
-          run.cancel = () => clearTimeout(timeout);
+          run.dispose = () => clearTimeout(timeout);
         } else {
           next();
         }
