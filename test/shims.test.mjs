@@ -456,6 +456,44 @@ test('expo-file-system File Directory Paths flows over wx fs', async () => {
   });
 });
 
+test('directory copy and move reject overlapping paths before creating anything', async (t) => {
+  const { Directory, Paths } = await import('../src/shims/expo-file-system.js');
+  const manager = fakeFileSystem();
+  await withWx(fakeWx({ getFileSystemManager: () => manager }), () => {
+    const source = new Directory(Paths.document, 'source');
+    source.create();
+    source.createDirectory('nested').createFile('file.txt').writeSync('original');
+    const writes = ['mkdirSync', 'copyFileSync', 'renameSync'].map((name) => t.mock.method(manager, name, () => {
+      throw new Error('unexpected filesystem write');
+    }));
+
+    for (const target of [source, Paths.document, new Directory(source, 'child'), new Directory(source, '..', 'source', '.', 'child')]) {
+      for (const method of ['copy', 'move']) {
+        assert.throws(() => source[method](target), { code: 'ERR_FILESYSTEM_OVERLAPPING_DIRECTORIES' });
+      }
+    }
+    const missing = new Directory(Paths.document, 'missing');
+    const destination = new Directory(Paths.document, 'destination', 'child');
+    for (const method of ['copy', 'move']) {
+      assert.throws(() => missing[method](destination), { code: 'ERR_FILESYSTEM_DIRECTORY_NOT_FOUND' });
+    }
+    assert.deepEqual(writes.map((method) => method.mock.callCount()), [0, 0, 0]);
+  });
+});
+
+test('directory copy preserves a nested tree in a sibling directory', async () => {
+  const { Directory, File, Paths } = await import('../src/shims/expo-file-system.js');
+  const manager = fakeFileSystem();
+  await withWx(fakeWx({ getFileSystemManager: () => manager }), () => {
+    const source = new Directory(Paths.document, 'source');
+    source.create();
+    source.createDirectory('nested').createFile('file.txt').writeSync('original');
+    const target = source.copy(new Directory(Paths.document, 'source-copy'));
+    assert.equal(new File(target, 'nested', 'file.txt').textSync(), 'original');
+    assert.equal(new File(source, 'nested', 'file.txt').textSync(), 'original');
+  });
+});
+
 test('expo-file-system async APIs reject filesystem errors without throwing synchronously', async () => {
   const mod = await import('../src/shims/expo-file-system.js');
   const failure = new Error('filesystem unavailable');

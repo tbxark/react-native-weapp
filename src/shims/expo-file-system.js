@@ -22,6 +22,26 @@ function joinUris(parts) {
   const joined = parts.map(uriPart).join('/').replace(/\/$/, '');
   return joined.replace('://', ':\0').replace(/\/+/g, '/').replace(':\0', '://');
 }
+
+function directoryParts(uri) {
+  const root = /^(?:[a-z][a-z\d+.-]*:\/\/[^/]+|\/)/i.exec(uri)?.[0] ?? '';
+  const parts = [root];
+  for (const part of uri.slice(root.length).split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..' && parts.length > 1 && parts[parts.length - 1] !== '..') parts.pop();
+    else if (part !== '..' || !root) parts.push(part);
+  }
+  return parts;
+}
+
+function assertDisjointDirectories(source, target) {
+  const from = directoryParts(source);
+  const to = directoryParts(target);
+  if (from.every((part, index) => part === to[index]) || to.every((part, index) => part === from[index])) {
+    throw fsError('ERR_FILESYSTEM_OVERLAPPING_DIRECTORIES', `Directory paths overlap: ${source} and ${target}`);
+  }
+}
+
 export const Paths = {
   get document() { return new Directory(userPath()); },
   get cache() { return new Directory(`${userPath()}/cache`); },
@@ -279,8 +299,10 @@ export class Directory {
   }
   copy(destination) {
     const target = destination instanceof Directory ? destination : new Directory(destination);
+    assertDisjointDirectories(this.uri, target.uri);
+    const entries = this.list();
     target.create({ intermediates: true, idempotent: true });
-    for (const entry of this.list()) {
+    for (const entry of entries) {
       if (entry instanceof Directory) entry.copy(new Directory(target.uri, entry.name));
       else entry.copy(new File(target.uri, entry.name));
     }
@@ -288,6 +310,8 @@ export class Directory {
   }
   move(destination) {
     const target = destination instanceof Directory ? destination : new Directory(destination);
+    assertDisjointDirectories(this.uri, target.uri);
+    if (!this.exists) throw fsError('ERR_FILESYSTEM_DIRECTORY_NOT_FOUND', `Directory does not exist: ${this.uri}`);
     ensureParent(target.uri);
     fs().renameSync(this.uri, target.uri);
     this.uri = target.uri;
