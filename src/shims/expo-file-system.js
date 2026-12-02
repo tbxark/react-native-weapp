@@ -233,31 +233,59 @@ export class File {
 }
 
 export class FileHandle {
+  #file;
+  #mode;
+  #offset = 0;
+
   constructor(file, mode) {
-    this.file = file;
-    this.mode = mode;
-    this.offset = 0;
+    this.#file = new File(file);
+    this.#mode = mode;
+    if (!this.#file.exists) throw fsError('ERR_FILESYSTEM_FILE_NOT_FOUND', `File does not exist: ${this.#file.uri}`);
+  }
+  #assertOpen() {
+    if (this.#offset === null) throw fsError('ERR_FILESYSTEM_HANDLE_CLOSED', 'File handle is closed');
+  }
+  get offset() {
+    return this.#offset;
+  }
+  set offset(value) {
+    this.#assertOpen();
+    if (!Number.isSafeInteger(value) || value < 0) throw new RangeError('File offset must be a nonnegative integer');
+    this.#offset = value;
   }
   get size() {
-    return this.file.size;
+    return this.#offset === null ? null : this.#file.size;
   }
-  readBytes(length) {
-    const bytes = this.file.bytesSync();
-    const slice = bytes.slice(this.offset, length == null ? undefined : this.offset + length);
-    this.offset += slice.length;
+  async readBytes(length) {
+    return this.readBytesSync(length);
+  }
+  readBytesSync(length) {
+    this.#assertOpen();
+    if (this.#mode === FileMode.WriteOnly) throw fsError('ERR_FILESYSTEM_WRITE_ONLY', 'File handle is write-only');
+    if (length != null && (!Number.isSafeInteger(length) || length < 0)) throw new RangeError('Read length must be a nonnegative integer');
+    const bytes = this.#file.bytesSync();
+    const slice = bytes.slice(this.#offset, length == null ? undefined : this.#offset + length);
+    this.#offset += slice.length;
     return slice;
   }
-  writeBytes(bytes) {
-    if (this.mode === FileMode.ReadOnly) throw fsError('ERR_FILESYSTEM_READ_ONLY', 'File handle is read-only');
-    const current = this.file.exists ? this.file.bytesSync() : new Uint8Array(0);
-    const input = bytesOf(bytes);
-    const output = new Uint8Array(Math.max(current.length, this.offset + input.length));
-    output.set(current);
-    output.set(input, this.offset);
-    this.file.writeSync(output);
-    this.offset += input.length;
+  async writeBytes(bytes) {
+    this.writeBytesSync(bytes);
   }
-  close() {}
+  writeBytesSync(bytes) {
+    this.#assertOpen();
+    if (this.#mode === FileMode.ReadOnly) throw fsError('ERR_FILESYSTEM_READ_ONLY', 'File handle is read-only');
+    const current = this.#file.bytesSync();
+    const input = bytesOf(bytes);
+    const start = Math.min(this.#offset, current.length);
+    const output = new Uint8Array(Math.max(current.length, start + input.length));
+    output.set(current);
+    output.set(input, start);
+    this.#file.writeSync(output);
+    this.#offset = start + input.length;
+  }
+  close() {
+    this.#offset = null;
+  }
 }
 
 export class Directory {

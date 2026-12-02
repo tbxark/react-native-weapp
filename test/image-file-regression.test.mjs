@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { FlipType, ImageManipulator, manipulateAsync, SaveFormat } from '../src/shims/expo-image-manipulator.js';
-import { Directory, File, Paths, downloadAsync } from '../src/shims/expo-file-system.js';
+import { Directory, File, FileMode, Paths, downloadAsync } from '../src/shims/expo-file-system.js';
 
 async function withWx(wx, callback) {
   const previous = globalThis.wx;
@@ -440,5 +440,41 @@ test('File.write preserves ArrayBuffer and Uint8Array bytes across realms and of
     file.writeSync('SGk=', { encoding: 'base64' });
     assert.equal(wx.writes.at(-1).encoding, 'base64');
     assert.equal(wx.writes.at(-1).data, 'SGk=');
+  });
+});
+
+test('file handles enforce modes, advance the cursor, and stop accepting operations after close', async () => {
+  await withWx(fileWx(), async () => {
+    const file = new File(Paths.cache, 'bytes.bin');
+    assert.throws(() => file.open(), { code: 'ERR_FILESYSTEM_FILE_NOT_FOUND' });
+    file.writeSync(new Uint8Array([1, 2, 3]));
+
+    const reader = file.open(FileMode.ReadOnly);
+    assert.throws(() => { reader.offset = -1; }, RangeError);
+    await assert.rejects(reader.readBytes(-1), RangeError);
+    assert.deepEqual([...reader.readBytesSync(1)], [1]);
+    assert.deepEqual([...(await reader.readBytes(2))], [2, 3]);
+    assert.equal(reader.offset, 3);
+    assert.deepEqual([...(await reader.readBytes(2))], []);
+    await assert.rejects(reader.writeBytes(new Uint8Array([9])), { code: 'ERR_FILESYSTEM_READ_ONLY' });
+
+    const writer = file.open(FileMode.WriteOnly);
+    assert.throws(() => writer.readBytesSync(1), { code: 'ERR_FILESYSTEM_WRITE_ONLY' });
+    writer.offset = 1;
+    await writer.writeBytes(new Uint8Array([4, 5]));
+    writer.offset = 100;
+    writer.writeBytesSync(new Uint8Array([6]));
+    assert.equal(writer.offset, 4);
+    assert.deepEqual([...file.bytesSync()], [1, 4, 5, 6]);
+
+    writer.close();
+    writer.close();
+    assert.equal(writer.offset, null);
+    assert.equal(writer.size, null);
+    assert.throws(() => { writer.offset = 0; }, { code: 'ERR_FILESYSTEM_HANDLE_CLOSED' });
+    assert.throws(() => writer.writeBytesSync(new Uint8Array([9])), { code: 'ERR_FILESYSTEM_HANDLE_CLOSED' });
+    reader.close();
+    await assert.rejects(reader.readBytes(1), { code: 'ERR_FILESYSTEM_HANDLE_CLOSED' });
+    assert.deepEqual([...file.bytesSync()], [1, 4, 5, 6]);
   });
 });

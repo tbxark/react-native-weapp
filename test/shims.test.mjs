@@ -425,8 +425,8 @@ test('expo-file-system File Directory Paths flows over wx fs', async () => {
     const moved = file.move(new File(dir, 'moved.txt'));
     assert.equal(file.uri.endsWith('moved.txt'), true);
     const handle = moved.open(FileMode.ReadOnly);
-    const bytes = handle.readBytes(2);
-    assert.equal(bytes.length <= 2 || bytes == null, true);
+    const bytes = handle.readBytesSync(2);
+    assert.equal(bytes.length, 2);
     handle.close();
     copy.delete();
     assert.equal(copy.exists, false);
