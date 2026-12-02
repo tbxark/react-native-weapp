@@ -171,19 +171,21 @@ function specifierMatch(rule, source) {
 }
 
 function pathMatch(rule, resolved) {
-  if (!resolved || barePackageName(rule)) return false;
+  if (barePackageName(rule)) return false;
   const wanted = pathWithoutExtension(rule);
   const actual = pathWithoutExtension(resolved);
   return actual === wanted || actual.endsWith(`/${wanted}`);
 }
 
-function exclusionMatch(rule, source, resolved) {
-  if (rule instanceof RegExp) return rule.test(source) || (resolved ? rule.test(resolved) : false);
-  return specifierMatch(rule, source) || pathMatch(rule, resolved);
+function exclusionMatch(rule, value, matchString) {
+  if (typeof rule === 'string') return matchString(rule, value);
+  rule.lastIndex = 0;
+  return rule.test(value);
 }
 
 function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAliases = {}, usedShims, stubbedModules }) {
-  const aliasEntries = Object.entries(alias);
+  const aliasEntries = Object.entries(alias).sort(([left], [right]) => right.length - left.length);
+  const exclusions = exclude.map((rule) => typeof rule === 'string' ? rule : new RegExp(rule));
   return {
     name: 'react-native-weapp-module-policy',
     async resolveId(source, importer) {
@@ -207,8 +209,8 @@ function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAl
           stubbedModules.add(source);
           return { id: stubId(source) };
         }
-        const rest = source.slice(key.length);
-        const aliased = `${target}${rest}`;
+        const rest = source.slice(key.length).replace(/^\//, '');
+        const aliased = rest ? `${target.replace(/\/$/, '')}/${rest}` : target;
         const resolvedTarget = /^(?:\.{1,2})?\//.test(aliased) ? resolve(cwd, aliased) : aliased;
         const resolved = await this.resolve(resolvedTarget, importer, { skipSelf: true });
         if (resolved) return resolved;
@@ -219,12 +221,12 @@ function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAl
         return { id: shimAliases[source] };
       }
 
-      if (exclude.some((rule) => rule instanceof RegExp ? rule.test(source) : exclusionMatch(rule, source))) {
+      if (exclusions.some((rule) => exclusionMatch(rule, source, specifierMatch))) {
         stubbedModules.add(source);
         return { id: stubId(source) };
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true });
-      if (resolved?.id && exclude.some((rule) => exclusionMatch(rule, source, resolved.id))) {
+      if (resolved?.id && exclusions.some((rule) => exclusionMatch(rule, resolved.id, pathMatch))) {
         stubbedModules.add(source);
         return { id: stubId(source) };
       }

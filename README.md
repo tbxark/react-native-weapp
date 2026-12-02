@@ -59,7 +59,7 @@ export default {
 };
 ```
 
-`alias` 的值可以是相对配置文件的路径、包名，或 `false`（构建期替换为空实现）。命中别名后仍会走正常模块解析，因此 `@/foo` 可以指向目录并由 `index.ts(x)` 等扩展名补全；现有项目的 `tsconfig` 路径别名需要在此显式配置。用户别名优先于内置第三方适配，但不能覆盖 `react-native`、React 和 JSX runtime 的固定映射。`exclude` 的字符串可按导入 specifier 精确或包前缀匹配；含 `/` 且不是裸包名时也可按解析后的路径后缀（忽略扩展名）匹配，因此能移除静态 `require('../../widgets/Foo')`；正则同时测试 specifier 和解析路径。被排除模块导入本身不会抛错，调用或构造时才抛出说明该模块已从微信构建排除的错误。`define` 会作为编译期常量注入。`env` 默认开启，按 `process.env`、`.env.local`、`.env` 的优先级注入 `EXPO_PUBLIC_*`，同时把 `__DEV__` 定义为 `false`、未识别的 `process.env` 对象定义为空对象；`env: false` 时只保留 `NODE_ENV`。微信构建不会自动读取 `.env.production` 等其他环境文件，也不会应用项目的 Metro 或 Babel 配置。
+`alias` 的值可以是相对配置文件的路径、包名，或 `false`（构建期替换为空实现）。命中别名后仍会走正常模块解析，因此 `@/foo` 可以指向目录并由 `index.ts(x)` 等扩展名补全；现有项目的 `tsconfig` 路径别名需要在此显式配置。多个别名同时匹配时，最长的键优先。用户别名优先于内置第三方适配，但不能覆盖 `react-native`、React 和 JSX runtime 的固定映射。`exclude` 的字符串可按导入 specifier 精确或包前缀匹配；含 `/` 且不是裸包名时也可按解析后的路径后缀（忽略扩展名）匹配，因此能移除静态 `require('../../widgets/Foo')`；正则分别从头测试每个 specifier 和解析路径。被排除模块导入本身不会抛错，调用或构造时才抛出说明该模块已从微信构建排除的错误。`define` 会作为编译期常量注入。`env` 默认开启，按 `process.env`、`.env.local`、`.env` 的优先级注入 `EXPO_PUBLIC_*`，同时把 `__DEV__` 定义为 `false`、未识别的 `process.env` 对象定义为空对象；`env: false` 时只保留 `NODE_ENV`。微信构建不会自动读取 `.env.production` 等其他环境文件，也不会应用项目的 Metro 或 Babel 配置。
 
 普通 Expo 项目可以直接配置 `./App.tsx`，前提是它默认导出兼容的页面组件。若项目有自定义启动文件，页面路径指向组件文件，Expo 的启动注册留在原入口。
 

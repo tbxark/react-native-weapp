@@ -137,6 +137,48 @@ test('build diagnostics summarize resolved shims and stubs without exposing conf
   assert.equal((stderr.match(/Excluded modules resolved as stubs/g) ?? []).length, 1);
 });
 
+test('exclusion regexes match every specifier and resolved path independently', async (t) => {
+  const { configFile } = await fixture(t, {
+    'App.tsx': `
+      import 'native-one';
+      import 'native-two';
+      import './widgets/first';
+      import './widgets/second';
+      export default function App() { return null; }
+    `,
+    'widgets/first.weapp.ts': 'import "missing-native-dependency";',
+    'widgets/second.weapp.ts': 'import "missing-native-dependency";',
+  }, {
+    pages: { 'pages/index/index': './App.tsx' },
+    exclude: [/^native-/g, /\/widgets\/\w+\.weapp\.ts$/g],
+    web: true,
+  });
+
+  const { stderr } = await run(process.execPath, [cli, configFile]);
+  assert.match(stderr, /Excluded modules resolved as stubs: \.\/widgets\/first, \.\/widgets\/second, native-one, native-two\./);
+});
+
+test('the most specific alias wins and directory aliases handle the separator', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import { Text } from 'react-native';
+      import { label } from '@/feature';
+      import { name } from '@/other';
+      export default function App() { return <Text testID="alias">{label} {name}</Text>; }
+    `,
+    'src/feature.ts': 'export const label = "broad";',
+    'src/other.ts': 'export const name = "directory";',
+    'special.ts': 'export const label = "specific";',
+  }, {
+    pages: { 'pages/index/index': './App.tsx' },
+    alias: { '@/': './src', '@/feature': './special.ts' },
+  });
+
+  await run(process.execPath, [cli, configFile]);
+  const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index');
+  assert.equal(textOf(findTestId(page, 'alias')), 'specific directory');
+});
+
 test('Expo configuration omits private fields from WeChat and web builds', async (t) => {
   const config = {
     name: 'Example',
