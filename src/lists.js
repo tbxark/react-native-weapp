@@ -81,6 +81,7 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   const timerRef = useRef(null);
   const endRef = useRef({ length: null, fired: false });
   const viewabilityRef = useRef(new WeakMap());
+  const defaultViewabilityKeyRef = useRef({});
   const didInitialScroll = useRef(false);
   const interactedRef = useRef(false);
   const viewportMeasuredRef = useRef(false);
@@ -276,17 +277,22 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
           const key = row.itemKeys?.[position] ?? `${row.key}:${itemIndex}`;
           const entry = { item: row.items?.[position], key, index: itemIndex, isViewable: viewable, section: row.section };
           const trackKey = `${row.key}:${key}`;
-          next.set(trackKey, viewable);
+          next.set(trackKey, entry);
           trackKeys.push(trackKey);
           entries.push(entry);
         }
       }
-      const previous = viewabilityRef.current.get(pair) ?? new Map();
+      // The default pair is recreated on each effect; its tracking key must not be.
+      const trackingKey = viewabilityConfigCallbackPairs == null ? defaultViewabilityKeyRef.current : pair;
+      const previous = viewabilityRef.current.get(trackingKey) ?? new Map();
       const changed = [];
       entries.forEach((entry, index) => {
-        if ((previous.get(trackKeys[index]) ?? false) !== entry.isViewable) changed.push(entry);
+        if ((previous.get(trackKeys[index])?.isViewable ?? false) !== entry.isViewable) changed.push(entry);
       });
-      viewabilityRef.current.set(pair, next);
+      for (const [key, entry] of previous) {
+        if (entry.isViewable && !next.has(key)) changed.push({ ...entry, isViewable: false });
+      }
+      viewabilityRef.current.set(trackingKey, next);
       if (changed.length) pair.onViewableItemsChanged({ viewableItems: entries.filter((entry) => entry.isViewable), changed });
     }
   });

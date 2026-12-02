@@ -289,7 +289,8 @@ test('expo-file-system File Directory Paths flows over wx fs', async () => {
   const wx = fakeWx({ getFileSystemManager: () => manager });
   await withWx(wx, async () => {
     const { File, Directory, Paths, FileMode } = mod;
-    assert.equal(Paths.document, 'wxfile://usr');
+    assert.ok(Paths.document instanceof Directory);
+    assert.equal(Paths.document.uri, 'wxfile://usr');
     assert.equal(Paths.basename('/a/b.txt'), 'b.txt');
     assert.equal(Paths.extname('/a/b.txt'), '.txt');
     const dir = new Directory(Paths.document, 'pets', 'p1');
@@ -297,12 +298,17 @@ test('expo-file-system File Directory Paths flows over wx fs', async () => {
     assert.equal(dir.exists, true);
     const file = new File(dir, 'photo.txt');
     file.create({ intermediates: true });
-    file.write('hello');
+    await file.write('hello');
     assert.equal(file.textSync(), 'hello');
     assert.equal(await file.text(), 'hello');
     assert.equal(file.size, 5);
     const copy = file.copy(new File(dir, 'copy.txt'));
     assert.equal(copy.exists, true);
+    await copy.write('preserved');
+    assert.throws(() => file.copy(copy), /File already exists/);
+    assert.equal(copy.textSync(), 'preserved');
+    file.copy(copy, { overwrite: true });
+    assert.equal(copy.textSync(), 'hello');
     const list = dir.list();
     assert.deepEqual(list.map((entry) => entry.name).sort(), ['copy.txt', 'photo.txt']);
     const moved = file.move(new File(dir, 'moved.txt'));
@@ -317,6 +323,17 @@ test('expo-file-system File Directory Paths flows over wx fs', async () => {
     assert.equal(nested.exists, true);
     const made = dir.createFile('made.txt');
     assert.equal(made.exists, true);
+    await made.write('keep');
+    assert.throws(() => dir.createFile('made.txt'), /File already exists/);
+    assert.equal(made.textSync(), 'keep');
+    const deep = new Directory(Paths.document, 'nested', 'child');
+    deep.create({ intermediates: true });
+    assert.equal(deep.exists, true);
+    const source = new Directory(Paths.document, 'move-src');
+    source.create();
+    const destination = new Directory(Paths.document, 'move-parent', 'move-dest');
+    source.move(destination);
+    assert.equal(destination.exists, true);
     dir.delete();
     assert.equal(dir.exists, false);
     assert.equal(mod.documentDirectory, 'wxfile://usr/');
@@ -372,48 +389,144 @@ test('expo-image-manipulator renders geometry through a fake canvas', async () =
   });
 });
 
-test('expo-secure-store and async-storage use storage with correct semantics', async () => {
+test('expo-secure-store fails closed without touching wx or memory', async () => {
   const secure = await import('../src/shims/expo-secure-store.js');
+  const key = '__secure_store_no_backend_probe__';
+  const prefixedKey = `rnw-secure:${key}`;
+  const storageCalls = [];
+  const wx = fakeWx({
+    getStorageSync(name) { storageCalls.push(['get', name]); return this.storage.get(name); },
+    setStorageSync(name, value) { storageCalls.push(['set', name]); this.storage.set(name, value); },
+    removeStorageSync(name) { storageCalls.push(['delete', name]); this.storage.delete(name); },
+    getStorageInfoSync() { storageCalls.push(['info']); return { keys: [...this.storage.keys()] }; },
+  });
+  wx.storage.set(prefixedKey, 'existing-plaintext-token');
+  wx.storage.set('native-key', 'native-value');
+  const originalStorage = [...wx.storage.entries()];
+  const unavailable = { name: 'Error', code: 'ERR_SECURE_STORE_UNAVAILABLE', message: /expo-secure-store is unavailable/ };
+  const exercise = async () => {
+    assert.equal(await secure.isAvailableAsync(), false);
+    assert.equal(secure.canUseBiometricAuthentication(), false);
+    for (const options of [undefined, { requireAuthentication: true }, { requireAuthentication: false }]) {
+      for (const operation of [
+        () => secure.getItemAsync(key, options),
+        () => secure.setItemAsync(key, 'new-token', options),
+        () => secure.deleteItemAsync(key, options),
+      ]) {
+        const promise = operation();
+        assert.equal(typeof promise?.then, 'function');
+        await assert.rejects(promise, unavailable);
+      }
+      assert.throws(() => secure.getItem(key, options), unavailable);
+      assert.throws(() => secure.setItem(key, 'new-token', options), unavailable);
+    }
+  };
+  await withWx(wx, exercise);
+  await withWx(undefined, exercise);
+  assert.deepEqual(storageCalls, []);
+  assert.deepEqual([...wx.storage.entries()], originalStorage);
+});
+
+test('async-storage keeps its namespace and storage semantics', async () => {
   const asyncStorage = (await import('../src/shims/async-storage.js')).default;
   const wx = fakeWx();
-  const warnings = [];
-  const originalWarn = console.warn;
-  console.warn = (message) => warnings.push(message);
-  try {
-    await withWx(wx, async () => {
-      assert.equal(await secure.isAvailableAsync(), false);
-      assert.equal(await secure.getItemAsync('missing'), null);
-      await secure.setItemAsync('token', 'abc');
-      assert.equal(await secure.getItemAsync('token'), 'abc');
-      assert.equal(wx.storage.get('rnw-secure:token'), 'abc');
-      await secure.deleteItemAsync('token');
-      assert.equal(await secure.getItemAsync('token'), null);
+  await withWx(wx, async () => {
+    wx.setStorageSync('native-key', 'native-value');
+    wx.setStorageSync('rnw-secure:keep', 'secure-value');
+    assert.equal(await asyncStorage.getItem('missing'), null);
+    await asyncStorage.setItem('empty', '');
+    assert.equal(await asyncStorage.getItem('empty'), '');
+    await asyncStorage.setItem('obj', JSON.stringify({ a: 1, b: 2 }));
+    await asyncStorage.mergeItem('obj', JSON.stringify({ b: 3 }));
+    assert.deepEqual(JSON.parse(await asyncStorage.getItem('obj')), { a: 1, b: 3 });
+    await asyncStorage.multiSet([['k1', 'v1'], ['k2', 'v2']]);
+    assert.deepEqual(await asyncStorage.multiGet(['k1', 'k2']), [['k1', 'v1'], ['k2', 'v2']]);
+    assert.ok((await asyncStorage.getAllKeys()).includes('k1'));
+    await asyncStorage.multiRemove(['k1']);
+    assert.equal(await asyncStorage.getItem('k1'), null);
+    await new Promise((resolve) => asyncStorage.setItem('cb', 'x', resolve));
+    await asyncStorage.clear();
+    assert.equal(await asyncStorage.getItem('cb'), null);
+    assert.deepEqual(await asyncStorage.getAllKeys(), []);
+    assert.equal(wx.storage.get('native-key'), 'native-value');
+    assert.equal(wx.storage.get('rnw-secure:keep'), 'secure-value');
+    assert.ok(![...wx.storage.keys()].some((key) => key.startsWith('rnw-async:')));
+  });
+});
 
-      wx.setStorageSync('native-key', 'native-value');
-      wx.setStorageSync('rnw-secure:keep', 'secure-value');
-      assert.equal(await asyncStorage.getItem('missing'), null);
-      await asyncStorage.setItem('empty', '');
-      assert.equal(await asyncStorage.getItem('empty'), '');
-      await asyncStorage.setItem('obj', JSON.stringify({ a: 1, b: 2 }));
-      await asyncStorage.mergeItem('obj', JSON.stringify({ b: 3 }));
-      assert.deepEqual(JSON.parse(await asyncStorage.getItem('obj')), { a: 1, b: 3 });
-      await asyncStorage.multiSet([['k1', 'v1'], ['k2', 'v2']]);
-      assert.deepEqual(await asyncStorage.multiGet(['k1', 'k2']), [['k1', 'v1'], ['k2', 'v2']]);
-      assert.ok((await asyncStorage.getAllKeys()).includes('k1'));
-      await asyncStorage.multiRemove(['k1']);
-      assert.equal(await asyncStorage.getItem('k1'), null);
-      await new Promise((resolve) => asyncStorage.setItem('cb', 'x', resolve));
-      await asyncStorage.clear();
-      assert.equal(await asyncStorage.getItem('cb'), null);
-      assert.deepEqual(await asyncStorage.getAllKeys(), []);
-      assert.equal(wx.storage.get('native-key'), 'native-value');
-      assert.equal(wx.storage.get('rnw-secure:keep'), 'secure-value');
-      assert.ok(![...wx.storage.keys()].some((key) => key.startsWith('rnw-async:')));
+test('async-storage recursively merges objects and replaces arrays', async () => {
+  const storage = (await import('../src/shims/async-storage.js')).default;
+  await withWx(fakeWx(), async () => {
+    await storage.setItem('profile', JSON.stringify({
+      user: { name: 'Ada', settings: { theme: 'dark', language: 'en' }, roles: ['reader', 'admin'], nullable: { old: true } },
+      fromArray: [1, 2], fromObject: { old: true }, count: 1,
+    }));
+    const mergeCallbacks = [];
+    const mergePromise = storage.mergeItem('profile', JSON.stringify({
+      user: { settings: { theme: 'light', timezone: 'UTC' }, roles: ['writer'], nullable: null },
+      fromArray: { added: true }, fromObject: [3], count: 2,
+    }), (...args) => mergeCallbacks.push(args));
+    assert.equal(typeof mergePromise.then, 'function');
+    assert.equal(await mergePromise, undefined);
+    assert.deepEqual(mergeCallbacks, [[null, undefined]]);
+    assert.deepEqual(JSON.parse(await storage.getItem('profile')), {
+      user: { name: 'Ada', settings: { theme: 'light', language: 'en', timezone: 'UTC' }, roles: ['writer'], nullable: null },
+      fromArray: { added: true }, fromObject: [3], count: 2,
+    });
+
+    await storage.multiSet([
+      ['a', '{"deep":{"left":1},"list":[1,2]}'],
+      ['b', '{"deep":{"old":true}}'],
+    ]);
+    const multiCallbacks = [];
+    const multiPromise = storage.multiMerge([
+      ['a', '{"deep":{"right":2},"list":[3]}'],
+      ['b', '{"deep":{"new":true}}'],
+      ['a', '{"deep":{"later":3}}'],
+      ['missing', '{"deep":{"fresh":true}}'],
+    ], (...args) => multiCallbacks.push(args));
+    assert.equal(typeof multiPromise.then, 'function');
+    assert.equal(await multiPromise, undefined);
+    assert.deepEqual(multiCallbacks, [[null, undefined]]);
+    assert.deepEqual(JSON.parse(await storage.getItem('a')), { deep: { left: 1, right: 2, later: 3 }, list: [3] });
+    assert.deepEqual(JSON.parse(await storage.getItem('b')), { deep: { old: true, new: true } });
+    assert.deepEqual(JSON.parse(await storage.getItem('missing')), { deep: { fresh: true } });
+
+    await storage.setItem('root', '[1,2]');
+    await storage.mergeItem('root', '[3]');
+    assert.deepEqual(JSON.parse(await storage.getItem('root')), [3]);
+    await storage.mergeItem('root', '{"replacement":true}');
+    assert.deepEqual(JSON.parse(await storage.getItem('root')), { replacement: true });
+    await storage.mergeItem('root', 'not-json');
+    assert.equal(await storage.getItem('root'), 'not-json');
+    await storage.mergeItem('root', '{"recovered":true}');
+    assert.deepEqual(JSON.parse(await storage.getItem('root')), { recovered: true });
+  });
+});
+
+test('async-storage merges attack keys as data without polluting prototypes', async () => {
+  const storage = (await import('../src/shims/async-storage.js')).default;
+  const poisonKeys = ['__rnwRootPolluted__', '__rnwNestedPolluted__', '__rnwConstructorPolluted__', '__rnwNestedConstructorPolluted__'];
+  const originalDescriptors = poisonKeys.map((key) => Object.getOwnPropertyDescriptor(Object.prototype, key));
+  try {
+    await withWx(fakeWx(), async () => {
+      await storage.setItem('attack', '{"safe":{"old":true}}');
+      await storage.mergeItem('attack', '{"safe":{"new":true,"__proto__":{"__rnwNestedPolluted__":true},"constructor":{"prototype":{"__rnwNestedConstructorPolluted__":true}}},"__proto__":{"__rnwRootPolluted__":true},"constructor":{"prototype":{"__rnwConstructorPolluted__":true}}}');
+      assert.deepEqual(JSON.parse(await storage.getItem('attack')), JSON.parse('{"safe":{"old":true,"new":true,"__proto__":{"__rnwNestedPolluted__":true},"constructor":{"prototype":{"__rnwNestedConstructorPolluted__":true}}},"__proto__":{"__rnwRootPolluted__":true},"constructor":{"prototype":{"__rnwConstructorPolluted__":true}}}'));
+
+      await storage.setItem('existing-attack-keys', '{"__proto__":{"old":1},"constructor":{"prototype":{"old":2}}}');
+      await storage.multiMerge([['existing-attack-keys', '{"__proto__":{"new":3},"constructor":{"prototype":{"new":4}}}']]);
+      assert.deepEqual(JSON.parse(await storage.getItem('existing-attack-keys')), JSON.parse('{"__proto__":{"old":1,"new":3},"constructor":{"prototype":{"old":2,"new":4}}}'));
+      for (const [index, key] of poisonKeys.entries()) {
+        assert.deepEqual(Object.getOwnPropertyDescriptor(Object.prototype, key), originalDescriptors[index]);
+      }
     });
   } finally {
-    console.warn = originalWarn;
+    for (const [index, key] of poisonKeys.entries()) {
+      if (originalDescriptors[index]) Object.defineProperty(Object.prototype, key, originalDescriptors[index]);
+      else delete Object.prototype[key];
+    }
   }
-  assert.equal(warnings.filter((message) => String(message).includes('NOT encrypted')).length, 1);
 });
 
 test('async-storage memory fallback unwraps persisted values', async () => {
@@ -423,8 +536,11 @@ test('async-storage memory fallback unwraps persisted values', async () => {
   try {
     await storage.setItem('memory-probe', 'value');
     assert.equal(await storage.getItem('memory-probe'), 'value');
-    await storage.mergeItem('memory-probe-obj', JSON.stringify({ a: 1 }));
-    assert.deepEqual(JSON.parse(await storage.getItem('memory-probe-obj')), { a: 1 });
+    await storage.mergeItem('memory-probe-obj', JSON.stringify({ a: 1, nested: { left: true }, list: [1, 2] }));
+    await storage.multiMerge([['memory-probe-obj', JSON.stringify({ nested: { right: true }, list: [3] })]]);
+    assert.deepEqual(JSON.parse(await storage.getItem('memory-probe-obj')), {
+      a: 1, nested: { left: true, right: true }, list: [3],
+    });
     await storage.clear();
     assert.equal(await storage.getItem('memory-probe'), null);
     assert.deepEqual(await storage.getAllKeys(), []);

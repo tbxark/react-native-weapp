@@ -1,5 +1,3 @@
-import { base64ToBytes } from './base64.js';
-
 export const SaveFormat = { JPEG: 'jpeg', PNG: 'png', WEBP: 'webp' };
 export const FlipType = { Horizontal: 'horizontal', Vertical: 'vertical' };
 
@@ -41,8 +39,53 @@ function dataUrlToFile(dataUrl, format) {
   const manager = fsManager();
   if (!manager || typeof wx === 'undefined') throw new Error('expo-image-manipulator file output requires WeChat');
   const path = `${wx.env?.USER_DATA_PATH ?? 'wxfile://usr'}/manip-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${format === 'png' ? 'png' : format === 'webp' ? 'webp' : 'jpg'}`;
-  manager.writeFileSync(path, base64, 'base64');
+  try {
+    manager.writeFileSync(path, base64, 'base64');
+  } catch (error) {
+    try { manager.unlinkSync?.(path); } catch {}
+    throw error;
+  }
   return path;
+}
+
+function canvasDataUrl(canvas, mime, compress = 1) {
+  if (typeof canvas.toDataURL !== 'function') {
+    throw new Error('expo-image-manipulator canvas does not support toDataURL');
+  }
+  const dataUrl = canvas.toDataURL(mime, compress);
+  const header = typeof dataUrl === 'string' ? dataUrl.slice(0, dataUrl.indexOf(',')).toLowerCase() : '';
+  if (!header.startsWith(`data:${mime};`) || !header.endsWith(';base64')) {
+    throw new Error(`expo-image-manipulator canvas does not support ${mime} output`);
+  }
+  return dataUrl;
+}
+
+function intermediateFile(canvas) {
+  // Reload a lossless file rather than assuming an offscreen canvas is a valid drawImage source.
+  return dataUrlToFile(canvasDataUrl(canvas, 'image/png'), SaveFormat.PNG);
+}
+
+function removeIntermediateFile(path) {
+  try { fsManager()?.unlinkSync?.(path); } catch { /* best-effort cleanup */ }
+}
+
+function outputSize(action, width, height) {
+  if (action.type === 'crop') {
+    return [Math.max(1, Math.round(action.width)), Math.max(1, Math.round(action.height))];
+  }
+  if (action.type === 'resize') {
+    const newWidth = action.width ?? (action.height != null ? width * action.height / height : width);
+    const newHeight = action.height ?? (action.width != null ? height * action.width / width : height);
+    return [Math.max(1, Math.round(newWidth)), Math.max(1, Math.round(newHeight))];
+  }
+  if (action.type === 'rotate') {
+    const radians = (action.degrees % 360) * Math.PI / 180;
+    const snap = (value) => Math.abs(value) < 1e-10 ? 0 : Math.abs(1 - Math.abs(value)) < 1e-10 ? 1 : Math.abs(value);
+    const cos = snap(Math.cos(radians));
+    const sin = snap(Math.sin(radians));
+    return [Math.max(1, Math.ceil(width * cos + height * sin)), Math.max(1, Math.ceil(width * sin + height * cos))];
+  }
+  return [width, height];
 }
 
 export class ImageManipulatorContext {
@@ -71,53 +114,47 @@ export class ImageManipulatorContext {
     return this;
   }
   async renderAsync() {
+    const actions = this.actions.slice();
     const sourceSize = await imageSize(this.uri);
-    if (!this.actions.length) return new ImageRef({ uri: this.uri, ...sourceSize, passthrough: true });
-    let canvasWidth = sourceSize.width;
-    let canvasHeight = sourceSize.height;
-    const passes = [];
-    let crop;
-    let resize;
-    for (const action of this.actions) {
-      if (action.type === 'crop') {
-        crop = action;
-        canvasWidth = action.width;
-        canvasHeight = action.height;
-      } else if (action.type === 'resize') {
-        resize = action;
-        if (action.width != null && action.height != null) {
-          canvasWidth = action.width;
-          canvasHeight = action.height;
-        } else if (action.width != null) {
-          canvasHeight = Math.round(canvasHeight * (action.width / canvasWidth));
-          canvasWidth = action.width;
-        } else if (action.height != null) {
-          canvasWidth = Math.round(canvasWidth * (action.height / canvasHeight));
-          canvasHeight = action.height;
+    if (!actions.length) return new ImageRef({ uri: this.uri, ...sourceSize, passthrough: true });
+    let { width, height } = sourceSize;
+    let sourceUri = this.uri;
+    let temporaryUri;
+    let canvas;
+    try {
+      for (let i = 0; i < actions.length; i += 1) {
+        const action = actions[i];
+        const [nextWidth, nextHeight] = outputSize(action, width, height);
+        canvas = createCanvas(nextWidth, nextHeight);
+        const image = await loadCanvasImage(canvas, sourceUri);
+        const context = canvas.getContext('2d');
+        context.save();
+        if (action.type === 'crop') {
+          context.drawImage(image, action.originX, action.originY, action.width, action.height, 0, 0, nextWidth, nextHeight);
+        } else if (action.type === 'resize') {
+          context.drawImage(image, 0, 0, width, height, 0, 0, nextWidth, nextHeight);
+        } else {
+          context.translate(nextWidth / 2, nextHeight / 2);
+          if (action.type === 'rotate') context.rotate(action.degrees * Math.PI / 180);
+          if (action.type === 'flip') context.scale(action.direction === 'horizontal' ? -1 : 1, action.direction === 'vertical' ? -1 : 1);
+          context.drawImage(image, 0, 0, width, height, -width / 2, -height / 2, width, height);
         }
-      } else if (action.type === 'rotate' && action.degrees % 180 !== 0) {
-        passes.push(['rotate-size', canvasWidth, canvasHeight]);
-        [canvasWidth, canvasHeight] = [canvasHeight, canvasWidth];
+        context.restore();
+        if (temporaryUri) {
+          removeIntermediateFile(temporaryUri);
+          temporaryUri = undefined;
+        }
+        width = nextWidth;
+        height = nextHeight;
+        if (i < actions.length - 1) {
+          temporaryUri = intermediateFile(canvas);
+          sourceUri = temporaryUri;
+        }
       }
+    } finally {
+      if (temporaryUri) removeIntermediateFile(temporaryUri);
     }
-    const canvas = createCanvas(Math.max(1, Math.round(canvasWidth)), Math.max(1, Math.round(canvasHeight)));
-    const context = canvas.getContext('2d');
-    const image = await loadCanvasImage(canvas, this.uri);
-    context.save();
-    context.translate(canvas.width / 2, canvas.height / 2);
-    for (const action of this.actions) {
-      if (action.type === 'rotate') context.rotate(action.degrees * Math.PI / 180);
-      else if (action.type === 'flip') context.scale(action.direction === 'horizontal' ? -1 : 1, action.direction === 'vertical' ? -1 : 1);
-    }
-    const drawWidth = crop ? crop.width : canvas.width;
-    const drawHeight = crop ? crop.height : canvas.height;
-    const sx = crop ? crop.originX : 0;
-    const sy = crop ? crop.originY : 0;
-    const sw = crop ? crop.width : sourceSize.width;
-    const sh = crop ? crop.height : sourceSize.height;
-    context.drawImage(image, sx, sy, sw, sh, -drawWidth / 2, -drawHeight / 2, resize?.width ?? drawWidth, resize?.height ?? drawHeight);
-    context.restore();
-    return new ImageRef({ canvas, width: canvas.width, height: canvas.height, uri: this.uri });
+    return new ImageRef({ canvas, width, height, uri: this.uri });
   }
 }
 
@@ -129,18 +166,22 @@ export class ImageRef {
     this.sourceUri = uri;
     this.passthrough = passthrough;
   }
-  saveAsync({ format = SaveFormat.JPEG, compress = 1, base64 = false } = {}) {
-    if (this.passthrough && !base64) return Promise.resolve({ uri: this.sourceUri, width: this.width, height: this.height });
-    const mime = `image/${format === SaveFormat.PNG ? 'png' : format === SaveFormat.WEBP ? 'webp' : 'jpeg'}`;
-    let dataUrl;
-    if (this.canvas.toDataURL) {
-      dataUrl = this.canvas.toDataURL(mime, compress);
-    } else {
-      throw new Error('expo-image-manipulator canvas does not support toDataURL');
+  async saveAsync(options = {}) {
+    const { format = SaveFormat.JPEG, compress = 1, base64 = false } = options;
+    if (this.passthrough && !base64 && options.format == null && options.compress == null) {
+      return { uri: this.sourceUri, width: this.width, height: this.height };
     }
+    if (!this.canvas) {
+      const canvas = createCanvas(this.width, this.height);
+      const image = await loadCanvasImage(canvas, this.sourceUri);
+      canvas.getContext('2d').drawImage(image, 0, 0, this.width, this.height, 0, 0, this.width, this.height);
+      this.canvas = canvas;
+    }
+    const mime = `image/${format === SaveFormat.PNG ? 'png' : format === SaveFormat.WEBP ? 'webp' : 'jpeg'}`;
+    const dataUrl = canvasDataUrl(this.canvas, mime, compress);
     const encoded = dataUrl.slice(dataUrl.indexOf(',') + 1);
     const uri = dataUrlToFile(dataUrl, format);
-    return Promise.resolve({ uri, width: this.width, height: this.height, ...(base64 ? { base64: encoded } : {}) });
+    return { uri, width: this.width, height: this.height, ...(base64 ? { base64: encoded } : {}) };
   }
   release() {}
 }

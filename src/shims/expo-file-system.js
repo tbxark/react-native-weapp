@@ -23,13 +23,13 @@ function joinUris(parts) {
   return joined.replace('://', ':\0').replace(/\/+/g, '/').replace(':\0', '://');
 }
 export const Paths = {
-  get document() { return userPath(); },
-  get cache() { return `${userPath()}/cache`; },
+  get document() { return new Directory(userPath()); },
+  get cache() { return new Directory(`${userPath()}/cache`); },
   bundle: '',
   join: (...parts) => joinUris(parts),
-  dirname: (path) => String(path).replace(/\/+$/, '').split('/').slice(0, -1).join('/') || '/',
+  dirname: (path) => uriPart(path).replace(/\/+$/, '').split('/').slice(0, -1).join('/') || '/',
   basename: (path, ext) => {
-    const base = String(path).replace(/\/+$/, '').split('/').pop() ?? '';
+    const base = uriPart(path).replace(/\/+$/, '').split('/').pop() ?? '';
     return ext && base.endsWith(ext) ? base.slice(0, -ext.length) : base;
   },
   extname: (path) => {
@@ -37,7 +37,7 @@ export const Paths = {
     const index = base.lastIndexOf('.');
     return index > 0 ? base.slice(index) : '';
   },
-  isAbsolute: (path) => /^(\/|\w+:\/\/)/.test(String(path)),
+  isAbsolute: (path) => /^(\/|\w+:\/\/)/.test(uriPart(path)),
   normalize: (path) => joinUris([path]),
   parse(path) {
     const base = Paths.basename(path);
@@ -45,15 +45,16 @@ export const Paths = {
     return { root: '/', dir: Paths.dirname(path), base, ext, name: ext ? base.slice(0, -ext.length) : base };
   },
   info: (path) => {
+    const uri = uriPart(path);
     try {
-      const stat = fs().statSync(String(path), false);
-      return { exists: true, uri: path, size: stat.size ?? 0, isDirectory: stat.isDirectory?.() ?? false, modificationTime: stat.lastModifiedTime ?? 0 };
+      const stat = fs().statSync(uri, false);
+      return { exists: true, uri, size: stat.size ?? 0, isDirectory: stat.isDirectory?.() ?? false, modificationTime: stat.lastModifiedTime ?? 0 };
     } catch {
-      return { exists: false, uri: path };
+      return { exists: false, uri };
     }
   },
 };
-Paths.relative = (from, to) => String(to);
+Paths.relative = (from, to) => uriPart(to);
 
 function statOrNull(uri) {
   try {
@@ -73,6 +74,41 @@ function bytesOf(value) {
   if (value instanceof Uint8Array) return value;
   if (typeof value === 'string') return base64ToBytes(value);
   return new Uint8Array(value ?? []);
+}
+
+function downloadFile(url, destination, { overwrite = false } = {}) {
+  return new Promise((resolve, reject) => {
+    if (typeof wx === 'undefined' || typeof wx.downloadFile !== 'function') {
+      reject(new Error('expo-file-system downloadFileAsync is not available outside WeChat'));
+      return;
+    }
+    if (destination instanceof Directory) {
+      reject(new Error('expo-file-system directory downloads are not supported on WeChat'));
+      return;
+    }
+    const target = destination instanceof File ? destination : new File(destination);
+    if (target.exists && !overwrite) {
+      reject(fsError('ERR_FILESYSTEM_FILE_EXISTS', `File already exists: ${target.uri}`));
+      return;
+    }
+    wx.downloadFile({
+      url,
+      success: (result) => {
+        if (!Number.isInteger(result.statusCode) || result.statusCode < 200 || result.statusCode >= 300) {
+          reject(fsError('ERR_FILESYSTEM_DOWNLOAD_FAILED', `Download failed with HTTP status ${result.statusCode}`));
+          return;
+        }
+        try {
+          ensureParent(target.uri);
+          fs().copyFileSync(result.tempFilePath, target.uri);
+          resolve({ file: target, status: result.statusCode, headers: result.header ?? {} });
+        } catch (error) {
+          reject(error);
+        }
+      },
+      fail: (error) => reject(new Error(error?.errMsg ?? 'download failed')),
+    });
+  });
 }
 
 export const FileMode = { ReadOnly: 'r', WriteOnly: 'w', ReadWrite: 'rw' };
@@ -102,11 +138,22 @@ export class File {
     if (intermediates) ensureParent(this.uri);
     fs().writeFileSync(this.uri, '', 'utf8');
   }
-  write(contents) {
+  async write(contents, options) {
+    this.writeSync(contents, options);
+  }
+  writeSync(contents, { encoding = 'utf8', append = false } = {}) {
     const manager = fs();
     if (!this.exists) ensureParent(this.uri);
-    if (contents instanceof Uint8Array) manager.writeFileSync(this.uri, contents.buffer.slice(contents.byteOffset, contents.byteOffset + contents.byteLength), 'binary');
-    else manager.writeFileSync(this.uri, String(contents), 'utf8');
+    const type = Object.prototype.toString.call(contents);
+    const write = append ? manager.appendFileSync : manager.writeFileSync;
+    if (type === '[object ArrayBuffer]' || (ArrayBuffer.isView(contents) && type === '[object Uint8Array]')) {
+      const bytes = type === '[object ArrayBuffer]' ? new Uint8Array(contents) : contents;
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      write.call(manager, this.uri, copy.buffer, 'binary');
+    } else {
+      write.call(manager, this.uri, String(contents), encoding);
+    }
   }
   text() {
     return Promise.resolve(this.textSync());
@@ -131,7 +178,7 @@ export class File {
     if (typeof data === 'string') return Uint8Array.from(data, (char) => char.charCodeAt(0) & 255);
     return new Uint8Array(data ?? []);
   }
-  copy(destination, { overwrite = true } = {}) {
+  copy(destination, { overwrite = false } = {}) {
     const target = destination instanceof File ? destination : new File(destination);
     if (!overwrite && target.exists) throw fsError('ERR_FILESYSTEM_FILE_EXISTS', `File already exists: ${target.uri}`);
     ensureParent(target.uri);
@@ -156,27 +203,8 @@ export class File {
   open(mode = FileMode.ReadWrite) {
     return new FileHandle(this, mode);
   }
-  static downloadFileAsync(url, destination) {
-    return new Promise((resolve, reject) => {
-      if (typeof wx === 'undefined' || typeof wx.downloadFile !== 'function') {
-        reject(new Error('expo-file-system downloadFileAsync is not available outside WeChat'));
-        return;
-      }
-      wx.downloadFile({
-        url,
-        success: (result) => {
-          try {
-            const target = destination instanceof File ? destination : new File(destination);
-            ensureParent(target.uri);
-            fs().copyFileSync(result.tempFilePath, target.uri);
-            resolve(target);
-          } catch (error) {
-            reject(error);
-          }
-        },
-        fail: (error) => reject(new Error(error?.errMsg ?? 'download failed')),
-      });
-    });
+  static downloadFileAsync(url, destination, { idempotent = false } = {}) {
+    return downloadFile(url, destination, { overwrite: idempotent }).then(({ file }) => file);
   }
 }
 
@@ -202,7 +230,7 @@ export class FileHandle {
     const output = new Uint8Array(Math.max(current.length, this.offset + input.length));
     output.set(current);
     output.set(input, this.offset);
-    this.file.write(output);
+    this.file.writeSync(output);
     this.offset += input.length;
   }
   close() {}
@@ -230,7 +258,7 @@ export class Directory {
       if (idempotent) return;
       throw fsError('ERR_FILESYSTEM_DIRECTORY_EXISTS', `Directory already exists: ${this.uri}`);
     }
-    if (intermediates) ensureParent(joinUris([this.uri, 'x']));
+    if (intermediates) ensureParent(this.uri);
     try {
       fs().mkdirSync(this.uri, Boolean(intermediates));
     } catch (error) {
@@ -260,14 +288,14 @@ export class Directory {
   }
   move(destination) {
     const target = destination instanceof Directory ? destination : new Directory(destination);
-    ensureParent(joinUris([target.uri, 'x']));
+    ensureParent(target.uri);
     fs().renameSync(this.uri, target.uri);
     this.uri = target.uri;
     return target;
   }
   createFile(name) {
     const file = new File(this.uri, name);
-    file.create({ overwrite: true });
+    file.create();
     return file;
   }
   createDirectory(name) {
@@ -324,7 +352,7 @@ export function readDirectoryAsync(uri) {
   return Promise.resolve(fs().readdirSync(uri) ?? []);
 }
 export function downloadAsync(url, toUri) {
-  return File.downloadFileAsync(url, new File(toUri)).then((file) => ({ uri: file.uri, status: 200, headers: {}, md5: undefined }));
+  return downloadFile(url, new File(toUri), { overwrite: true }).then(({ file, status, headers }) => ({ uri: file.uri, status, headers, md5: undefined }));
 }
 export default {
   File, Directory, Paths, FileMode, documentDirectory, cacheDirectory, EncodingType,

@@ -38,10 +38,29 @@ function allKeys() {
     .filter((key) => key.startsWith(prefix))
     .map((key) => key.slice(prefix.length));
 }
+function isMergeableObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+function mergeObjects(oldObject, newObject) {
+  // A null prototype makes __proto__ and constructor ordinary own keys.
+  const result = Object.create(null);
+  for (const key of Object.keys(oldObject)) result[key] = oldObject[key];
+  for (const key of Object.keys(newObject)) {
+    const previous = result[key];
+    const next = newObject[key];
+    result[key] = isMergeableObject(previous) && isMergeableObject(next)
+      ? mergeObjects(previous, next)
+      : next;
+  }
+  return result;
+}
 function mergeValues(oldValue, newValue) {
   try {
-    const merged = { ...JSON.parse(oldValue ?? '{}'), ...JSON.parse(newValue) };
-    return JSON.stringify(merged);
+    const previous = JSON.parse(oldValue ?? '{}');
+    const next = JSON.parse(newValue);
+    return JSON.stringify(isMergeableObject(previous) && isMergeableObject(next)
+      ? mergeObjects(previous, next)
+      : next);
   } catch {
     return newValue;
   }

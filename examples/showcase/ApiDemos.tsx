@@ -318,8 +318,8 @@ function ExternalCase() {
     catch (error) { setLink(`canOpenURL 失败：${errorText(error)}`); }
   };
   const open = async () => {
-    setLink('正在调用 openURL；小程序 shim 会尝试写入剪贴板，而非打开浏览器');
-    try { await Linking.openURL(SAMPLE_URL); setLink('openURL Promise 已返回；shim 仅尝试复制链接，无剪贴板成功回调，也未验证外部打开'); }
+    setLink('正在调用 openURL；小程序不支持打开外部链接');
+    try { await Linking.openURL(SAMPLE_URL); setLink('openURL Promise 已返回'); }
     catch (error) { setLink(`openURL 失败：${errorText(error)}`); }
   };
   const shareText = async () => {
@@ -341,17 +341,17 @@ function ExternalCase() {
       });
     } catch (error) { setCopy(`剪贴板调用抛错：${errorText(error)}`); }
   };
-  return <Case title="外部链接、分享与剪贴板" description="仅按钮触发；打开链接、分享和复制都会尝试覆盖剪贴板，不会自动联网。" badge="会写剪贴板">
+  return <Case title="外部链接、分享与剪贴板" description="仅按钮触发；分享和复制会尝试覆盖剪贴板，不会自动联网。" badge="会写剪贴板">
     <View style={styles.row}>
       <Action id="api-link-can-open" label="检查 canOpenURL" secondary onPress={() => { void canOpen(); }} />
-      <Action id="api-link-open" label="链接 → 剪贴板" disabled={!clipboardAvailable} onPress={() => { void open(); }} />
+      <Action id="api-link-open" label="检查 openURL" onPress={() => { void open(); }} />
       <Action id="api-share" label="分享 → 剪贴板" disabled={!clipboardAvailable} secondary onPress={() => { void shareText(); }} />
       <Action id="api-clipboard-copy" label="复制测试文本" disabled={!clipboardAvailable} secondary onPress={copyText} />
     </View>
     <Result id="api-link-result">{link}</Result>
     <Result id="api-share-result">{share}</Result>
-    <Result id="api-clipboard-result">{clipboardAvailable ? copy : 'wx.setClipboardData 不可用；链接 / 分享 / 复制按钮不可用，未写入剪贴板'}</Result>
-    <Note>小程序 shim 的 Linking.openURL 和 Share.share 不直接打开链接或系统分享；Promise / sharedAction 不能证明剪贴板写入成功。直接复制只报告 wx 回调；请自行核对剪贴板。</Note>
+    <Result id="api-clipboard-result">{clipboardAvailable ? copy : 'wx.setClipboardData 不可用；分享 / 复制按钮不可用，未写入剪贴板'}</Result>
+    <Note>小程序不支持 Linking.openURL，调用会报错而不会复制链接。Share.share 会尝试复制但不打开系统分享面板；直接复制只报告 wx 回调。</Note>
   </Case>;
 }
 
@@ -388,7 +388,7 @@ function ExpoSystemCase() {
 
 function LimitationsCase() {
   return <Case title="明确不支持或不安全的 shim" description="以下仅说明边界，不触发手势、凭证存取或其他副作用，也不将空实现标记为成功。" badge="限制">
-    <Result id="api-limitations-result">{'SecureStore：小程序 shim 使用未加密的普通存储，isAvailableAsync() 为 false，不访问凭证，不能用于秘密。\nGesture Handler：手势构造器 / detector 不触发手势回调。\nDateTimePicker：空渲染，不显示选择器。\nScreens：组件透传，enableScreens 等为 no-op，无原生屏幕能力。\nReanimated：不受支持，不验证或报告成功。'}</Result>
+    <Result id="api-limitations-result">{'SecureStore：小程序不提供安全存储，isAvailableAsync() 为 false，读写操作会报错。\nGesture Handler：手势构造器 / detector 不触发手势回调。\nDateTimePicker：空渲染，不显示选择器。\nScreens：组件透传，enableScreens 等为 no-op，无原生屏幕能力。\nReanimated：不受支持，不验证或报告成功。'}</Result>
   </Case>;
 }
 

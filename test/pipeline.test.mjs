@@ -130,11 +130,47 @@ test('build diagnostics summarize resolved shims and stubs without exposing conf
   });
   const { stderr } = await run(process.execPath, [cli, configFile]);
   assert.match(stderr, /Compatibility shims resolved: expo-secure-store/);
-  assert.match(stderr, /expo-secure-store: uses unencrypted WeChat storage/);
+  assert.match(stderr, /expo-secure-store: is unavailable; storage operations fail/);
   assert.match(stderr, /Excluded modules resolved as stubs: expo-widgets/);
   assert.doesNotMatch(stderr, /expo-haptics|private-config-value/);
   assert.equal((stderr.match(/Compatibility shims resolved/g) ?? []).length, 1);
   assert.equal((stderr.match(/Excluded modules resolved as stubs/g) ?? []).length, 1);
+});
+
+test('Expo configuration omits private fields from WeChat and web builds', async (t) => {
+  const config = {
+    name: 'Example',
+    _internal: { token: 'DUMMY_INTERNAL_SECRET' },
+    hooks: { token: 'DUMMY_HOOK_SECRET' },
+    ios: { bundleIdentifier: 'example.ios', config: { token: 'DUMMY_IOS_SECRET' } },
+    android: { package: 'example.android', config: { token: 'DUMMY_ANDROID_SECRET' } },
+    updates: { url: 'https://example.test/updates', codeSigningCertificate: 'DUMMY_CERT_SECRET', codeSigningMetadata: { keyid: 'DUMMY_SIGNING_SECRET' } },
+    extra: { visible: 'public' },
+  };
+  for (const mode of ['automatic', 'explicit-object', 'explicit-wrapped', 'explicit-json']) {
+    const files = {
+      'App.tsx': 'import { Text } from "react-native"; import Constants from "expo-constants"; export default function App(){return <Text testID="config">{JSON.stringify(Constants.expoConfig)}</Text>}',
+      'app.json': JSON.stringify({ expo: config }),
+    };
+    const options = { pages: { 'pages/index/index': './App.tsx' }, web: true };
+    if (mode === 'explicit-object') options.expoConfig = config;
+    if (mode === 'explicit-wrapped') options.expoConfig = { expo: config };
+    if (mode === 'explicit-json') options.expoConfig = 'app.json';
+    const { cwd, configFile } = await fixture(t, files, options);
+    await run(process.execPath, [cli, configFile]);
+    const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index');
+    const exposed = JSON.parse(textOf(findTestId(page, 'config')));
+    assert.deepEqual(exposed, {
+      name: 'Example',
+      ios: { bundleIdentifier: 'example.ios' },
+      android: { package: 'example.android' },
+      updates: { url: 'https://example.test/updates' },
+      extra: { visible: 'public' },
+    });
+    const web = await readFile(join(cwd, 'dist-web/app.js'), 'utf8');
+    assert.doesNotMatch(web, /DUMMY_(?:INTERNAL|HOOK|IOS|ANDROID|CERT|SIGNING)_SECRET/);
+    assert.match(web, /example\.ios/);
+  }
 });
 
 test('shim paths decode spaces and non-ASCII characters in installed package paths', async (t) => {

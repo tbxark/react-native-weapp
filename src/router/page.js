@@ -44,6 +44,13 @@ function restSplit(value) {
   return typeof value === 'string' && value.includes('/') ? value.split('/') : value;
 }
 
+export function encodeRouteSegment(value) {
+  // Dot and parenthesized segments otherwise have routing semantics.
+  const text = String(value);
+  if (text === '.' || text === '..') return text.replace(/\./g, '%2E');
+  return encodeURIComponent(text).replace(/[()]/g, (character) => character === '(' ? '%28' : '%29');
+}
+
 // WeChat delivers page query values still percent-encoded (verified in DevTools:
 // `?x=hello%20world` yields `options.x === "hello%20world"`), so decode them here.
 function decode(value) {
@@ -95,8 +102,8 @@ export function createRouteScreen({ route, layouts = [], Screen }) {
       for (const segment of route.segments ?? []) {
         const raw = params[segment.name];
         const text = Array.isArray(raw) ? raw.join('/') : raw;
-        if (segment.type === 'param') pathname = pathname.replace(`[${segment.name}]`, encodeURIComponent(text ?? ''));
-        if (segment.type === 'rest') pathname = pathname.replace(`[...${segment.name}]`, Array.isArray(raw) ? raw.join('/') : (text ?? ''));
+        if (segment.type === 'param') pathname = pathname.replace(`[${segment.name}]`, encodeRouteSegment(text ?? ''));
+        if (segment.type === 'rest') pathname = pathname.replace(`[...${segment.name}]`, (Array.isArray(raw) ? raw : String(text ?? '').split('/')).map(encodeRouteSegment).join('/'));
       }
       if (route.notFound) pathname = typeof params.__path === 'string' ? params.__path : '/+not-found';
       return { route, params, pathname, segments: route.name.split('/') };
@@ -146,6 +153,12 @@ export function createRoutePage(definition) {
     onShow() {
       this.weappVisible = true;
       showRoute(this);
+      const pending = pendingParamsStore[definition.route.page];
+      const entry = currentRoute.pages.get(this);
+      if (pending && entry) {
+        delete pendingParamsStore[definition.route.page];
+        entry.setParams(pending);
+      }
       this.weappFocusStore?.set(true);
     },
     onHide() {

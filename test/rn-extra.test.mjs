@@ -24,10 +24,12 @@ test('Platform select order and metadata match the WeChat surface', () => {
   assert.equal(rn.Platform.constants.reactNativeVersion.minor, 88);
 });
 
-test('Linking and Share use clipboard-based WeChat behavior', async () => {
-  await rn.Linking.openURL('https://example.com');
-  assert.deepEqual(calls.at(-2), ['clipboard', 'https://example.com']);
-  assert.deepEqual(calls.at(-1), ['toast', 'Link copied']);
+test('Linking rejects unsupported opens without copying and Share uses the clipboard', async () => {
+  const before = calls.length;
+  await assert.rejects(rn.Linking.openURL('https://example.test/?token=dummy'), /Linking\.openURL is not supported/);
+  const expoLinking = await import('../src/shims/expo-linking.js');
+  await assert.rejects(expoLinking.openURL('https://example.test/?token=dummy'), /Linking\.openURL is not supported/);
+  assert.equal(calls.length, before);
   assert.equal(await rn.Linking.canOpenURL('anything'), false);
   assert.equal(await rn.Linking.getInitialURL(), '/pages/home/index');
   assert.equal(typeof rn.Linking.addEventListener('url', () => {}).remove, 'function');

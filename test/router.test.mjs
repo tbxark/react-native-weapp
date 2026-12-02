@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { scanAppDir } from '../src/router/scan.js';
-import { resolveHref, buildWeappUrl, normalizePath } from '../src/router/router.js';
+import { resolveHref, buildWeappUrl, normalizePath, navigation, setManifest, getManifest } from '../src/router/router.js';
+import { currentRoute } from '../src/router/page.js';
 
 async function appFixture(t, files) {
   const cwd = await mkdtemp(join(tmpdir(), 'rnweapp-scan-'));
@@ -234,6 +235,124 @@ test('resolveHref resolves strings objects relatives and edge cases', () => {
   assert.equal(rest.page, 'pages/docs/_rest_rest');
   assert.equal(rest.params.rest, 'a/b/c');
   assert.equal(resolveHref('/nope', '/', manifest).notFound, true);
+});
+
+test('object dynamic values remain one segment and are decoded exactly once', () => {
+  const id = 'a/b?role=admin#fragment %2F 中文';
+  const href = { pathname: '/pet/[id]?from=url#ignored', params: { id, ref: 'a&b=c' } };
+  const resolved = resolveHref(href, '/', manifest);
+  assert.equal(resolved.page, 'pages/pet/_id_');
+  assert.equal(resolved.pathname, `/pet/${encodeURIComponent(id)}`);
+  assert.deepEqual(resolved.params, { id, ref: 'a&b=c', from: 'url' });
+  assert.equal(buildWeappUrl(resolved), `/pages/pet/_id_?id=${encodeURIComponent(id)}&ref=a%26b%3Dc&from=url`);
+  assert.equal(href.params.id, id, 'resolution does not mutate the href');
+  assert.deepEqual(resolveHref(resolved.pathname, '/', manifest).params, { id });
+
+  for (const [value, encoded] of [['(tabs)', '%28tabs%29'], ['.', '%2E'], ['..', '%2E%2E'], ['%2F', '%252F']]) {
+    const result = resolveHref({ pathname: '[id]', params: { id: value } }, '/pet/old', manifest);
+    assert.equal(result.page, 'pages/pet/_id_');
+    assert.equal(result.pathname, `/pet/${encoded}`);
+    assert.equal(result.params.id, value);
+    assert.equal(resolveHref(result.pathname, '/', manifest).params.id, value);
+  }
+  const array = resolveHref({ pathname: '/pet/[id]', params: { id: ['a/b', 'c?#%'] } }, '/', manifest);
+  assert.equal(array.params.id, 'a/b/c?#%');
+  assert.equal(array.pathname, '/pet/a%2Fb%2Fc%3F%23%25');
+  const queryArray = resolveHref({ pathname: '/pet/[id]', params: { id: 'abc', ref: ['a&b', '中%'] } }, '/', manifest);
+  assert.deepEqual(queryArray.params.ref, ['a&b', '中%']);
+  assert.equal(buildWeappUrl(queryArray), '/pages/pet/_id_?id=abc&ref=a%26b%2F%E4%B8%AD%25');
+  assert.equal(resolveHref('/pet/a/b', '/', manifest).notFound, true, 'string slashes remain structural');
+  assert.equal(resolveHref('/pet/create', '/', manifest).page, 'pages/pet/create', 'string static routes still win');
+  assert.equal(resolveHref({ pathname: '/pet/[id]', params: { id: 'create' } }, '/', manifest).page, 'pages/pet/_id_');
+});
+
+test('catch-all values preserve segment boundaries through query serialization', () => {
+  const parts = ['a/b', '问?#', '%2F', '(group)', '..'];
+  const result = resolveHref({ pathname: '/docs/[...rest]', params: { rest: parts, ref: 'x/y' } }, '/', manifest);
+  assert.equal(result.page, 'pages/docs/_rest_rest');
+  assert.equal(result.pathname, '/docs/a%2Fb/%E9%97%AE%3F%23/%252F/%28group%29/%2E%2E');
+  assert.equal(result.params.rest, parts.join('/'), 'the public catch-all value remains a slash-joined string');
+  assert.deepEqual(result.restParams.rest, parts);
+  assert.equal(buildWeappUrl(result), '/pages/docs/_rest_rest?rest=a%2Fb/%E9%97%AE%3F%23/%252F/(group)/..&ref=x%2Fy');
+  const roundTrip = resolveHref(result.pathname, '/', manifest);
+  assert.deepEqual(roundTrip.restParams.rest, parts);
+  assert.equal(roundTrip.params.rest, parts.join('/'));
+
+  const scalar = resolveHref({ pathname: '/docs/[...rest]', params: { rest: 'a/b' } }, '/', manifest);
+  assert.deepEqual(scalar.restParams.rest, ['a', 'b'], 'catch-all strings still contain path separators');
+  assert.equal(buildWeappUrl(scalar), '/pages/docs/_rest_rest?rest=a/b');
+  assert.equal(resolveHref('/docs/a/b/c', '/', manifest).params.rest, 'a/b/c');
+  assert.equal(resolveHref('/pet/%252F', '/', manifest).params.id, '%2F');
+  assert.equal(resolveHref('/pet/%ZZ', '/', manifest).params.id, '%ZZ', 'malformed escapes remain literal');
+});
+
+test('navigate uses registered instances and compares complete parameter values', (t) => {
+  const previousManifest = getManifest();
+  const previousWx = globalThis.wx;
+  const previousPages = globalThis.getCurrentPages;
+  const previousEntry = currentRoute.entry;
+  const previousEntries = new Map(currentRoute.pages);
+  t.after(() => {
+    setManifest(previousManifest);
+    if (previousWx === undefined) delete globalThis.wx; else globalThis.wx = previousWx;
+    if (previousPages === undefined) delete globalThis.getCurrentPages; else globalThis.getCurrentPages = previousPages;
+    currentRoute.entry = previousEntry;
+    currentRoute.pages.clear();
+    for (const [page, entry] of previousEntries) currentRoute.pages.set(page, entry);
+  });
+  setManifest(manifest);
+  currentRoute.pages.clear();
+  const route = manifest.routes.find((item) => item.name === 'pet/[id]');
+  const old = { route: route.page, options: { id: 'stale' } };
+  const newer = { __route__: `/${route.page}`, options: {} };
+  const top = { route: 'pages/pets/index', options: {} };
+  const stack = [old, newer, top];
+  const calls = [];
+  globalThis.getCurrentPages = () => stack;
+  globalThis.wx = {
+    navigateBack: ({ delta }) => calls.push(['back', delta]),
+    navigateTo: ({ url }) => calls.push(['push', url]),
+    redirectTo: ({ url }) => calls.push(['replace', url]),
+  };
+  const oldEntry = { route, params: { id: 'old', a: 'b&c=d' }, pathname: '/pet/old' };
+  const newerEntry = { route, params: { id: 'new' }, pathname: '/pet/new' };
+  currentRoute.pages.set(old, oldEntry);
+  currentRoute.pages.set(newer, newerEntry);
+  currentRoute.entry = { route: manifest.routes[1], params: {}, pathname: '/pets' };
+
+  navigation.navigate('/pet/new');
+  assert.deepEqual(calls.pop(), ['back', 1]);
+  navigation.navigate('/pet/old?a=b%26c%3Dd');
+  assert.deepEqual(calls.pop(), ['back', 2]);
+  navigation.navigate('/pet/old?a=b&c=d');
+  assert.deepEqual(calls.pop(), ['push', '/pages/pet/_id_?id=old&a=b&c=d'], 'parameter delimiters cannot collide');
+  currentRoute.pages.delete(newer);
+  navigation.navigate('/pet/new');
+  assert.deepEqual(calls.pop(), ['push', '/pages/pet/_id_?id=new'], 'unregistered options are not proof of a target');
+  stack.pop();
+  currentRoute.pages.set(newer, newerEntry);
+  currentRoute.entry = newerEntry;
+  navigation.navigate('/pet/new');
+  assert.equal(calls.length, 0, 'the exact current target is a no-op');
+  navigation.navigate('/pet/other');
+  assert.deepEqual(calls.pop(), ['replace', '/pages/pet/_id_?id=other']);
+
+  const restRoute = manifest.routes.find((item) => item.name === 'docs/[...rest]');
+  const firstRest = { route: restRoute.page };
+  const secondRest = { route: restRoute.page };
+  stack.splice(0, stack.length, firstRest, secondRest, top);
+  currentRoute.pages.set(firstRest, { route: restRoute, params: { rest: ['a/b', 'c'] } });
+  currentRoute.pages.set(secondRest, { route: restRoute, params: { rest: ['a', 'b/c'] } });
+  currentRoute.entry = { route: manifest.routes[1], params: {}, pathname: '/pets' };
+  navigation.navigate({ pathname: '/docs/[...rest]', params: { rest: ['a/b', 'c'] } });
+  assert.deepEqual(calls.pop(), ['back', 2]);
+  navigation.navigate({ pathname: '/docs/[...rest]', params: { rest: ['a', 'b/c'] } });
+  assert.deepEqual(calls.pop(), ['back', 1]);
+  navigation.navigate('/docs/a/b/c');
+  assert.deepEqual(calls.pop(), ['push', '/pages/docs/_rest_rest?rest=a/b/c'], 'different catch-all boundaries are different targets');
+  stack.length = 0;
+  navigation.navigate('/pet/new');
+  assert.deepEqual(calls.pop(), ['push', '/pages/pet/_id_?id=new'], 'an empty stack is not the current page');
 });
 
 test('normalizePath handles empty relative and grouped input', () => {

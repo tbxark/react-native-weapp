@@ -11,8 +11,7 @@ function clipboardText(text, toast = 'Link copied') {
 }
 
 export const Linking = {
-  openURL(url) {
-    if (clipboardText(String(url))) return Promise.resolve();
+  openURL() {
     return Promise.reject(new Error('Linking.openURL is not supported on WeChat'));
   },
   canOpenURL: () => Promise.resolve(false),

@@ -6,51 +6,29 @@ export const ALWAYS_THIS_DEVICE_ONLY = 4;
 export const WHEN_UNLOCKED = 5;
 export const WHEN_UNLOCKED_THIS_DEVICE_ONLY = 6;
 
-const prefix = 'rnw-secure:';
-const memory = new Map();
-let warned = false;
-
-function store() {
-  return typeof wx !== 'undefined' && typeof wx.setStorageSync === 'function' ? wx : null;
-}
-function read(key) {
-  const target = store();
-  if (!target) return memory.has(key) ? memory.get(key) : null;
-  const value = target.getStorageSync?.(prefix + key);
-  return value === '' || value == null ? null : value;
-}
-function write(key, value) {
-  if (!warned) {
-    warned = true;
-    console.warn('[react-native-weapp] expo-secure-store on WeChat is backed by plain mini-program storage and is NOT encrypted');
-  }
-  const target = store();
-  if (!target) memory.set(key, value);
-  else target.setStorageSync?.(prefix + key, value);
+function unavailableError() {
+  const error = new Error('[react-native-weapp] expo-secure-store is unavailable: secure storage and authentication are not supported');
+  error.code = 'ERR_SECURE_STORE_UNAVAILABLE';
+  return error;
 }
 
+// Fail closed because WeChat has no equivalent secure-storage backend.
 export function getItemAsync(key) {
-  return Promise.resolve(read(key));
+  return Promise.reject(unavailableError());
 }
 export function setItemAsync(key, value) {
-  write(key, value);
-  return Promise.resolve();
+  return Promise.reject(unavailableError());
 }
 export function deleteItemAsync(key) {
-  const target = store();
-  if (!target) memory.delete(key);
-  else target.removeStorageSync?.(prefix + key);
-  return Promise.resolve();
+  return Promise.reject(unavailableError());
 }
 export function getItem(key) {
-  return read(key);
+  throw unavailableError();
 }
 export function setItem(key, value) {
-  write(key, value);
+  throw unavailableError();
 }
 export function isAvailableAsync() {
-  // The WeChat fallback below is plain storage, so it must not report secure
-  // storage as available. Callers can still explicitly use the degraded API.
   return Promise.resolve(false);
 }
 export function canUseBiometricAuthentication() {

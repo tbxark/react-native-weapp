@@ -46,6 +46,24 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
 }
 
+function publicExpoConfig(config) {
+  const result = { ...config };
+  delete result._internal;
+  delete result.hooks;
+  for (const platform of ['ios', 'android']) {
+    if (result[platform] && typeof result[platform] === 'object') {
+      result[platform] = { ...result[platform] };
+      delete result[platform].config;
+    }
+  }
+  if (result.updates && typeof result.updates === 'object') {
+    result.updates = { ...result.updates };
+    delete result.updates.codeSigningCertificate;
+    delete result.updates.codeSigningMetadata;
+  }
+  return result;
+}
+
 async function outputExists(output) {
   const stat = await lstat(output).catch((error) => {
     if (error.code === 'ENOENT') return undefined;
@@ -101,7 +119,7 @@ const rnInternalExports = new Map(Object.entries({
 }));
 const fixedAliases = new Set(['react-native', 'react', 'react/jsx-runtime', 'react/jsx-dev-runtime']);
 const shimLimitations = {
-  'expo-secure-store': 'uses unencrypted WeChat storage',
+  'expo-secure-store': 'is unavailable; storage operations fail rather than use unencrypted storage',
   'expo-image-picker': 'permission checks are placeholders',
   'react-native-gesture-handler': 'gestures do not fire',
   '@react-native-community/datetimepicker': 'renders nothing',
@@ -512,7 +530,7 @@ export async function buildWeapp(config, cwd) {
     }
     const mergedExclude = [...defaultExcludes, ...exclude];
     let expoConfigObject = {};
-    if (expoConfig && typeof expoConfig === 'object') expoConfigObject = expoConfig;
+    if (expoConfig && typeof expoConfig === 'object') expoConfigObject = expoConfig.expo ?? expoConfig;
     else if (typeof expoConfig === 'string') {
       const contents = JSON.parse(await readFile(resolve(cwd, expoConfig), 'utf8'));
       expoConfigObject = contents?.expo ?? contents;
@@ -534,8 +552,11 @@ export async function buildWeapp(config, cwd) {
       }))));
       if (dynamicConfigs.some(Boolean)) console.warn('[react-native-weapp] Dynamic Expo configuration is not loaded automatically; set expoConfig explicitly with expo/config.');
     }
+    if (!expoConfigObject || typeof expoConfigObject !== 'object' || Array.isArray(expoConfigObject)) {
+      throw new Error('expoConfig must contain an Expo configuration object.');
+    }
     const expoDefines = {
-      __RN_WEAPP_EXPO_CONFIG__: JSON.stringify(expoConfigObject),
+      __RN_WEAPP_EXPO_CONFIG__: JSON.stringify(publicExpoConfig(expoConfigObject)),
       __RN_WEAPP_CUSTOM_NAV__: window?.navigationStyle === 'custom' ? 'true' : 'false',
     };
     const unknownDeep = new Set();

@@ -1,4 +1,8 @@
-import { currentRoute, pendingParamsStore } from './page.js';
+import { currentRoute, encodeRouteSegment, pendingParamsStore } from './page.js';
+
+function setParam(params, key, value) {
+  Object.defineProperty(params, key, { value, enumerable: true, configurable: true, writable: true });
+}
 
 export function matchRoute(routes, pathname) {
   const parts = pathname.split('/').filter(Boolean);
@@ -13,14 +17,14 @@ export function matchRoute(routes, pathname) {
     let index = 0;
     for (const segment of route.segments) {
       if (segment.type === 'rest') {
-        params[segment.name] = parts.slice(index);
+        setParam(params, segment.name, parts.slice(index));
         index = parts.length;
         break;
       }
       const part = parts[index];
       if (part == null) { matched = false; break; }
       if (segment.type === 'static' && segment.value !== part) { matched = false; break; }
-      if (segment.type === 'param') params[segment.name] = part;
+      if (segment.type === 'param') setParam(params, segment.name, part);
       index += 1;
     }
     if (matched && index === parts.length) return { route, params };
@@ -70,79 +74,96 @@ export function normalizePath(pathname, currentPathname = '/') {
   return path || '/';
 }
 
+function restParts(value) {
+  return Array.isArray(value) ? value.map(String) : String(value ?? '').split('/');
+}
+
 function splitHref(href, currentPathname) {
-  let params = {};
-  let pathname;
-  if (typeof href === 'object' && href !== null) {
-    pathname = href.pathname ?? '';
-    params = { ...(href.params ?? {}) };
-    const segments = pathname.split('/');
-    pathname = segments.map((part) => {
-      const dynamic = part.match(/^\[(?:\.\.\.)?(.+)\]$/);
-      if (dynamic && params[dynamic[1]] != null) {
-        const value = params[dynamic[1]];
-        delete params[dynamic[1]];
-        return Array.isArray(value) ? value.map(String).join('/') : String(value);
-      }
-      return part;
-    }).join('/');
-  } else {
-    pathname = String(href ?? '');
-  }
-  let queryString = '';
+  const objectHref = typeof href === 'object' && href !== null;
+  const params = objectHref ? { ...(href.params ?? {}) } : {};
+  const pathname = objectHref ? (href.pathname ?? '') : String(href ?? '');
   const hashless = pathname.split('#')[0];
   const queryIndex = hashless.indexOf('?');
-  let rawPath = hashless;
-  if (queryIndex >= 0) {
-    rawPath = hashless.slice(0, queryIndex);
-    queryString = hashless.slice(queryIndex + 1);
+  let rawPath = queryIndex >= 0 ? hashless.slice(0, queryIndex) : hashless;
+  const queryString = queryIndex >= 0 ? hashless.slice(queryIndex + 1) : '';
+  let templatePath;
+  if (objectHref) {
+    const template = normalizePath(rawPath, currentPathname);
+    let substituted = false;
+    rawPath = rawPath.split('/').map((part) => {
+      const dynamic = part.match(/^\[(\.\.\.)?(.+)\]$/);
+      if (!dynamic || !Object.prototype.hasOwnProperty.call(params, dynamic[2]) || params[dynamic[2]] == null) return part;
+      const value = params[dynamic[2]];
+      delete params[dynamic[2]];
+      substituted = true;
+      return dynamic[1]
+        ? restParts(value).map(encodeRouteSegment).join('/')
+        : encodeRouteSegment(Array.isArray(value) ? value.map(String).join('/') : value);
+    }).join('/');
+    if (substituted) templatePath = template;
   }
   for (const pair of queryString.split('&')) {
     if (!pair) continue;
     const eq = pair.indexOf('=');
     const key = eq >= 0 ? pair.slice(0, eq) : pair;
     const value = eq >= 0 ? pair.slice(eq + 1) : '';
-    params[decode(key)] = decode(value);
+    setParam(params, decode(key), decode(value));
   }
   const path = normalizePath(rawPath, currentPathname);
-  return { path, params };
+  return { path, params, templatePath };
+}
+
+function routePathname(route, params) {
+  let pathname = route.pattern;
+  for (const segment of route.segments ?? []) {
+    const value = Object.prototype.hasOwnProperty.call(params, segment.name) ? params[segment.name] : undefined;
+    if (segment.type === 'param') pathname = pathname.replace(`[${segment.name}]`, encodeRouteSegment(Array.isArray(value) ? value.join('/') : (value ?? '')));
+    if (segment.type === 'rest') pathname = pathname.replace(`[...${segment.name}]`, restParts(value).map(encodeRouteSegment).join('/'));
+  }
+  return pathname;
 }
 
 export function resolveHref(href, currentPathname = '/', manifestOverride) {
   const routes = (manifestOverride ?? manifest).routes ?? [];
-  const { path, params: input } = splitHref(href, currentPathname);
-  const match = matchRoute(routes, path);
+  const { path, params: input, templatePath } = splitHref(href, currentPathname);
+  // An explicit object template identifies the route even when a parameter
+  // happens to have the same text as a static route.
+  const template = routes.find((route) => route.pattern === templatePath);
+  const match = (template && matchRoute([template], path)) || matchRoute(routes, path);
   if (!match) return { notFound: true, pathname: path };
   const params = {};
+  const restParams = {};
   for (const [key, value] of Object.entries(match.params)) {
-    params[key] = Array.isArray(value) ? value.join('/') : decode(String(value));
+    if (Array.isArray(value)) {
+      setParam(restParams, key, value.map((part) => decode(part)));
+      setParam(params, key, restParams[key].join('/'));
+    } else {
+      setParam(params, key, decode(String(value)));
+    }
   }
   for (const [key, value] of Object.entries(input)) {
-    if (key in params) continue;
-    params[key] = Array.isArray(value) ? value.map(String) : String(value);
+    if (Object.prototype.hasOwnProperty.call(params, key)) continue;
+    setParam(params, key, Array.isArray(value) ? value.map(String) : String(value));
   }
-  let concrete = match.route.pattern;
-  for (const segment of match.route.segments ?? []) {
-    const value = params[segment.name];
-    if (segment.type === 'param') concrete = concrete.replace(`[${segment.name}]`, decode(String(value ?? '')));
-    if (segment.type === 'rest') concrete = concrete.replace(`[...${segment.name}]`, Array.isArray(match.params[segment.name]) ? match.params[segment.name].map((item) => decode(String(item))).join('/') : decode(String(value ?? '')));
-  }
-  if (match.route.notFound) concrete = path;
-  return { page: match.route.page, params, pathname: concrete, route: match.route };
+  const pathname = match.route.notFound ? path : routePathname(match.route, { ...params, ...restParams });
+  return { page: match.route.page, params, pathname, route: match.route, restParams };
 }
 
 export function buildQuery(params, restNames = []) {
   const pairs = [];
   for (const [key, value] of Object.entries(params ?? {})) {
     if (value == null) continue;
-    const text = Array.isArray(value) ? value.join('/') : String(value);
-    pairs.push(`${encodeURIComponent(key)}=${encodeURIComponent(text)}`);
+    const text = restNames.includes(key)
+      ? restParts(value).map(encodeURIComponent).join('/')
+      : encodeURIComponent(Array.isArray(value) ? value.join('/') : String(value));
+    pairs.push(`${encodeURIComponent(key)}=${text}`);
   }
   return pairs.length ? `?${pairs.join('&')}` : '';
 }
 
 export function buildWeappUrl(resolved) {
-  return `/${resolved.page}${buildQuery(resolved.params)}`;
+  const restNames = (resolved.route?.segments ?? []).filter((segment) => segment.type === 'rest').map((segment) => segment.name);
+  return `/${resolved.page}${buildQuery({ ...resolved.params, ...resolved.restParams }, restNames)}`;
 }
 
 function wxApi() {
@@ -150,20 +171,40 @@ function wxApi() {
 }
 
 function currentPathname() {
-  return currentRoute.entry?.pathname ?? '/';
-}
-
-function queryKey(params) {
-  return Object.entries(params ?? {})
-    .filter(([, value]) => value != null)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, value]) => `${key}=${Array.isArray(value) ? value.join('/') : String(value)}`)
-    .join('&');
-}
-
-function isCurrentTarget(resolved) {
   const entry = currentRoute.entry;
-  return Boolean(entry) && entry.pathname === resolved.pathname && queryKey(entry.params) === queryKey(resolved.params);
+  if (entry?.route && !entry.route.notFound) return routePathname(entry.route, entry.params ?? {});
+  return entry?.pathname ?? '/';
+}
+
+function queryKey(route, params, restParams = {}) {
+  const restNames = new Set((route?.segments ?? []).filter((segment) => segment.type === 'rest').map((segment) => segment.name));
+  return JSON.stringify(Object.entries({ ...params, ...restParams })
+    .filter(([, value]) => value != null)
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+    .map(([key, value]) => {
+      if (restNames.has(key)) {
+        const parts = restParts(value);
+        return [key, parts.length ? parts : ['']];
+      }
+      return [key, Array.isArray(value) ? value.join('/') : String(value)];
+    }));
+}
+
+function pageName(page) {
+  return (page?.route ?? page?.__route__ ?? '').replace(/^\//, '');
+}
+
+function targetIndex(stack, resolved) {
+  const target = queryKey(resolved.route, resolved.params, resolved.restParams);
+  for (let index = stack.length - 1; index >= 0; index -= 1) {
+    const page = stack[index];
+    if (pageName(page) !== resolved.page) continue;
+    // options is only the initial query and can be absent or stale after
+    // setParams. The registered context belongs to this exact page instance.
+    const entry = currentRoute.pages.get(page);
+    if (entry?.route?.page === resolved.page && queryKey(entry.route, entry.params) === target) return index;
+  }
+  return -1;
 }
 
 function pages() {
@@ -175,7 +216,15 @@ function pages() {
 }
 
 function webHash(url) {
-  return `#${url}`;
+  const queryIndex = url.indexOf('?');
+  if (queryIndex < 0) return `#${url}`;
+  // The web runtime's URLSearchParams decodes once before the route screen
+  // decodes query values, unlike WeChat's encoded onLoad options.
+  const query = url.slice(queryIndex + 1).split('&').map((pair) => {
+    const index = pair.indexOf('=');
+    return index < 0 ? pair : `${pair.slice(0, index + 1)}${pair.slice(index + 1).replace(/%/g, '%25')}`;
+  }).join('&');
+  return `#${url.slice(0, queryIndex + 1)}${query}`;
 }
 
 function webNavigate(url, mode) {
@@ -211,7 +260,7 @@ function goTo(href, mode) {
     return;
   }
   if (tabTarget(resolved.page)) {
-    pendingParams[resolved.page] = resolved.params;
+    pendingParams[resolved.page] = { ...resolved.params, ...resolved.restParams };
     w.switchTab({ url: `/${resolved.page}`, fail: failure });
     return;
   }
@@ -233,7 +282,7 @@ function navigateToTabOrReset(resolved) {
     return;
   }
   if (tabTarget(resolved.page)) {
-    pendingParams[resolved.page] = resolved.params;
+    pendingParams[resolved.page] = { ...resolved.params, ...resolved.restParams };
     w.switchTab({ url: `/${resolved.page}`, fail: failure });
     return;
   }
@@ -256,15 +305,13 @@ export const navigation = {
     const w = wxApi();
     if (w) {
       const stack = pages();
-      const index = stack.findIndex((page) => (page.route ?? page.__route__ ?? '').replace(/^\//, '') === resolved.page);
-      if (index >= 0 && index < stack.length - 1) {
-        w.navigateBack({ delta: stack.length - 1 - index, fail: failure });
+      const index = targetIndex(stack, resolved);
+      if (index >= 0) {
+        if (index < stack.length - 1) w.navigateBack({ delta: stack.length - 1 - index, fail: failure });
         return;
       }
-      if (index === stack.length - 1) {
-        if (isCurrentTarget(resolved)) return;
-        // Same page pattern with different params cannot be represented by
-        // navigateBack. Replace the current page so the new query is applied.
+      if (stack.length && pageName(stack[stack.length - 1]) === resolved.page) {
+        // The current page has the same template but not the same target.
         goTo(href, 'replace');
         return;
       }
@@ -308,9 +355,9 @@ export const navigation = {
     const w = wxApi();
     if (w && !resolved.notFound) {
       const stack = pages();
-      const index = stack.findIndex((page) => (page.route ?? '').replace(/^\//, '') === resolved.page);
+      const index = targetIndex(stack, resolved);
       if (index >= 0) {
-        w.navigateBack({ delta: stack.length - 1 - index, fail: failure });
+        if (index < stack.length - 1) w.navigateBack({ delta: stack.length - 1 - index, fail: failure });
         return;
       }
     }

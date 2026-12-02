@@ -167,6 +167,154 @@ test('FlatList viewability and content-length rearming work', async () => {
   api.unmount();
 });
 
+test('FlatList viewability survives callback state updates and tracks later changes', async (t) => {
+  const events = [];
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  function Probe() {
+    const [items, setItems] = useState([0, 1, 2, 3]);
+    const [visible, setVisible] = useState([]);
+    const [version, setVersion] = useState(0);
+    const [threshold, setThreshold] = useState(25);
+    return createElement(View, null,
+      createElement(Pressable, { testID: 'rerender', onPress: () => setVersion((value) => value + 1) }, createElement(Text, null, 'rerender')),
+      createElement(Pressable, { testID: 'insert', onPress: () => setItems((current) => [42, ...current]) }, createElement(Text, null, 'insert')),
+      createElement(Pressable, { testID: 'remove', onPress: () => setItems((current) => current.filter((item) => item !== 0)) }, createElement(Text, null, 'remove')),
+      createElement(Pressable, { testID: 'threshold', onPress: () => setThreshold((value) => value === 25 ? 50 : 25) }, createElement(Text, null, 'threshold')),
+      createElement(Text, { testID: 'visible' }, visible.length ? visible.map((entry) => entry.item).join(',') : 'none'),
+      createElement(FlatList, {
+        data: items, renderItem: renderCell, keyExtractor: (item) => String(item), windowSize: 1,
+        getItemLayout: (_, index) => ({ length: 1000, offset: index * 1000, index }),
+        viewabilityConfig: { itemVisiblePercentThreshold: threshold },
+        onViewableItemsChanged: (event) => {
+          events.push({ ...event, version });
+          // Bound the broken implementation's feedback loop so the regression fails promptly.
+          if (events.length <= 10) setVisible(event.viewableItems);
+        },
+      }));
+  }
+  const { api, nodes, tree } = mountTree(createElement(Probe));
+  t.after(() => api.unmount());
+  const visibleText = () => find(tree()[0], 'visible').children[0].text;
+  const changes = (event) => event.changed.map((entry) => [entry.item, entry.isViewable]);
+  const press = (testID, timeStamp) => api.dispatch(find(tree()[0], testID).id, { type: 'tap', timeStamp, detail: {} });
+  await settle();
+  assert.equal(events.length, 1);
+  assert.deepEqual(changes(events[0]), [[0, true]]);
+  assert.equal(visibleText(), '0', 'the callback updated state');
+
+  const scroll = nodes().find((node) => node.type === 'scroll-view');
+  api.layout.report(scroll.id, { left: 0, top: 0, width: 375, height: 400 });
+  press('rerender', 1);
+  await settle();
+  assert.equal(events.length, 1, 'a new callback and unchanged visibility do not notify again');
+
+  const scrollTo = (timeStamp) => api.dispatch(scroll.id, {
+    type: 'scroll', timeStamp, detail: { scrollTop: 1000, scrollLeft: 0, scrollWidth: 375, scrollHeight: 4000 },
+  });
+  scrollTo(2);
+  await settle();
+  assert.equal(events.length, 2);
+  assert.equal(events[1].version, 1, 'the latest callback is invoked');
+  assert.deepEqual(changes(events[1]), [[0, false], [1, true]]);
+  assert.deepEqual(events[1].viewableItems.map((entry) => entry.item), [1]);
+  assert.equal(visibleText(), '1');
+  scrollTo(3);
+  await settle();
+  assert.equal(events.length, 2, 'an unchanged scroll does not notify again');
+
+  press('threshold', 4);
+  await settle();
+  assert.equal(events.length, 3);
+  assert.deepEqual(changes(events[2]), [[1, false]]);
+  assert.equal(visibleText(), 'none');
+  press('threshold', 5);
+  await settle();
+  assert.equal(events.length, 4);
+  assert.deepEqual(changes(events[3]), [[1, true]]);
+
+  press('insert', 6);
+  await settle();
+  assert.equal(events.length, 5);
+  assert.deepEqual(changes(events[4]), [[0, true], [1, false]]);
+  assert.deepEqual(events[4].viewableItems.map((entry) => entry.item), [0]);
+  assert.equal(visibleText(), '0');
+  press('rerender', 7);
+  await settle();
+  assert.equal(events.length, 5);
+  press('remove', 8);
+  await settle();
+  assert.equal(events.length, 6);
+  assert.deepEqual(changes(events[5]), [[1, true], [0, false]]);
+  assert.equal(visibleText(), '1');
+});
+
+test('viewability callback pairs retain independent tracking when reordered', async (t) => {
+  const half = [];
+  const full = [];
+  const standalone = [];
+  const pairs = [
+    { viewabilityConfig: { itemVisiblePercentThreshold: 50 }, onViewableItemsChanged: (event) => half.push(event) },
+    { viewabilityConfig: { itemVisiblePercentThreshold: 100 }, onViewableItemsChanged: (event) => full.push(event) },
+  ];
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  function Probe() {
+    const [reversed, setReversed] = useState(false);
+    return createElement(View, null,
+      createElement(Pressable, { testID: 'reverse', onPress: () => setReversed((value) => !value) }, createElement(Text, null, 'reverse')),
+      createElement(FlatList, {
+        data: data(4), renderItem: renderCell, windowSize: 1,
+        getItemLayout: (_, index) => ({ length: 100, offset: index * 100, index }),
+        viewabilityConfigCallbackPairs: reversed ? [pairs[1], pairs[0]] : pairs,
+        onViewableItemsChanged: (event) => standalone.push(event),
+      }));
+  }
+  const { api, nodes, tree } = mountTree(createElement(Probe));
+  t.after(() => api.unmount());
+  await settle();
+  const scroll = nodes().find((node) => node.type === 'scroll-view');
+  api.layout.report(scroll.id, { left: 0, top: 0, width: 375, height: 150 });
+  await settle();
+  assert.deepEqual(half.at(-1).viewableItems.map((entry) => entry.item), [0, 1]);
+  assert.deepEqual(full.at(-1).viewableItems.map((entry) => entry.item), [0]);
+  half.length = 0;
+  full.length = 0;
+
+  const reverse = (timeStamp) => api.dispatch(find(tree()[0], 'reverse').id, { type: 'tap', timeStamp, detail: {} });
+  const scrollTo = (scrollTop, timeStamp) => api.dispatch(scroll.id, {
+    type: 'scroll', timeStamp, detail: { scrollTop, scrollLeft: 0, scrollWidth: 375, scrollHeight: 400 },
+  });
+  const changes = (event) => event.changed.map((entry) => [entry.item, entry.isViewable]);
+  reverse(1);
+  await settle();
+  assert.equal(half.length, 0);
+  assert.equal(full.length, 0);
+
+  scrollTo(50, 2);
+  await settle();
+  assert.equal(half.length, 0);
+  assert.equal(full.length, 1);
+  assert.deepEqual(changes(full[0]), [[0, false], [1, true]]);
+  assert.deepEqual(full[0].viewableItems.map((entry) => entry.item), [1]);
+
+  scrollTo(100, 3);
+  await settle();
+  assert.equal(half.length, 1);
+  assert.deepEqual(changes(half[0]), [[0, false], [2, true]]);
+  assert.deepEqual(half[0].viewableItems.map((entry) => entry.item), [1, 2]);
+  assert.equal(full.length, 1);
+  reverse(4);
+  await settle();
+  assert.equal(half.length, 1);
+  assert.equal(full.length, 1);
+  assert.equal(standalone.length, 0, 'callback pairs take precedence over the standalone callback');
+});
+
 test('SectionList windows in order and lists render empty slots', () => {
   const sections = [
     { key: 'a', title: 'A', data: ['a1', 'a2'] },

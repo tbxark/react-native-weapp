@@ -30,7 +30,7 @@ export default function EcosystemDemos() {
         candidate.create({ overwrite: false });
         file.current = candidate;
       }
-      file.current.write('react-native-weapp showcase');
+      file.current.writeSync('react-native-weapp showcase');
       setFileResult(`已写入测试文件 ${file.current.name}；请读取验证。`);
     } catch (error) { setFileResult(`写入失败：${errorText(error)}`); }
   };

@@ -48,9 +48,12 @@ export default function Home() {
   return <View>
     <Text testID="home-text">home</Text>
     <Pressable testID="push-detail" onPress={() => router.push('/pet/abc?x=1')}><Text>go</Text></Pressable>
+    <Pressable testID="push-special" onPress={() => router.push({ pathname: '/pet/[id]', params: { id: 'a/b?x#%2F中文' } })}><Text>special</Text></Pressable>
+    <Pressable testID="push-rest" onPress={() => router.push({ pathname: '/docs/[...rest]', params: { rest: ['a/b', '中文', '%2F'] } })}><Text>rest</Text></Pressable>
     <Pressable testID="go-back" onPress={() => router.back()}><Text>{String(router.canGoBack())}</Text></Pressable>
     <Pressable testID="push-nope" onPress={() => router.push('/nope')}><Text>nope</Text></Pressable>
     <Pressable testID="nav-pets" onPress={() => router.push('/pets?from=home')}><Text>pets</Text></Pressable>
+    <Pressable testID="nav-pets-again" onPress={() => router.push('/pets?from=again')}><Text>pets again</Text></Pressable>
   </View>;
 }`,
   'app/(tabs)/pets.tsx': `
@@ -134,7 +137,7 @@ function makeWx(calls) {
 
 function loadProject(output, wxMock, pages) {
   const modules = new Map();
-  let definition;
+  const pageDefinitions = new Map();
   let componentDefinition;
   function load(path) {
     if (modules.has(path)) return modules.get(path).exports;
@@ -144,7 +147,7 @@ function loadProject(output, wxMock, pages) {
       module,
       exports: module.exports,
       require: (id) => load(resolve(dirname(path), id)),
-      Page: (pageDef) => { definition = pageDef; },
+      Page: (pageDef) => { pageDefinitions.set(path, pageDef); },
       Component: (component) => { componentDefinition = component; },
       console,
       wx: wxMock,
@@ -220,7 +223,9 @@ function loadProject(output, wxMock, pages) {
       walk(page.data.tree);
     }
     page = {
-      ...definition,
+      ...pageDefinitions.get(join(output, `${route}.js`)),
+      route,
+      options: query,
       data: { tree: [] },
       createSelectorQuery: selectorQuery,
       setData(change, callback) {
@@ -261,6 +266,15 @@ function press(page, testID) {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// WeChat passes the encoded query values to onLoad.
+function pageOptions(url) {
+  const query = url.split('?')[1] ?? '';
+  return Object.fromEntries(query.split('&').filter(Boolean).map((pair) => {
+    const index = pair.indexOf('=');
+    return [decodeURIComponent(pair.slice(0, index)), pair.slice(index + 1)];
+  }));
+}
 
 test('router build renders tabs layout with custom tab bar and navigates tabs', async (t) => {
   const { cwd, configFile } = await fixture(t);
@@ -307,13 +321,150 @@ test('router.push builds wx.navigateTo urls and detail exposes params pathname f
   press(detail, 'relative-photos');
   await tick();
   assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), ['navigateTo', '/pages/pet/photos'], 'current route is restored after show');
-  stack[0] = { route: 'pages/pet/_id_', options: { id: 'abc', x: '1' } };
+  stack[0] = detail;
   press(detail, 'navigate-other');
   await tick();
   assert.deepEqual(calls.filter(([name]) => name === 'redirectTo').pop(), ['redirectTo', '/pages/pet/_id_?id=def'], 'same page pattern with new params replaces the page');
   const titles = calls.filter(([name]) => name === 'setNavigationBarTitle').map(([, title]) => title);
   assert.ok(titles.includes('InScreenTitle'), 'in-screen Stack.Screen applies title');
   assert.ok(titles.includes('PetDetailTitle'), 'layout Stack.Screen applies title by name');
+});
+
+test('object hrefs carry special values and catch-all segments through page onLoad', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'app/(tabs)/index.tsx': `
+import { Text, Pressable } from 'react-native';
+import { router } from 'expo-router';
+export default function Home() { return <>
+  <Pressable testID="special" onPress={() => router.push({ pathname: '/pet/[id]?source=url#ignored', params: { id: 'a/b?x=1#%2F中文', ref: 'x&y=z' } })}><Text>special</Text></Pressable>
+  <Pressable testID="rest" onPress={() => router.push({ pathname: '/docs/[...rest]', params: { rest: ['a/b', '问?#', '%2F'] } })}><Text>rest</Text></Pressable>
+</>; }`,
+    'app/docs/[...rest].tsx': `
+import { Text, Pressable } from 'react-native';
+import { router, useLocalSearchParams, usePathname } from 'expo-router';
+export default function Docs() { return <>
+  <Text testID="rest-params">{JSON.stringify(useLocalSearchParams())}</Text>
+  <Text testID="rest-pathname">{usePathname()}</Text>
+  <Pressable testID="same-rest" onPress={() => router.navigate({ pathname: '/docs/[...rest]', params: { rest: ['a/b', '问?#', '%2F'] } })}><Text>same</Text></Pressable>
+  <Pressable testID="other-rest" onPress={() => router.navigate({ pathname: '/docs/[...rest]', params: { rest: ['a', 'b', '问?#', '%2F'] } })}><Text>other</Text></Pressable>
+  <Pressable testID="sibling" onPress={() => router.push('sibling')}><Text>sibling</Text></Pressable>
+</>; }`,
+  });
+  await run(process.execPath, [cli, configFile]);
+  const calls = [];
+  const stack = [];
+  const loadPage = loadProject(join(cwd, 'dist-weapp'), makeWx(calls), stack);
+  const home = loadPage('pages/index/index');
+  stack.push(home);
+  await tick();
+  press(home, 'special');
+  const specialUrl = calls.filter(([name]) => name === 'navigateTo').pop()[1];
+  assert.equal(specialUrl, '/pages/pet/_id_?id=a%2Fb%3Fx%3D1%23%252F%E4%B8%AD%E6%96%87&ref=x%26y%3Dz&source=url');
+  press(home, 'rest');
+  const restUrl = calls.filter(([name]) => name === 'navigateTo').pop()[1];
+  assert.equal(restUrl, '/pages/docs/_rest_?rest=a%2Fb/%E9%97%AE%3F%23/%252F');
+
+  home.onHide();
+  const detail = loadPage('pages/pet/_id_', pageOptions(specialUrl));
+  stack.push(detail);
+  await tick();
+  assert.deepEqual(JSON.parse(textOf(detail, 'params')), { id: 'a/b?x=1#%2F中文', ref: 'x&y=z', source: 'url' });
+  assert.equal(textOf(detail, 'pathname'), '/pet/a%2Fb%3Fx%3D1%23%252F%E4%B8%AD%E6%96%87');
+  detail.onHide();
+  const docs = loadPage('pages/docs/_rest_', pageOptions(restUrl));
+  stack.push(docs);
+  await tick();
+  assert.deepEqual(JSON.parse(textOf(docs, 'rest-params')), { rest: ['a/b', '问?#', '%2F'] });
+  assert.equal(textOf(docs, 'rest-pathname'), '/docs/a%2Fb/%E9%97%AE%3F%23/%252F');
+  const callCount = calls.length;
+  press(docs, 'same-rest');
+  assert.equal(calls.length, callCount, 'the same catch-all segments are the current target');
+  press(docs, 'other-rest');
+  assert.deepEqual(calls.pop(), ['redirectTo', '/pages/docs/_rest_?rest=a/b/%E9%97%AE%3F%23/%252F']);
+  press(docs, 'sibling');
+  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), ['navigateTo', '/pages/docs/_rest_?rest=a%2Fb/%E9%97%AE%3F%23/sibling']);
+});
+
+test('navigate selects the nearest matching registered page, not its template or stale options', async (t) => {
+  const controls = `
+  <Pressable testID="old" onPress={() => router.navigate('/pet/old')}><Text>old</Text></Pressable>
+  <Pressable testID="new" onPress={() => router.navigate('/pet/new')}><Text>new</Text></Pressable>
+  <Pressable testID="current" onPress={() => router.navigate('/pet/current')}><Text>current</Text></Pressable>
+  <Pressable testID="missing" onPress={() => router.navigate('/pet/missing')}><Text>missing</Text></Pressable>
+  <Pressable testID="query" onPress={() => router.navigate('/pet/old?x=1')}><Text>query</Text></Pressable>
+  <Pressable testID="updated" onPress={() => router.navigate('/pet/updated%252F?tag=new%26value')}><Text>updated</Text></Pressable>
+  <Pressable testID="set" onPress={() => router.setParams({ id: 'updated%2F', tag: 'new&value' })}><Text>set</Text></Pressable>
+  <Pressable testID="dismiss-missing" onPress={() => router.dismissTo('/pet/missing')}><Text>dismiss</Text></Pressable>`;
+  const { cwd, configFile } = await fixture(t, {
+    'app/pet/[id].tsx': `
+import { Text, Pressable } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+export default function Detail() { return <><Text testID="params">{JSON.stringify(useLocalSearchParams())}</Text>${controls}</>; }`,
+    'app/pet/photos.tsx': `
+import { Text, Pressable } from 'react-native';
+import { router } from 'expo-router';
+export default function Photos() { return <>${controls}</>; }`,
+  });
+  await run(process.execPath, [cli, configFile]);
+  const calls = [];
+  const stack = [];
+  const loadPage = loadProject(join(cwd, 'dist-weapp'), makeWx(calls), stack);
+  const addDetail = async (id) => {
+    stack[stack.length - 1]?.onHide();
+    const page = loadPage('pages/pet/_id_', { id });
+    stack.push(page);
+    await tick();
+    return page;
+  };
+  const firstOld = await addDetail('old');
+  const newPage = await addDetail('new');
+  const nearestOld = await addDetail('old');
+  const current = await addDetail('current');
+  firstOld.options = { id: 'wrong' };
+  newPage.options = { id: 'old' };
+  nearestOld.options = {};
+  current.options = { id: 'new' };
+  calls.length = 0;
+
+  press(current, 'old');
+  assert.equal(calls.pop()[1].delta, 1, 'the nearest exact old instance wins');
+  press(current, 'new');
+  assert.equal(calls.pop()[1].delta, 2, 'the new instance wins despite stale options');
+  press(current, 'current');
+  assert.equal(calls.length, 0, 'the current exact target is a no-op');
+  press(current, 'missing');
+  assert.deepEqual(calls.pop(), ['redirectTo', '/pages/pet/_id_?id=missing']);
+  press(current, 'query');
+  assert.deepEqual(calls.pop(), ['redirectTo', '/pages/pet/_id_?id=old&x=1']);
+
+  current.onHide();
+  newPage.onShow();
+  press(newPage, 'set');
+  await tick();
+  newPage.onHide();
+  current.onShow();
+  press(current, 'updated');
+  assert.equal(calls.pop()[1].delta, 2, 'setParams updates the registered target, not options');
+  press(current, 'new');
+  assert.deepEqual(calls.pop(), ['redirectTo', '/pages/pet/_id_?id=new']);
+  press(current, 'set');
+  await tick();
+  press(current, 'updated');
+  assert.equal(calls.length, 0, 'a changed current target is matched through context');
+
+  current.onHide();
+  const photos = loadPage('pages/pet/photos');
+  stack.push(photos);
+  await tick();
+  calls.length = 0;
+  press(photos, 'missing');
+  assert.deepEqual(calls.pop(), ['navigateTo', '/pages/pet/_id_?id=missing'], 'a different lower instance is not reused');
+  press(photos, 'old');
+  assert.equal(calls.pop()[1].delta, 2);
+  press(photos, 'updated');
+  assert.equal(calls.pop()[1].delta, 1, 'the nearest updated instance is selected');
+  press(photos, 'dismiss-missing');
+  assert.deepEqual(calls.pop(), ['redirectTo', '/pages/pet/_id_?id=missing']);
 });
 
 test('redirect, back, canGoBack and not-found navigation behaviors', async (t) => {
@@ -369,6 +520,13 @@ test('native tabBar config resolves pages copies icons and uses switchTab with p
   assert.deepEqual(calls.find(([name]) => name === 'switchTab'), ['switchTab', '/pages/pets/index']);
   const pets = loadPage4('pages/pets/index');
   assert.equal(textOf(pets, 'pets-text'), 'pets:home', 'pending params consumed when query is empty');
+  await tick();
+  pets.onHide();
+  page.onShow();
+  press(page, 'nav-pets-again');
+  pets.onShow();
+  await tick();
+  assert.equal(textOf(pets, 'pets-text'), 'pets:again', 'pending params reach an already mounted tab');
 });
 
 test('router build selects platform variants and renders each layout once', async (t) => {
@@ -445,18 +603,35 @@ test('router build rejects grouped page collisions after selecting variants', as
 });
 
 test('web build renders routes navigates by hash and passes params', async (t) => {
-  const { cwd, configFile } = await fixture(t);
+  const { cwd, configFile } = await fixture(t, {
+    'app/docs/[...rest].tsx': `
+import { Text } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+export default function Docs() { return <Text testID="rest-params">{JSON.stringify(useLocalSearchParams())}</Text>; }`,
+  });
   await writeFile(configFile, `export default { router: { appDir: './app' }, web: true };`);
   await run(process.execPath, [cli, configFile]);
   const webDir = join(cwd, 'dist-web');
   const html = await readFile(join(webDir, 'index.html'), 'utf8');
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM(html.replace('<script src="app.js"></script>', ''), { url: 'https://example.com/', runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
   dom.window.eval(await readFile(join(webDir, 'app.js'), 'utf8'));
   const text = () => dom.window.document.getElementById('root').textContent;
   await tick();
   assert.match(text(), /home/);
   assert.match(text(), /HomeTitle/);
+  dom.window.document.querySelector('[data-testid="push-special"]').click();
+  await tick();
+  await tick();
+  assert.deepEqual(JSON.parse(dom.window.document.querySelector('[data-testid="params"]').textContent), { id: 'a/b?x#%2F中文' });
+  dom.window.location.hash = '#/pages/index/index';
+  dom.window.dispatchEvent(new dom.window.Event('hashchange'));
+  await tick();
+  dom.window.document.querySelector('[data-testid="push-rest"]').click();
+  await tick();
+  await tick();
+  assert.deepEqual(JSON.parse(dom.window.document.querySelector('[data-testid="rest-params"]').textContent), { rest: ['a/b', '中文', '%2F'] });
   dom.window.location.hash = '#/pages/pet/_id_?id=abc&x=1';
   dom.window.dispatchEvent(new dom.window.Event('hashchange'));
   await tick();

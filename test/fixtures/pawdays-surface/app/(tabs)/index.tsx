@@ -37,7 +37,7 @@ export default function SurfaceHome() {
 
   useEffect(() => {
     void AsyncStorage.setItem('surface-key', '1');
-    void SecureStore.setItemAsync('surface-secret', '1');
+    void SecureStore.isAvailableAsync().then((available) => available && SecureStore.setItemAsync('surface-secret', '1'));
     void Haptics.selectionAsync();
     void ImagePicker.getMediaLibraryPermissionsAsync();
     void SystemUI.setBackgroundColorAsync('#ffffff');

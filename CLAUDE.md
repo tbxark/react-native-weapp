@@ -40,7 +40,7 @@ node bin/react-native-weapp.mjs <config.mjs>      # build any config (CLI takes 
 
 **Web preview (`src/web.js`)**: a second renderer that mounts the same components to real DOM (jsdom in tests). Anything touching host nodes must work in both renderers.
 
-**Shims (`src/shims/`)**: one file per Expo/RN-ecosystem package, implemented over `wx.*` (file system, image picker, secure-store, svg → data-URI image, etc.). The README table documents each shim's known gaps; keep it in sync when changing a shim.
+**Shims (`src/shims/`)**: one file per Expo/RN-ecosystem package, implemented over `wx.*` where available (file system, image picker, svg → data-URI image, etc.); secure-store fails closed because no equivalent secure backend exists. The README table documents each shim's known gaps; keep it in sync when changing a shim.
 
 **Expo Router (`src/router/`, `src/shims/expo-router.js`)**: with `router.appDir` set, `scan.js` turns the file-based route tree into WeChat page paths (collision = build error), `page.js` wraps each page with nested `_layout` components via `Slot`, and `router.js` maps `push/replace/navigate/back` onto `wx.navigateTo/redirectTo/switchTab/reLaunch` (respecting the 10-page stack limit; tab pages can't take query so params are stashed). Route data is injected through the virtual module `react-native-weapp:router-manifest`.
 
