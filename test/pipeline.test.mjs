@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -433,6 +435,51 @@ test('a failed Web install restores both previous builds', async (t) => {
 
   await run(process.execPath, [cli, configFile]);
   for (const path of paths) assert.match(await readFile(path, 'utf8'), /updated screen/);
+});
+
+test('overlapping builds cannot publish to the same destinations', async (t) => {
+  const firstConfig = { pages: { 'pages/index/index': './First.tsx' }, web: true };
+  const secondConfig = { pages: { 'pages/index/index': './Second.tsx' }, web: true };
+  const { cwd } = await fixture(t, {
+    'First.tsx': 'export default function App() { return "first screen"; }',
+    'Second.tsx': 'export default function App() { return "second screen"; }',
+  }, firstConfig);
+
+  let pause = true;
+  let signalMoved;
+  let resume;
+  const moved = new Promise((resolve) => { signalMoved = resolve; });
+  const proceed = new Promise((resolve) => { resume = resolve; });
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', async (source, target) => {
+    await rename(source, target);
+    if (pause && basename(source) === 'project' && target === join(cwd, 'dist-weapp')) {
+      pause = false;
+      signalMoved();
+      await proceed;
+    }
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+
+  const first = buildWeapp(firstConfig, cwd);
+  try {
+    await Promise.race([moved, first]);
+    await assert.rejects(buildWeapp(secondConfig, cwd), /already publishing .*dist-weapp/);
+    await assert.rejects(buildWeapp({ ...secondConfig, outDir: 'other-weapp' }, cwd), /already publishing .*dist-web/);
+  } finally {
+    resume();
+    await first;
+  }
+
+  const output = ['dist-weapp/pages/index/index.js', 'dist-web/app.js'];
+  for (const path of output) assert.match(await readFile(join(cwd, path), 'utf8'), /first screen/);
+  await buildWeapp(secondConfig, cwd);
+  for (const path of output) assert.match(await readFile(join(cwd, path), 'utf8'), /second screen/);
+  assert.ok(!(await readdir(cwd)).some((name) => name.startsWith('.react-native-weapp-')));
 });
 
 test('optimizeImages recompresses png and jpeg, emits webp on request, and passes gif through', async (t) => {

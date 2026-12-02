@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile, lstat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, writeFile, lstat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -91,16 +91,28 @@ async function outputExists(output) {
 }
 
 async function installOutputs(staging, targets) {
-  const outputs = [];
-  for (const [name, output] of targets) {
-    outputs.push({
-      project: join(staging, name),
-      output,
-      previous: await outputExists(output) ? join(staging, `previous-${name}`) : undefined,
-    });
-  }
+  const locks = [];
   const undo = [];
   try {
+    // Hold every destination through validation, publication and rollback.
+    for (const output of targets.map(([, output]) => output).sort()) {
+      const lock = join(dirname(output), `.react-native-weapp-${basename(output).toLowerCase()}.lock`);
+      try {
+        await mkdir(lock);
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        throw new Error(`Another build is already publishing ${output}. Remove ${lock} if the publisher has exited.`);
+      }
+      locks.push(lock);
+    }
+    const outputs = [];
+    for (const [name, output] of targets) {
+      outputs.push({
+        project: join(staging, name),
+        output,
+        previous: await outputExists(output) ? join(staging, `previous-${name}`) : undefined,
+      });
+    }
     for (const { project, output, previous } of outputs) {
       if (previous) {
         await rename(output, previous);
@@ -124,6 +136,10 @@ async function installOutputs(staging, targets) {
       throw failure;
     }
     throw error;
+  } finally {
+    for (const lock of locks) {
+      await rmdir(lock).catch((error) => console.warn(`[react-native-weapp] Could not release output lock ${lock}: ${error.message}`));
+    }
   }
 }
 
