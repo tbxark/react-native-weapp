@@ -1,8 +1,13 @@
-import { createElement, isValidElement, useEffect, useImperativeHandle, useState } from 'react';
+import { createElement, isValidElement, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { toMiniStyle } from './styles.js';
 
 const viewDefaults = { display: 'flex', flexDirection: 'column', flexShrink: 0, minHeight: 0, minWidth: 0, position: 'relative' };
 const scrollDefaults = { ...viewDefaults, flexGrow: 1, flexShrink: 1 };
+
+function pointerStyle(pointerEvents) {
+  if (!pointerEvents || pointerEvents === 'auto') return undefined;
+  return { pointerEvents: pointerEvents === 'box-only' ? 'auto' : 'none' };
+}
 
 export function nativeEvent(event, detail = event.detail ?? {}) {
   let propagationStopped = false;
@@ -25,13 +30,13 @@ function pressEvent(event) {
 }
 
 export function View({ children, style, testID, nativeID, pointerEvents, onLayout }) {
-  return createElement('view', { style: toMiniStyle([style, pointerEvents && { pointerEvents }], viewDefaults), testID: testID ?? nativeID, onLayout }, children);
+  return createElement('view', { style: toMiniStyle([style, pointerStyle(pointerEvents)], viewDefaults), testID: testID ?? nativeID, pointerEvents, onLayout }, children);
 }
 
 export function Text({ children, style, testID, nativeID, selectable, numberOfLines, onPress, onLongPress, pointerEvents, onLayout }) {
   const lines = numberOfLines > 0 ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: numberOfLines, overflow: 'hidden' } : null;
   return createElement('text', {
-    style: toMiniStyle([style, lines, pointerEvents && { pointerEvents }]), testID: testID ?? nativeID,
+    style: toMiniStyle([style, lines, pointerStyle(pointerEvents)]), testID: testID ?? nativeID, pointerEvents,
     attributes: selectable ? { selectable } : undefined, onLayout,
     events: onPress || onLongPress ? {
       tap: onPress && ((event) => onPress(pressEvent(event))),
@@ -56,7 +61,7 @@ export function Pressable({ children, style, testID, nativeID, disabled, onPress
     touchcancel: track && release,
   };
   return createElement('view', {
-    style: toMiniStyle([typeof style === 'function' ? style(state) : style, pointerEvents && { pointerEvents }], viewDefaults), testID: testID ?? nativeID, events, onLayout,
+    style: toMiniStyle([typeof style === 'function' ? style(state) : style, pointerStyle(pointerEvents)], viewDefaults), testID: testID ?? nativeID, pointerEvents, events, onLayout,
   }, typeof children === 'function' ? children(state) : children);
 }
 
@@ -69,10 +74,23 @@ export function ScrollView({ children, style, testID, nativeID, contentContainer
   scrollEnabled = true, contentOffset, onScroll, onEndReached, lowerThreshold, refreshControl, ref, onLayout,
   showsVerticalScrollIndicator, showsHorizontalScrollIndicator, bounces, pagingEnabled }) {
   const [position, setPosition] = useState(null);
+  const sent = useRef(null);
+  // The native scroll view only scrolls when its scroll-top / scroll-left value
+  // changes. After the user scrolled away, repeating the last request would send
+  // the same value and be ignored, so it goes out a hair apart (and back again).
+  const request = (x, y, animated) => {
+    const last = sent.current;
+    if (last && last.x === x && last.y === y) {
+      if (horizontal) x += 0.01;
+      else y += 0.01;
+    }
+    sent.current = { x, y };
+    setPosition({ x, y, animated });
+  };
   useImperativeHandle(ref, () => ({
-    scrollTo({ x = 0, y = 0, animated = true } = {}) { setPosition({ x, y, animated }); },
-    scrollToEnd({ animated = true } = {}) { setPosition({ x: 10_000_000, y: 10_000_000, animated }); },
-  }), []);
+    scrollTo({ x = 0, y = 0, animated = true } = {}) { request(x, y, animated); },
+    scrollToEnd({ animated = true } = {}) { request(10_000_000, 10_000_000, animated); },
+  }), [horizontal]);
 
   const refresh = isValidElement(refreshControl) && refreshControl.type === RefreshControl ? refreshControl.props : {};
   const offset = position ?? contentOffset;
@@ -113,12 +131,12 @@ function imageSource(source) {
   return first ?? {};
 }
 
-export function Image({ source, src, style, testID, nativeID, resizeMode, loading, onLoadStart, onLoad, onError, onLoadEnd, onLayout }) {
+export function Image({ source, src, style, testID, nativeID, resizeMode, loading, pointerEvents, onLoadStart, onLoad, onError, onLoadEnd, onLayout }) {
   const { uri, width, height } = imageSource(src ?? source);
   const mode = resizeMode ?? 'cover';
   useEffect(() => { if (uri) onLoadStart?.(); }, [uri]);
   return createElement('image', {
-    style: toMiniStyle(style, { width, height }), testID: testID ?? nativeID,
+    style: toMiniStyle([style, pointerStyle(pointerEvents)], { width, height }), testID: testID ?? nativeID, pointerEvents,
     attributes: { src: uri ?? '', mode: imageModes[mode] ?? 'aspectFill', 'lazy-load': loading === 'lazy' }, onLayout,
     events: {
       load(event) { onLoad?.(nativeEvent(event, { source: { uri, ...event.detail } })); onLoadEnd?.(); },
@@ -137,7 +155,7 @@ const confirmTypes = { done: 'done', next: 'next', go: 'go', search: 'search', s
 
 export function TextInput({ value, defaultValue = '', style, testID, nativeID, multiline, editable = true, readOnly,
   placeholder = '', placeholderTextColor, secureTextEntry, keyboardType, inputMode, returnKeyType, enterKeyHint, maxLength,
-  autoFocus = false, onChange, onChangeText, onFocus, onBlur, onSubmitEditing, onEndEditing, onKeyboardHeightChange, ref, onLayout }) {
+  autoFocus = false, blurOnSubmit, submitBehavior, onChange, onChangeText, onFocus, onBlur, onSubmitEditing, onEndEditing, onKeyboardHeightChange, ref, onLayout }) {
   const [local, setLocal] = useState(defaultValue);
   const [focus, setFocus] = useState(autoFocus);
   const controlled = value !== undefined;
@@ -153,7 +171,10 @@ export function TextInput({ value, defaultValue = '', style, testID, nativeID, m
       value: controlled ? value : local, placeholder, 'placeholder-style': toMiniStyle({ color: placeholderTextColor }),
       disabled: !editable || Boolean(readOnly), maxlength: maxLength ?? -1, focus,
       'confirm-type': confirmTypes[enterKeyHint ?? returnKeyType] ?? 'done', 'adjust-position': true,
-      ...(multiline ? { 'show-confirm-bar': false } : { type: inputTypes[inputMode ?? keyboardType] ?? 'text', password: Boolean(secureTextEntry) }),
+      // Keep the keyboard open after the return key (RN: blurOnSubmit={false}, submitBehavior="submit").
+      'confirm-hold': blurOnSubmit === false || submitBehavior === 'submit',
+      // The field's padding comes from its style, as in React Native.
+      ...(multiline ? { 'show-confirm-bar': false, 'disable-default-padding': true } : { type: inputTypes[inputMode ?? keyboardType] ?? 'text', password: Boolean(secureTextEntry) }),
     },
     events: {
       input(event) {

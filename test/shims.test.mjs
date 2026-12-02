@@ -1,0 +1,496 @@
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import test from 'node:test';
+import { mount } from '../src/renderer.js';
+import { base64ToBytes } from '../src/shims/base64.js';
+
+function fakeWx(overrides = {}) {
+  const storage = new Map();
+  return {
+    calls: [],
+    storage,
+    env: { USER_DATA_PATH: 'wxfile://usr' },
+    vibrateShort(options) { this.calls.push(['vibrateShort', options.type]); },
+    vibrateLong() { this.calls.push(['vibrateLong']); },
+    loadFontFace(options) { this.calls.push(['loadFontFace', options.family, options.source]); options.success?.(); },
+    setNavigationBarColor(options) { this.calls.push(['navColor', options]); },
+    setBackgroundColor(options) { this.calls.push(['bgColor', options]); },
+    getAppBaseInfo: () => ({ language: 'zh_CN', SDKVersion: '3.0.0' }),
+    getWindowInfo: () => ({ windowWidth: 390, windowHeight: 844, screenHeight: 844, statusBarHeight: 47, safeArea: { top: 47, right: 390, bottom: 810, left: 0 } }),
+    setStorageSync(key, value) { storage.set(key, value); },
+    getStorageSync(key) { return storage.has(key) ? storage.get(key) : ''; },
+    removeStorageSync(key) { storage.delete(key); },
+    getStorageInfoSync() { return { keys: [...storage.keys()] }; },
+    onWindowResize() {},
+    offWindowResize() {},
+    ...overrides,
+  };
+}
+
+function withWx(wx, fn) {
+  const previous = globalThis.wx;
+  globalThis.wx = wx;
+  const restore = () => {
+    if (previous === undefined) delete globalThis.wx;
+    else globalThis.wx = previous;
+  };
+  try {
+    const result = fn();
+    if (result && typeof result.then === 'function') return result.finally(restore);
+    restore();
+    return result;
+  } catch (error) {
+    restore();
+    throw error;
+  }
+}
+
+function mountTree(element) {
+  let tree = [];
+  mount(element, (next) => { tree = next; });
+  return tree;
+}
+function allNodes(tree) {
+  const out = [];
+  const walk = (node) => {
+    out.push(node);
+    for (const child of node.children ?? []) walk(child);
+  };
+  for (const node of tree) walk(node);
+  return out;
+}
+function find(node, testID) {
+  if (node.testID === testID) return node;
+  for (const child of node.children ?? []) {
+    const found = find(child, testID);
+    if (found) return found;
+  }
+  return null;
+}
+function decodeDataUri(style) {
+  const match = /data:image\/svg\+xml;base64,([^")]+)/.exec(style);
+  if (!match) return null;
+  return new TextDecoder().decode(base64ToBytes(match[1]));
+}
+
+test('expo-asset resolves module shapes and useAssets', async () => {
+  const { Asset, useAssets } = await import('../src/shims/expo-asset.js');
+  assert.equal(Asset.fromModule('https://x/a.png').uri, 'https://x/a.png');
+  assert.equal(Asset.fromModule({ uri: 'u' }).localUri, 'u');
+  assert.equal(Asset.fromModule(5).uri, '');
+  assert.equal(Asset.fromURI('u2').downloaded, true);
+  const [assets, error] = useAssets(['a.png']);
+  assert.equal(error, undefined);
+  assert.equal(assets[0].name, 'a.png');
+  await Asset.loadAsync(['x.png']);
+});
+
+test('expo-font loads via wx.loadFontFace and never rejects', async () => {
+  const font = await import('../src/shims/expo-font.js');
+  const wx = fakeWx({
+    loadFontFace(options) { this.calls.push(['loadFontFace', options.family, options.source, options.global, JSON.stringify(options.scopes)]); options.fail?.(); },
+  });
+  await withWx(wx, async () => {
+    await font.loadAsync({ Nunito: 'https://fonts/x.ttf' });
+  });
+  assert.deepEqual(wx.calls[0], ['loadFontFace', 'Nunito', 'url("https://fonts/x.ttf")', true, '["webview","native"]']);
+  assert.equal(font.isLoaded('Nunito'), true);
+  assert.deepEqual(font.getLoadedFonts().includes('Nunito'), true);
+});
+
+test('expo-haptics maps feedback to wx vibration calls', async () => {
+  const haptics = await import('../src/shims/expo-haptics.js');
+  const wx = fakeWx();
+  await withWx(wx, async () => {
+    await haptics.impactAsync(haptics.ImpactFeedbackStyle.Soft);
+    await haptics.impactAsync(haptics.ImpactFeedbackStyle.Rigid);
+    await haptics.impactAsync(haptics.ImpactFeedbackStyle.Medium);
+    await haptics.notificationAsync(haptics.NotificationFeedbackType.Error);
+    await haptics.selectionAsync();
+  });
+  assert.deepEqual(wx.calls, [
+    ['vibrateShort', 'light'], ['vibrateShort', 'heavy'], ['vibrateShort', 'medium'], ['vibrateLong'], ['vibrateShort', 'light'],
+  ]);
+});
+
+test('expo-localization derives tags and calendar', async () => {
+  const loc = await import('../src/shims/expo-localization.js');
+  await withWx(fakeWx(), async () => {
+    const [locale] = loc.getLocales();
+    assert.equal(locale.languageTag, 'zh-CN');
+    assert.equal(locale.languageCode, 'zh');
+    assert.equal(locale.regionCode, 'CN');
+    assert.equal(locale.measurementSystem, 'metric');
+    const [calendar] = loc.getCalendars();
+    assert.equal(calendar.calendar, 'gregory');
+    assert.equal(typeof calendar.uses24hourClock, 'boolean');
+  });
+});
+
+test('expo-status-bar sets navigation bar colors and skips pure auto', async () => {
+  const bar = await import('../src/shims/expo-status-bar.js');
+  const wx = fakeWx();
+  withWx(wx, () => {
+    bar.setStatusBarStyle('light');
+    bar.setStatusBarStyle('auto');
+    bar.setStatusBarBackgroundColor('#ff0000');
+  });
+  assert.deepEqual(wx.calls, [
+    ['navColor', { frontColor: '#ffffff', backgroundColor: '#000000' }],
+    ['navColor', { frontColor: '#000000', backgroundColor: '#ff0000' }],
+  ]);
+});
+
+test('expo-system-ui remembers and applies background color', async () => {
+  const ui = await import('../src/shims/expo-system-ui.js');
+  const wx = fakeWx();
+  await withWx(wx, async () => {
+    await ui.setBackgroundColorAsync('#123456');
+    assert.equal(await ui.getBackgroundColorAsync(), '#123456');
+  });
+  assert.deepEqual(wx.calls[0], ['bgColor', { backgroundColor: '#123456', backgroundColorTop: '#123456', backgroundColorBottom: '#123456' }]);
+});
+
+test('expo-linear-gradient computes css angles for directions', async () => {
+  const { LinearGradient } = await import('../src/shims/expo-linear-gradient.js');
+  const gradientOf = (props) => mountTree(createElement(LinearGradient, { colors: ['#000', '#fff'], testID: 'g', ...props }))[0].style;
+  assert.match(gradientOf({}), /linear-gradient\(180deg, #000 0%, #fff 100%\)/);
+  assert.match(gradientOf({ start: { x: 0, y: 0 }, end: { x: 1, y: 0 } }), /linear-gradient\(90deg/);
+  assert.match(gradientOf({ start: [0, 0], end: [0, 1] }), /linear-gradient\(180deg/);
+  assert.match(gradientOf({ start: [0, 0], end: [1, 1] }), /linear-gradient\(135deg/);
+  assert.match(gradientOf({ start: [1, 1], end: [0, 0] }), /linear-gradient\(315deg/);
+  assert.match(gradientOf({ locations: [0.2, 0.9] }), /#000 20%, #fff 90%/);
+});
+
+test('expo-image maps contentFit and reshapes onLoad', async () => {
+  const { Image } = await import('../src/shims/expo-image.js');
+  let loaded;
+  const tree = mountTree(createElement(Image, {
+    testID: 'img', source: { uri: 'https://x/y.png' }, contentFit: 'fill',
+    onLoad: (event) => { loaded = event; },
+  }));
+  const node = find(tree[0] ? tree[0] : { children: tree }, 'img') ?? allNodes(tree).find((n) => n.testID === 'img');
+  assert.equal(node.attributes.mode, 'scaleToFill');
+  assert.equal(node.attributes.src, 'https://x/y.png');
+  assert.equal(typeof Image.prefetch, 'function');
+  assert.equal(await Image.prefetch(['x']), true);
+  assert.equal(await Image.clearMemoryCache(), false);
+  assert.equal(await Image.clearDiskCache(), true);
+});
+
+test('expo-image-picker success cancel failure and permissions', async () => {
+  const picker = await import('../src/shims/expo-image-picker.js');
+  const scenarios = {
+    success: (options) => options.success({ tempFiles: [{ tempFilePath: '/tmp/a.jpg', size: 10, fileType: 'image' }] }),
+    cancel: (options) => options.fail({ errMsg: 'chooseMedia:fail cancel' }),
+    error: (options) => options.fail({ errMsg: 'chooseMedia:fail boom' }),
+  };
+  const run = (behavior, fn) => withWx(fakeWx({ chooseMedia: behavior, getImageInfo: ({ success }) => success({ width: 30, height: 40 }) }), fn);
+  await run(scenarios.success, async () => {
+    const result = await picker.launchImageLibraryAsync({ allowsMultipleSelection: true, selectionLimit: 3 });
+    assert.equal(result.canceled, false);
+    assert.equal(result.assets[0].width, 30);
+    assert.equal(result.assets[0].height, 40);
+    assert.equal(result.assets[0].mimeType, 'image/jpeg');
+    assert.equal(result.assets[0].fileName, 'a.jpg');
+  });
+  await run(scenarios.cancel, async () => {
+    assert.deepEqual(await picker.launchImageLibraryAsync(), { canceled: true, assets: null });
+  });
+  await run(scenarios.error, async () => {
+    await assert.rejects(picker.launchCameraAsync(), /boom/);
+  });
+  assert.equal((await picker.requestCameraPermissionsAsync()).granted, true);
+  await assert.rejects(withoutWx(() => picker.launchImageLibraryAsync()), /not available outside WeChat/);
+});
+function withoutWx(fn) {
+  const previous = globalThis.wx;
+  delete globalThis.wx;
+  try {
+    return fn();
+  } finally {
+    globalThis.wx = previous;
+  }
+}
+
+function fakeFileSystem() {
+  const files = new Map();
+  const dirs = new Set(['wxfile://usr']);
+  const normalize = (path) => String(path).replace(/\/+$/, '');
+  const stat = (path) => {
+    path = normalize(path);
+    if (dirs.has(path)) return { size: 0, isDirectory: () => true, isFile: () => false, lastModifiedTime: 1 };
+    if (files.has(path)) return { size: files.get(path).length, isDirectory: () => false, isFile: () => true, lastModifiedTime: 2 };
+    throw new Error('no such file');
+  };
+  return {
+    statSync: (path) => stat(path),
+    mkdirSync(path) {
+      path = normalize(path);
+      if (dirs.has(path) || files.has(path)) throw new Error('exists');
+      dirs.add(path);
+    },
+    writeFileSync(path, data, encoding) {
+      path = normalize(path);
+      files.set(path, encoding === 'utf8' ? String(data) : typeof data === 'string' ? `b64:${data}` : `bin:${data.byteLength ?? data.length}`);
+    },
+    readFileSync(path, encoding) {
+      path = normalize(path);
+      if (!files.has(path)) throw new Error('missing');
+      const data = files.get(path);
+      if (encoding === 'utf8') return data.startsWith('b64:') ? '' : data;
+      if (encoding === 'base64') return data.startsWith('b64:') ? data.slice(4) : BufferlessBase64(data);
+      return data;
+    },
+    readdirSync(path) {
+      path = normalize(path);
+      const prefix = `${path}/`;
+      const names = new Set();
+      for (const key of [...files.keys(), ...dirs]) {
+        if (key.startsWith(prefix)) {
+          const rest = key.slice(prefix.length);
+          if (rest && !rest.includes('/')) names.add(rest);
+        }
+      }
+      return [...names];
+    },
+    unlinkSync(path) {
+      if (!files.delete(normalize(path))) throw new Error('missing');
+    },
+    rmdirSync(path) {
+      path = normalize(path);
+      for (const key of [...files.keys()]) if (key.startsWith(`${path}/`)) files.delete(key);
+      for (const key of [...dirs]) if (key === path || key.startsWith(`${path}/`)) dirs.delete(key);
+    },
+    copyFileSync(from, to) {
+      from = normalize(from);
+      if (!files.has(from)) throw new Error('missing');
+      files.set(normalize(to), files.get(from));
+    },
+    renameSync(from, to) {
+      from = normalize(from);
+      if (files.has(from)) {
+        files.set(normalize(to), files.get(from));
+        files.delete(from);
+      } else if (dirs.has(from)) {
+        dirs.delete(from);
+        dirs.add(normalize(to));
+      } else throw new Error('missing');
+    },
+  };
+}
+function BufferlessBase64(text) {
+  return text;
+}
+
+test('expo-file-system File Directory Paths flows over wx fs', async () => {
+  const mod = await import('../src/shims/expo-file-system.js');
+  const manager = fakeFileSystem();
+  const wx = fakeWx({ getFileSystemManager: () => manager });
+  await withWx(wx, async () => {
+    const { File, Directory, Paths, FileMode } = mod;
+    assert.equal(Paths.document, 'wxfile://usr');
+    assert.equal(Paths.basename('/a/b.txt'), 'b.txt');
+    assert.equal(Paths.extname('/a/b.txt'), '.txt');
+    const dir = new Directory(Paths.document, 'pets', 'p1');
+    dir.create({ intermediates: true, idempotent: true });
+    assert.equal(dir.exists, true);
+    const file = new File(dir, 'photo.txt');
+    file.create({ intermediates: true });
+    file.write('hello');
+    assert.equal(file.textSync(), 'hello');
+    assert.equal(await file.text(), 'hello');
+    assert.equal(file.size, 5);
+    const copy = file.copy(new File(dir, 'copy.txt'));
+    assert.equal(copy.exists, true);
+    const list = dir.list();
+    assert.deepEqual(list.map((entry) => entry.name).sort(), ['copy.txt', 'photo.txt']);
+    const moved = file.move(new File(dir, 'moved.txt'));
+    assert.equal(file.uri.endsWith('moved.txt'), true);
+    const handle = moved.open(FileMode.ReadOnly);
+    const bytes = handle.readBytes(2);
+    assert.equal(bytes.length <= 2 || bytes == null, true);
+    handle.close();
+    copy.delete();
+    assert.equal(copy.exists, false);
+    const nested = dir.createDirectory('sub');
+    assert.equal(nested.exists, true);
+    const made = dir.createFile('made.txt');
+    assert.equal(made.exists, true);
+    dir.delete();
+    assert.equal(dir.exists, false);
+    assert.equal(mod.documentDirectory, 'wxfile://usr/');
+    await mod.writeAsStringAsync('wxfile://usr/legacy.txt', 'x');
+    assert.equal(await mod.readAsStringAsync('wxfile://usr/legacy.txt'), 'x');
+    assert.equal((await mod.getInfoAsync('wxfile://usr/legacy.txt')).exists, true);
+    assert.ok((await mod.readDirectoryAsync('wxfile://usr')).includes('legacy.txt'));
+    await mod.deleteAsync('wxfile://usr/legacy.txt');
+  });
+});
+
+test('expo-image-manipulator renders geometry through a fake canvas', async () => {
+  const { ImageManipulator, manipulateAsync, SaveFormat } = await import('../src/shims/expo-image-manipulator.js');
+  const drawn = [];
+  const files = new Map();
+  const fakeCanvas = {
+    width: 0, height: 0,
+    createImage() {
+      const image = {};
+      queueMicrotask(() => image.onload?.());
+      return image;
+    },
+    getContext() {
+      return {
+        save() {}, restore() {},
+        translate(x, y) { drawn.push(['translate', x, y]); },
+        rotate(deg) { drawn.push(['rotate', deg]); },
+        scale(x, y) { drawn.push(['scale', x, y]); },
+        drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh) { drawn.push(['draw', sx, sy, sw, sh, dx, dy, dw, dh]); },
+      };
+    },
+    toDataURL: (mime, quality) => `data:${mime};base64,QUJD`,
+  };
+  const wx = fakeWx({
+    getImageInfo: ({ success }) => success({ width: 400, height: 200 }),
+    createOffscreenCanvas: ({ width, height }) => { fakeCanvas.width = width; fakeCanvas.height = height; return fakeCanvas; },
+    getFileSystemManager: () => ({ writeFileSync(path, data, encoding) { files.set(path, [data, encoding]); } }),
+  });
+  await withWx(wx, async () => {
+    const context = ImageManipulator.manipulate('img://x');
+    context.crop({ originX: 10, originY: 20, width: 100, height: 50 }).resize({ width: 50, height: null });
+    const rendered = await context.renderAsync();
+    assert.equal(rendered.width, 50);
+    assert.equal(rendered.height, 25);
+    const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.5, base64: true });
+    assert.equal(saved.base64, 'QUJD');
+    assert.match(saved.uri, /^wxfile:\/\/usr\/manip-.*\.jpg$/);
+    const draw = drawn.find((entry) => entry[0] === 'draw');
+    assert.deepEqual(draw.slice(1, 5), [10, 20, 100, 50]);
+    const result = await manipulateAsync('img://x', [{ rotate: 90 }], { base64: true });
+    assert.equal(result.width, 200);
+    assert.equal(result.height, 400);
+  });
+});
+
+test('expo-secure-store and async-storage use storage with correct semantics', async () => {
+  const secure = await import('../src/shims/expo-secure-store.js');
+  const asyncStorage = (await import('../src/shims/async-storage.js')).default;
+  const wx = fakeWx();
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => warnings.push(message);
+  try {
+    await withWx(wx, async () => {
+      assert.equal(await secure.isAvailableAsync(), false);
+      assert.equal(await secure.getItemAsync('missing'), null);
+      await secure.setItemAsync('token', 'abc');
+      assert.equal(await secure.getItemAsync('token'), 'abc');
+      assert.equal(wx.storage.get('rnw-secure:token'), 'abc');
+      await secure.deleteItemAsync('token');
+      assert.equal(await secure.getItemAsync('token'), null);
+
+      wx.setStorageSync('native-key', 'native-value');
+      wx.setStorageSync('rnw-secure:keep', 'secure-value');
+      assert.equal(await asyncStorage.getItem('missing'), null);
+      await asyncStorage.setItem('empty', '');
+      assert.equal(await asyncStorage.getItem('empty'), '');
+      await asyncStorage.setItem('obj', JSON.stringify({ a: 1, b: 2 }));
+      await asyncStorage.mergeItem('obj', JSON.stringify({ b: 3 }));
+      assert.deepEqual(JSON.parse(await asyncStorage.getItem('obj')), { a: 1, b: 3 });
+      await asyncStorage.multiSet([['k1', 'v1'], ['k2', 'v2']]);
+      assert.deepEqual(await asyncStorage.multiGet(['k1', 'k2']), [['k1', 'v1'], ['k2', 'v2']]);
+      assert.ok((await asyncStorage.getAllKeys()).includes('k1'));
+      await asyncStorage.multiRemove(['k1']);
+      assert.equal(await asyncStorage.getItem('k1'), null);
+      await new Promise((resolve) => asyncStorage.setItem('cb', 'x', resolve));
+      await asyncStorage.clear();
+      assert.equal(await asyncStorage.getItem('cb'), null);
+      assert.deepEqual(await asyncStorage.getAllKeys(), []);
+      assert.equal(wx.storage.get('native-key'), 'native-value');
+      assert.equal(wx.storage.get('rnw-secure:keep'), 'secure-value');
+      assert.ok(![...wx.storage.keys()].some((key) => key.startsWith('rnw-async:')));
+    });
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(warnings.filter((message) => String(message).includes('NOT encrypted')).length, 1);
+});
+
+test('async-storage memory fallback unwraps persisted values', async () => {
+  const storage = (await import('../src/shims/async-storage.js')).default;
+  const previous = globalThis.wx;
+  delete globalThis.wx;
+  try {
+    await storage.setItem('memory-probe', 'value');
+    assert.equal(await storage.getItem('memory-probe'), 'value');
+    await storage.mergeItem('memory-probe-obj', JSON.stringify({ a: 1 }));
+    assert.deepEqual(JSON.parse(await storage.getItem('memory-probe-obj')), { a: 1 });
+    await storage.clear();
+    assert.equal(await storage.getItem('memory-probe'), null);
+    assert.deepEqual(await storage.getAllKeys(), []);
+  } finally {
+    if (previous !== undefined) globalThis.wx = previous;
+  }
+});
+
+test('safe-area-context applies insets as padding and exposes hooks', async () => {
+  const sac = await import('../src/shims/safe-area-context.js');
+  const wx = fakeWx();
+  await withWx(wx, async () => {
+    function Probe() {
+      const insets = sac.useSafeAreaInsets();
+      return createElement('view', { testID: 'probe', text: `${insets.top},${insets.bottom},${insets.left},${insets.right}` });
+    }
+    const tree = mountTree(createElement(sac.SafeAreaProvider, null,
+      createElement(sac.SafeAreaView, { testID: 'safe' }, createElement(Probe))));
+    const safe = allNodes(tree).find((node) => node.testID === 'safe');
+    assert.match(safe.style, /padding-bottom:34px/);
+    assert.match(safe.style, /padding-top:0px/);
+    assert.equal(typeof sac.initialWindowMetrics.insets.bottom, 'number');
+  });
+});
+
+test('react-native-svg serializes elements to a data uri', async () => {
+  const svg = await import('../src/shims/svg.js');
+  const { forwardRef } = await import('react');
+  const IconInner = forwardRef(function Icon({ color = 'currentColor', size = 24, strokeWidth = 2 }, ref) {
+    return createElement(svg.G, null,
+      createElement(svg.Path, { d: 'M1 2L3 4', stroke: color, strokeWidth, strokeLinecap: 'round' }),
+      createElement(svg.Circle, { cx: 5, cy: 6, r: 3, fill: 'none' }));
+  });
+  const tree = mountTree(createElement(svg.default, { width: 24, height: 24, color: '#ff0000', testID: 'svg' }, createElement(IconInner)));
+  const node = allNodes(tree).find((n) => n.testID === 'svg');
+  const xml = decodeDataUri(node.style);
+  assert.ok(xml, 'data uri present');
+  assert.match(xml, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24"/);
+  assert.match(xml, /<path d="M1 2L3 4" stroke="#ff0000" stroke-width="2" stroke-linecap="round"\/>/);
+  assert.match(xml, /<circle cx="5" cy="6" r="3" fill="none"\/>/);
+  const xmlTree = mountTree(createElement(svg.SvgXml, { xml: '<svg viewBox="0 0 4 4"><path d="M0 0" fill="currentColor"/></svg>', width: 4, height: 4, color: '#00ff00', testID: 'xml' }));
+  const xmlNode = allNodes(xmlTree).find((n) => n.testID === 'xml');
+  assert.match(decodeDataUri(xmlNode.style), /fill="#00ff00"/);
+});
+
+test('gesture-handler screens datetimepicker linking surfaces are inert but shaped', async () => {
+  const gh = await import('../src/shims/gesture-handler.js');
+  const screens = await import('../src/shims/screens.js');
+  const linking = await import('../src/shims/expo-linking.js');
+  assert.equal(typeof gh.Gesture.Pan().onBegin, 'function');
+  assert.equal(typeof gh.GestureHandlerRootView, 'function');
+  assert.equal(gh.State.END, 5);
+  assert.equal(screens.screensEnabled(), false);
+  assert.deepEqual(screens.useTransitionProgress().progress.value, 0);
+  assert.equal(linking.createURL('/pets/1', { queryParams: { a: 'b c' } }), 'weapp:///pets/1?a=b%20c');
+  assert.deepEqual(linking.parse('weapp:///pets/1?a=b%20c'), { scheme: 'weapp', hostname: null, path: 'pets/1', queryParams: { a: 'b c' } });
+  assert.equal(await linking.getInitialURL(), null);
+  const dt = (await import('../src/shims/datetimepicker.js')).default;
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => warnings.push(String(message));
+  try {
+    dt();
+    dt();
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(warnings.length, 1);
+});

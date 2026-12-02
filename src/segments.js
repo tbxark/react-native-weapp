@@ -99,7 +99,7 @@ export function publish(holder, segments, owned) {
 
 export function createSegmentComponent() {
   return {
-    options: { virtualHost: true },
+    options: { virtualHost: true, styleIsolation: 'apply-shared' },
     properties: { segment: { type: Number } },
     data: { tree: [] },
     lifetimes: {

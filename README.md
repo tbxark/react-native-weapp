@@ -16,6 +16,18 @@ npm test
 
 用 `npm run build:components` 构建 [组件示例](examples/Components.tsx)，在开发者工具导入 `dist-weapp-components/`。示例覆盖本地图片、受控输入、开关、下拉刷新、列表、弹层和抽屉。`npm test` 还会执行该产物并核对这些组件的事件和状态更新。
 
+## 组件与功能 Showcase
+
+```sh
+npm run build:showcase
+```
+
+在微信开发者工具导入 `dist-weapp-showcase/`。默认使用游客 AppID；如工具要求真实 AppID，可执行 `WEAPP_APPID=你的AppID npm run build:showcase`。Web 预览可执行 `python3 -m http.server 4173 --directory dist-web-showcase`，然后打开 `http://localhost:4173/`。
+
+Showcase 按布局、文字图片、触摸、输入、列表、弹层、动画、设备生态、路由和实验组件分类，每项列出预期并显示实际回调。可手动标记“正常/异常”，异常分类会显示 `!`；标记保存在当前运行期间，Web 内路由往返会保留，刷新页面会清除；重置本页会清除该分类的标记与交互状态。回调发生不等于视觉或真机表现通过，建议在微信开发者工具和 iOS/Android 真机分别检查。
+
+剪贴板、震动、文件和相册等有副作用或需要权限的操作只在点击后触发；存储示例仅读写自身测试键，不会清空用户数据。文件和图片处理示例仅创建专用测试文件，并提供删除按钮。Web 是本库的微信兼容层预览，并非 React Native Web，微信专有能力和下拉刷新在 Web 不可用。
+
 ## 在 Expo 项目中集成
 
 Expo 的 iOS、Android 和 Web 继续使用原来的入口及构建命令。微信构建由 `react-native-weapp` CLI 负责，业务组件仍然从 `react-native` 导入，CLI 在打包时将这些导入解析到微信实现。
@@ -39,8 +51,15 @@ export default {
     'pages/index/index': './src/screens/Home.tsx',
   },
   window: { navigationBarTitleText: '我的应用' },
+  // 可选：替换或裁剪原生-only 模块
+  alias: { 'legacy-module': './src/weapp/legacy-module.ts' },
+  exclude: ['expo-widgets', 'widgets/PawDaysWidget', /\.ios\./],
+  define: { FEATURE_FLAG: true },
+  env: true,
 };
 ```
+
+`alias` 的值可以是相对配置文件的路径、包名，或 `false`（构建期替换为空实现）。命中别名后仍会走正常模块解析，因此 `@/foo` 可以指向目录并由 `index.ts(x)` 等扩展名补全。用户别名优先于内置第三方适配，但不能覆盖 `react-native`、React 和 JSX runtime 的固定映射。`exclude` 的字符串可按导入 specifier 精确或包前缀匹配；含 `/` 且不是裸包名时也可按解析后的路径后缀（忽略扩展名）匹配，因此能移除静态 `require('../../widgets/Foo')`；正则同时测试 specifier 和解析路径。被排除模块导入本身不会抛错，调用或构造时才抛出说明该模块已从微信构建排除的错误。`define` 会作为编译期常量注入。`env` 默认开启，按 `process.env`、`.env.local`、`.env` 的优先级注入 `EXPO_PUBLIC_*`，同时把 `__DEV__` 定义为 `false`、未识别的 `process.env` 对象定义为空对象；`env: false` 时只保留 `NODE_ENV`。
 
 普通 Expo 项目可以直接配置 `./App.tsx`，前提是它默认导出兼容的页面组件。若项目有自定义启动文件，页面路径指向组件文件，Expo 的启动注册留在原入口。
 
@@ -61,6 +80,64 @@ npx --no-install react-native-weapp
 
 仓库里的「北岛咖啡」用的是同一份 Expo 页面。[页面源码](expo-weapp-research/experiments/04-rn-adapter/expo/src/LayoutLab.tsx) · [微信构建配置](weapp.config.mjs)
 
+## Expo 生态包 shim
+
+构建默认把常见 Expo/RN 生态包自动替换为小程序实现（`shims` 配置，默认 `true`；`shims: false` 全部关闭，`shims: { 'expo-image': false }` 关闭单个）。优先级：用户 `alias` > shim > 原包。只有精确的包名会被替换，子路径导入（如 `expo-constants/build/Foo`）不受影响。`expoConfig` 配置项（对象或 JSON 文件路径）注入编译期常量，未配置时读取 `<configDir>/app.json` 或其父目录 `app.json` 的 `expo` 字段；`window.navigationStyle === 'custom'` 决定 safe-area 顶部 inset 是否包含状态栏。
+
+| 包 | 微信端映射与已知差距 |
+| --- | --- |
+| `expo` | `registerRootComponent`/`reloadAppAsync` 为空操作，`isRunningInExpoGo()` 为 false。`expo/<subpath>` 导入替换为调用时抛错的桩。 |
+| `expo-asset` | `Asset.fromModule/fromURI/loadAsync` 内存实现，uri 直传，无下载缓存。 |
+| `expo-constants` | `expoConfig` 来自编译期注入；`statusBarHeight` 读 `wx.getWindowInfo`；其余为静态占位。 |
+| `expo-font` | `loadAsync`/`useFonts` 走 `wx.loadFontFace`（`global: true`）；本地 `.ttf/.otf/.woff/.woff2` 字体在打包时内联为 base64 data URI（已验证 `wx.loadFontFace` 拒绝包内路径、接受 data URI），远程 URL 字体直传；加载失败也视为完成（不 reject）。 |
+| `expo-haptics` | impact/selection 映射 `wx.vibrateShort`（Soft→light、Rigid→heavy），Error 通知映射 `wx.vibrateLong`。 |
+| `expo-localization` | 语言来自 `wx.getAppBaseInfo().language`；日历时区用 `Intl`；`measurementSystem` 固定 metric。 |
+| `expo-status-bar` | `StatusBar`/`setStatusBarStyle` 映射 `wx.setNavigationBarColor`；hidden/translucent 等为空操作。 |
+| `expo-splash-screen` | 全部为空操作（小程序无启动屏概念）。 |
+| `expo-system-ui` | `setBackgroundColorAsync` 调 `wx.setBackgroundColor` 并记忆颜色。 |
+| `expo-glass-effect` | `GlassView`/`GlassContainer` 透传为普通 `View`，液态玻璃能力查询返回 false。 |
+| `expo-linear-gradient` | 按 start/end 向量计算 CSS 角度，渲染为 `backgroundImage` 渐变。 |
+| `expo-image` | `contentFit` 映射小程序 image mode，事件 reshape；prefetch/缓存清理为占位实现。 |
+| `expo-image-picker` | 走 `wx.chooseMedia`（相册/相机），尺寸经 `wx.getImageInfo` 尽力补全；权限接口恒 granted。真实字段名以设备为准。 |
+| `expo-file-system` | 新 API（`File`/`Directory`/`Paths`/`FileMode`）与 legacy 函数 API 均基于 `wx.getFileSystemManager()` 同步方法；`Paths.document` 为 `wx.env.USER_DATA_PATH`。无 wx 时调用抛错。 |
+| `expo-image-manipulator` | 经 `wx.createOffscreenCanvas` 绘制、`toDataURL` 导出 base64 后写文件；几何与操作顺序已用假 canvas 单测，真机未验证。 |
+| `expo-secure-store` | 用普通 `wx.setStorageSync` 存储（前缀 `rnw-secure:`），**不是加密存储**，`isAvailableAsync()` 返回 `false`，首次写入会警告。 |
+| `@react-native-async-storage/async-storage` | 使用 `rnw-async:` 命名空间包装 wx storage；`clear()` 只清理该前缀，不删除其他微信存储键。旧版无前缀键不会自动迁移，避免误删其他数据。无 wx 环境退化为内存 Map（用于 web/测试）。 |
+| `react-native-safe-area-context` | inset 来自 `wx.getWindowInfo().safeArea`；非自定义导航栏时 top 为 0；监听 `wx.onWindowResize`。 |
+| `react-native-gesture-handler` | 组件透传、Gesture 链式构建器可用，但手势永远不会触发。 |
+| `react-native-screens` | 全部为 View 透传/空实现，`screensEnabled()` 为 false。 |
+| `react-native-svg` | 把 SVG 子树序列化为 XML，以 data-URI 背景图渲染（`lucide-react-native` 一类图标库可用）；滤镜/动画/事件不支持，`SvgUri` 退化为普通 Image。 |
+| `@react-native-community/datetimepicker` | 渲染 null 并警告一次；`onChange` 不会触发。 |
+| `expo-linking` | `createURL`/`parse` 为纯 JS 实现；`openURL` 走剪贴板语义；`getInitialURL` 为 null。 |
+
+默认排除（用户 `alias` 同名片优先）：`expo-widgets`、`@expo/ui`、`expo-build-properties`、`expo-dev-client`、`expo-dev-launcher`、`expo-dev-menu`、`expo-updates` 及 `expo/` 子路径，这些导入替换为「调用时才抛错」的桩模块。图片资产复制到 `assets/` 并以 URL 字符串导出；`.ttf/.otf/.woff/.woff2` 字体文件内联为 base64 data URI（大字体注意包体积，超过 200KB 会有构建警告）。
+
+## 图片优化与包体积
+
+微信小程序主包上限 2MB，图片资产往往占大头。配置 `optimizeImages` 可在构建时用 [sharp](https://sharp.pixelplumbing.com/)（需自行安装：`npm install -D sharp`）重压缩 PNG/JPEG 资产：
+
+```js
+export default {
+  optimizeImages: true,                          // 保持原格式重压缩，质量 80
+  // 或 { quality: 75 }                           // 自定义质量（1-100）
+  // 或 { format: 'webp', quality: 80 }           // 转 webp，体积最小
+};
+```
+
+- PNG 经 palette 量化、JPEG 经 mozjpeg 重编码，实测一个真实应用的照片资产 2259KB → 708KB（保持格式）或 573KB（webp），整包 3.2MB → 1.4MB。
+- webp 已在微信开发者工具模拟器中验证可正常渲染（含透明通道，见 `docs/wx-api-verification.md`）；真机未验证，介意兼容可用默认的保持格式模式。
+- GIF（可能带动画）、SVG、webp 输入不处理，按字节原样拷贝；尺寸不变。
+- 文件名哈希按优化后的字节计算，长期缓存安全。
+- sharp 优先从用户项目解析（兼容 pnpm monorepo），找不到时回退库自身安装；都没有则报错提示安装。
+
+更大型的应用应考虑微信分包（subpackages），本库暂不支持。
+
+## 页面布局语义
+
+页面根节点包裹在 `.rnw-root`（`height:100%; display:flex; flex-direction:column; overflow:hidden`）中：页面本身不可滚动，与 RN 一致——可滚动内容必须放在 `ScrollView`/`FlatList` 内（内部滚动），`position:absolute; bottom` 元素相对视口定位。该行为已在微信开发者工具中验证（详见 `docs/wx-api-verification.md`）。
+
+宿主默认样式与 RN 对齐：页面默认使用 14px 系统字体，`view`、`text`、输入控件等宿主元素使用 `box-sizing: border-box`，表单控件继承页面字体。`pointerEvents` 支持 `auto`、`none`、`box-none` 和 `box-only`；`box-none` 的容器本身不接收触摸、其子节点仍可点击，`box-only` 相反。覆盖层和底部弹层应使用 `pointerEvents="box-none"`，避免透明容器吞掉底层点击。
+
 ## 浏览器预览构建
 
 配置 `web: true` 或 `web: { outDir: 'dist-web', title: '我的应用' }` 后，CLI 会同时生成可用浏览器打开的 `index.html` 和单文件 `app.js`，路由使用 `#/pages/index/index?name=x` 形式的 hash。Web 端暂不支持下拉刷新；`Platform.OS` 目前仍固定为 `weapp`，不会改变 `.weapp.*` 模块解析。
@@ -71,10 +148,10 @@ npx --no-install react-native-weapp
 | --- | --- |
 | `View`、`Text` | 原生 `view`、`text`，支持样式、测试 ID、嵌套文本及文本按压。 |
 | `Image`、`ImageBackground` | 原生 `image`。支持 `{ uri }`、静态图片导入和 `require()`、四种缩放模式及加载事件。静态资源按内容哈希复制到 `assets/`，布局可通过 `style` 指定尺寸。 |
-| `TextInput` | 原生 `input`、`textarea`，支持受控与非受控值、输入和提交事件、焦点、只读及常用键盘配置。输入法候选、光标和选择范围仍需平台验证。 |
+| `TextInput` | 原生 `input`、`textarea`，支持受控与非受控值、输入和提交事件、焦点、只读及常用键盘配置；`blurOnSubmit={false}` 或 `submitBehavior="submit"` 映射为 `confirm-hold`，多行输入关闭微信默认内边距，内边距完全由 `style` 决定。输入法候选、光标和选择范围仍需平台验证。 |
 | `Button`、`Switch`、`ActivityIndicator`、`ProgressBarAndroid` | 原生按钮、开关、进度条及 WXSS 加载动画。 |
 | `Pressable` 和四种 `Touchable` | 点击、长按、按压状态、禁用及透明度或背景反馈。Android 水波纹映射为背景高亮。 |
-| `ScrollView`、`RefreshControl` | 原生横向或纵向滚动、偏移回调、`scrollTo`、`scrollToEnd` 和纵向下拉刷新。 |
+| `ScrollView`、`RefreshControl` | 原生横向或纵向滚动、偏移回调、`scrollTo`、`scrollToEnd` 和纵向下拉刷新。用户手动滚动后重复请求同一偏移时，请求值会与上次发送值错开 0.01，保证原生 `scroll-view` 仍会响应。 |
 | `FlatList`、`SectionList`、`VirtualizedList`、`VirtualizedSectionList` | 数据项、分组、表头表尾、空状态、分隔线和多列通过 `ScrollView` 组合。列表按滚动位置窗口化渲染，用上下占位视图维持估算内容尺寸；支持批量渲染、横向列表、`getItemLayout`、末端回调、可见项回调和 `scrollToIndex` 等引用方法。`inverted` 暂不支持。 |
 | `Modal`、`DrawerLayoutAndroid` | 页内遮罩弹层及可通过引用打开和关闭的抽屉。系统返回键、原生弹窗层级和抽屉滑动手势待适配。 |
 | `SafeAreaView`、`KeyboardAvoidingView` | 底部安全区 CSS 和键盘高度事件适配。 |
@@ -83,13 +160,46 @@ npx --no-install react-native-weapp
 | `Alert`、`Keyboard`、`Appearance`、`useColorScheme` | 映射微信模态框、键盘高度、深浅色主题及对应监听；多按钮 Alert 使用 ActionSheet。 |
 | `Vibration`、`ToastAndroid`、`AppState` | 映射震动、无图标提示及应用前后台状态。 |
 | `Animated`、`Easing`、`useAnimatedValue` | JS 驱动的数值、插值、派生值、timing/spring/decay、组合动画和动画样式组件。 |
+| `Linking`、`Share` | 微信没有系统链接/分享面板；打开链接或分享内容改为复制到剪贴板并提示。`Linking.getInitialURL` 返回启动页面路径。 |
+| `Image` 静态方法 | 支持 `resolveAssetSource`、`getSize`、`getSizeWithHeaders`、`prefetch`、`queryCache`；尺寸读取使用 `wx.getImageInfo`。 |
+| `processColor`、`PlatformColor` | `processColor` 将 hex、rgb(a)、transparent 和少量CSS命名色转为 ARGB 数字；无法识别时返回 `undefined`。`PlatformColor` 是占位对象，对应样式值会被丢弃而不是输出 `[object Object]`。 |
+| `AppRegistry`、`BackHandler`、`InteractionManager`、`LayoutAnimation`、`PermissionsAndroid`、`ActionSheetIOS` 等 | 提供 RN 形状的空操作、Promise 或状态实现，便于跨平台代码构建；不改变小程序系统行为。`NativeEventEmitter`、`DeviceEventEmitter` 提供进程内事件。 |
 
-另外，构建可解析 RN 0.88 的 `experimental_LayoutConformance`、`unstable_NativeView`、`unstable_NativeText`、`unstable_VirtualView`、`unstable_VirtualColumn` 和 `unstable_VirtualRow`，以普通布局或全量渲染承载内容。`StyleSheet` 支持 `create`、`flatten`、`compose`、`absoluteFillObject`、基础 Flexbox、尺寸、transform、matrix 和 `transformOrigin`。阴影、`elevation`、`boxShadow`、文字阴影、`fontVariant`、渐变、滤镜、gap、`outline*`、混合模式和逻辑方向属性会转换为 CSS；`elevation` 是近似阴影，逻辑属性按 LTR 映射为 left/right。`Platform.OS` 为 `weapp`，`select` 优先 `weapp`，其次 `default`。
+另外，构建可解析 RN 0.88 的 `experimental_LayoutConformance`、`unstable_NativeView`、`unstable_NativeText`、`unstable_VirtualView`、`unstable_VirtualColumn` 和 `unstable_VirtualRow`，以普通布局或全量渲染承载内容。`StyleSheet` 支持 `create`、`flatten`、`compose`、`absoluteFillObject`、基础 Flexbox、尺寸、transform、matrix 和 `transformOrigin`。阴影、`elevation`、`boxShadow`、文字阴影、`fontVariant`、渐变、滤镜、gap、`outline*`、混合模式和逻辑方向属性会转换为 CSS；`elevation` 是近似阴影，逻辑属性按 LTR 映射为 left/right。`Platform.OS` 为 `weapp`，`Platform.Version` 来自微信基础库版本，`select` 依次优先 `weapp`、`native`、`default`。
 
-构建优先解析 `.weapp.*` 模块。深层树按 16 层为边界拆成由 `virtualHost` 自定义组件递归渲染的分段，因此不再限制宿主节点层数；该组件需要基础库 2.11.2 或更高版本。位于分段边界的 `Text` 不能把自定义组件放进 `text`，其更深子孙会合并成纯文本。页面首次提交节点树，后续通过 `setData` 更新变化字段，子节点成员或顺序变化时替换对应子列表。每次 React 提交仍会遍历节点树。分段、`onLayout` 和列表窗口化已在微信开发者工具 2.02.2609250（基础库 3.18.1，iOS 模拟器）用 [`examples/Verify.tsx`](examples/Verify.tsx) 验证：20 层嵌套、跨分段测量、嵌套 `Pressable` 只触发最内层、2000 行 `FlatList` 滚动与 `onEndReached`。自动化工具无法选中 `virtualHost` 分段内部的节点，分段内的点击经组件实例的 `onWeappEvent` 验证，未用真实触摸；真机和 Android 尚未测试。`scroll-view` 默认带 `enable-flex`，且 `View` 默认 `min-width/min-height: 0`，与 React Native 的 Yoga 布局一致。
+构建按 `.weapp.*`、`.native.*`、普通扩展名的顺序解析模块。`react-native/Libraries/...` 和 `react-native/src/...` 深导入不会加载 RN 的 Flow 源码：常用内部模块（如 `codegenNativeComponent`、`TextInputState`、`AppContainer`、`PressabilityDebug`、`Platform` 等）显式映射到兼容实现，未知深路径替换为调用时抛错的空实现，并在构建输出一行警告。使用了尚未提供的 `react-native` 顶层导出时构建仍会完成，输出一行缺失导出摘要；缺失绑定在运行时为 `undefined`。深层树按 16 层为边界拆成由 `virtualHost` 自定义组件递归渲染的分段，因此不再限制宿主节点层数；该组件需要基础库 2.11.2 或更高版本。位于分段边界的 `Text` 不能把自定义组件放进 `text`，其更深子孙会合并成纯文本。模板节点定义只生成一次到 `templates/node.wxml`，各页面和分段组件通过 `<import>` 共享。页面首次提交节点树，后续通过 `setData` 更新变化字段，子节点成员或顺序变化时替换对应子列表。同一轮内的多次提交（例如一次选择器查询回调里多个 `onLayout` 各自触发的更新）合并为一次 `setData`：事件分发结束时立即发送，定时器和 Promise 触发的提交在微任务中发送，页面卸载后丢弃。每次 React 提交仍会遍历节点树。分段、`onLayout` 和列表窗口化已在微信开发者工具 2.02.2609250（基础库 3.18.1，iOS 模拟器）用 [`examples/Verify.tsx`](examples/Verify.tsx) 验证：20 层嵌套、跨分段测量、嵌套 `Pressable` 只触发最内层、2000 行 `FlatList` 滚动与 `onEndReached`。自动化工具无法选中 `virtualHost` 分段内部的节点，分段内的点击经组件实例的 `onWeappEvent` 验证，未用真实触摸；真机和 Android 尚未测试。`scroll-view` 默认带 `enable-flex`，且 `View` 默认 `min-width/min-height: 0`，与 React Native 的 Yoga 布局一致。
 
 `View`、`Text`、`Image`、`ScrollView`、`TextInput`、`Pressable` 及 Touchable 系列支持 `onLayout`。首次渲染和测量矩形变化（按两位小数去重）时回调；父节点能在同一次微信选择器查询中测量时，`x`、`y` 相对父宿主节点，否则相对页面 viewport。重新测量发生在相关 React 提交完成渲染后以及窗口尺寸变化时。微信端已知限制：仅由兄弟或祖先布局引起、且节点自身子树没有 React 变化的尺寸变化不会触发重新测量。浏览器端使用 `offset*` 几何值、`ResizeObserver` 和窗口 `resize`；因为宿主视图默认 `position:relative`，`offsetLeft/Top` 通常就是父相对坐标。
 
 列表窗口化先按 `initialNumToRender` 渲染，再根据 viewport 和 `windowSize` 扩展；不可视区域用估算尺寸占位，测量到单元格后修正。估算尺寸被实测尺寸纠正时可能出现滚动锚定抖动，固定高度列表建议提供 `getItemLayout`（提供后对应行不再依赖测量）。`onEndReached` 在 JS 中按估算内容长度计算，不再依赖原生 `scrolltolower`；`scrollEventThrottle` 目前忽略，`minimumViewTime` 和 `waitForInteraction` 可见性配置也忽略。
 
 组件接口、事件及样式采用已测试的兼容子集。`Animated` 仅使用 JS 驱动，每帧都会触发 React 提交和 `setData`，不支持原生驱动；动画节点只支持放在 `style` 和 `transform` 中，不支持直接作为其他 props。Expo 原生模块和第三方原生组件属于独立的适配范围。[原型调研](expo-weapp-research/README.md)
+
+
+## Expo Router
+
+Set `router` in the config to scan an Expo Router app directory into WeChat pages:
+
+```js
+export default {
+  router: {
+    appDir: './src/app',        // required, relative to the config file
+    initialRoute: '/',          // optional, default '/'
+    tabBar: {                   // optional native mini-program tab bar
+      color: '#888888',
+      selectedColor: '#000000',
+      list: [
+        { route: '/', text: 'Home', iconPath: './assets/home.png' },
+        { route: '/pets', text: 'Pets' },
+      ],
+    },
+  },
+};
+```
+
+- File conventions follow Expo Router: `(group)` directories are URL-transparent, `[param]` dynamic, `[...rest]` catch-all, `index` the directory root, `+not-found.tsx` the fallback; `_layout.tsx` files nest via `<Slot/>`; `*.web/ios/android.*`, tests, `_`-prefixed files and `+html/+api/+middleware/+native-intent` are ignored.
+- Page paths map to `pages/...` (`/pet/[id]` -> `pages/pet/_id_`, `/` -> `pages/index/index`, single-segment routes get a trailing `/index`). Collisions are build errors. Static routes match before dynamic ones.
+- `expo-router` is auto-aliased to a shim (disable with `shims: { 'expo-router': false }`). Supported: `router.push/replace/navigate/back/canGoBack/dismiss/dismissAll/dismissTo/setParams`, `useRouter`, `useLocalSearchParams`/`useGlobalSearchParams`, `usePathname`, `useSegments`, `useNavigation` (`setOptions` applies `title`/`headerTitle` to the native nav bar), `useFocusEffect`, `useIsFocused`, `Link` (incl. `asChild`), `Redirect`, `Slot`, `Stack`/`Stack.Screen` (title options only), `Tabs`/`Tabs.Screen` (custom `tabBar` prop receives `state`/`descriptors`/`navigation`/`insets` plus the newer `emitter`/`navigateToTab` bottom-tab-bar shape; `emitter.emit({ type: 'tabPress', canPreventDefault: true })` returns an event with `defaultPrevented`; without a custom bar a minimal default bar is rendered), `expo-router/js-tabs`, `SplashScreen`.
+- Navigation semantics: `push` -> `wx.navigateTo` (or `redirectTo` at the 10-page stack limit), `replace` -> `wx.redirectTo`, `navigate` pops back if the page is already in the stack; navigating to the current page template with different params uses `redirectTo` to apply them. Tab pages (with a native `tabBar` configured) use `wx.switchTab` — query params cannot be passed there and are stashed and re-applied on page load instead. Without a native tab bar, switching tabs uses `wx.reLaunch` so the page stack resets. Unmatched hrefs navigate to `+not-found` with a `__path` param.
+- Limitations: no native stack animations or headers (`headerShown` etc. are ignored — the WeChat native navigation bar stays; set `window.navigationStyle: 'custom'` to hide it globally), `switchTab` drops query strings for other callers, no deep linking, no `Link` prefetch, `Stack.Protected`/`Drawer` unsupported, gestures never fire.
+- The web build hosts the same routes: `#/pages/<…>?query` hash paths, `router.push` sets `location.hash`, `replace` uses `location.replace`, `back` uses `history.back`, titles go to `document.title`.

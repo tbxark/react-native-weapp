@@ -168,3 +168,8 @@ dist
 
 /dist-weapp-verify/
 /dist-web-verify/
+/dist-weapp-showcase/
+/dist-web-showcase/
+
+# wx API probe mini program (local DevTools verification scratch)
+/.probe-wx/

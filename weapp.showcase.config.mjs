@@ -1,0 +1,8 @@
+export default {
+  projectName: 'react-native-weapp-showcase',
+  appid: process.env.WEAPP_APPID ?? 'touristappid',
+  outDir: 'dist-weapp-showcase',
+  router: { appDir: './examples/showcase/routes', initialRoute: '/' },
+  window: { navigationBarTitleText: '组件功能检查' },
+  web: { outDir: 'dist-web-showcase', title: '组件功能检查' },
+};

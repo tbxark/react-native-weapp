@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
+
+const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
+const run = promisify(execFile);
+
+async function fixture(t, files, configSource) {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-shims-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  for (const [name, source] of Object.entries(files)) {
+    await mkdir(dirname(join(cwd, name)), { recursive: true });
+    await writeFile(join(cwd, name), source);
+  }
+  const configFile = join(cwd, 'weapp.config.mjs');
+  await writeFile(configFile, configSource);
+  return { cwd, configFile };
+}
+
+function executePage(output, route, wx = {}) {
+  const modules = new Map();
+  let definition;
+  function load(path) {
+    if (modules.has(path)) return modules.get(path).exports;
+    const module = { exports: {} };
+    modules.set(path, module);
+    runInNewContext(readFileSync(path, 'utf8'), {
+      module,
+      exports: module.exports,
+      require: (id) => load(resolve(dirname(path), id)),
+      Page: (page) => { definition = page; },
+      Component() {},
+      console,
+      wx,
+      setTimeout,
+      clearTimeout,
+      queueMicrotask,
+    }, { filename: path });
+    return module.exports;
+  }
+  load(join(output, `${route}.js`));
+  const page = {
+    ...definition,
+    data: { tree: [] },
+    setData(change, callback) {
+      Object.assign(this.data, structuredClone(change));
+      callback?.();
+    },
+  };
+  page.onLoad({});
+  return page;
+}
+function allNodes(tree) {
+  const out = [];
+  const walk = (node) => {
+    out.push(node);
+    for (const child of node.children ?? []) walk(child);
+  };
+  for (const node of tree ?? []) walk(node);
+  return out;
+}
+
+const allImportsPage = `
+import { View, Text } from 'react-native';
+import Constants from 'expo-constants';
+import { useFonts } from 'expo-font';
+import * as Haptics from 'expo-haptics';
+import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
+import * as SystemUI from 'expo-system-ui';
+import * as Localization from 'expo-localization';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { File, Directory, Paths } from 'expo-file-system';
+import * as SecureStore from 'expo-secure-store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { GestureHandlerRootView, Gesture } from 'react-native-gesture-handler';
+import { enableScreens, Screen } from 'react-native-screens';
+import Svg, { Path, Circle, G } from 'react-native-svg';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import * as ExpoLinking from 'expo-linking';
+import { Asset } from 'expo-asset';
+import { GlassView } from 'expo-glass-effect';
+import { registerRootComponent, isRunningInExpoGo } from 'expo';
+import fontUrl from './font.ttf';
+enableScreens();
+SplashScreen.hideAsync();
+export default function App() {
+  const [fontsLoaded] = useFonts({ Nunito: fontUrl });
+  return <GestureHandlerRootView><SafeAreaProvider><SafeAreaView>
+    <StatusBar style="dark" />
+    <LinearGradient testID="grad" colors={['#000000', '#ffffff']} style={{ width: 10, height: 10 }} />
+    <Image testID="ximg" source={{ uri: 'https://x/y.png' }} contentFit="contain" style={{ width: 10, height: 10 }} />
+    <Svg testID="icon" width={24} height={24} color="#123456"><G><Path d="M1 2" stroke="currentColor" /><Circle cx={3} cy={3} r={2} /></G></Svg>
+    <GlassView><Screen><View>
+      <Text testID="info">{Constants.expoConfig?.name ?? 'none'}:{String(fontsLoaded)}:{ExpoLinking.createURL('/a')}</Text>
+    </View></Screen></GlassView>
+    <DateTimePicker />
+  </SafeAreaView></SafeAreaProvider></GestureHandlerRootView>;
+}
+`;
+
+test('a page importing every shimmed package builds and executes with font assets copied', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': allImportsPage,
+    'font.ttf': 'fake-font-bytes',
+    'app.json': '{"expo":{"name":"PawTest","version":"1.2.3"}}',
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" } };');
+  const result = await run(process.execPath, [cli, configFile]);
+  const output = join(cwd, 'dist-weapp');
+  const assetsDir = await readFile(join(output, 'app.json'), 'utf8');
+  assert.ok(assetsDir);
+  const { readdir } = await import('node:fs/promises');
+  // Fonts are inlined as base64 data URIs (wx.loadFontFace rejects package paths);
+  // the bytes may land in a shared chunk rather than the page entry.
+  const scanJs = async (dir) => {
+    let text = '';
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) text += await scanJs(path);
+      else if (entry.name.endsWith('.js')) text += await readFile(path, 'utf8');
+    }
+    return text;
+  };
+  const allJs = await scanJs(output);
+  assert.ok(allJs.includes(`data:font/ttf;base64,${Buffer.from('fake-font-bytes').toString('base64')}`), 'ttf inlined as data URI');
+
+  const wx = {
+    loadFontFace(options) { options.success?.(); },
+    getWindowInfo: () => ({ windowWidth: 390, windowHeight: 844, screenHeight: 844, safeArea: { top: 47, right: 390, bottom: 810, left: 0 } }),
+    getAppBaseInfo: () => ({ language: 'zh_CN' }),
+    onWindowResize() {},
+    offWindowResize() {},
+  };
+  const page = executePage(output, 'pages/index/index', wx);
+  const nodes = allNodes(page.data.tree);
+  const info = nodes.find((node) => node.testID === 'info');
+  assert.ok(info, 'info text rendered');
+  const text = (node) => (node.children ?? []).map((child) => child.text ?? text(child)).join('');
+  assert.match(text(info), /PawTest/);
+  const image = nodes.find((node) => node.testID === 'ximg');
+  assert.equal(image.attributes.mode, 'aspectFit');
+  const icon = nodes.find((node) => node.testID === 'icon');
+  assert.match(icon.style, /data:image\/svg\+xml;base64,/);
+});
+
+test('a lucide-react-native style package renders svg paths through the shim', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'node_modules/lucide-fake/package.json': '{"name":"lucide-fake","main":"index.js","type":"module"}',
+    'node_modules/lucide-fake/index.js': `
+      import { forwardRef, createElement } from 'react';
+      import Svg, { Path, Circle } from 'react-native-svg';
+      const iconNode = [['path', { d: 'M12 5v14', key: 'p' }], ['circle', { cx: 12, cy: 12, r: 10, key: 'c' }]];
+      const tags = { path: Path, circle: Circle };
+      export const Activity = forwardRef(function Activity({ color = 'currentColor', size = 24, strokeWidth = 2 }, ref) {
+        return createElement(Svg, { width: size, height: size, viewBox: '0 0 24 24', color, testID: 'lucide' },
+          iconNode.map(([tag, props]) => createElement(tags[tag], { ...props, stroke: 'currentColor', strokeWidth })));
+      });
+    `,
+    'App.tsx': `
+      import { View } from 'react-native';
+      import { Activity } from 'lucide-fake';
+      export default function App(){ return <View><Activity color="#ff0000" size={24} /></View> }
+    `,
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" } };');
+  await run(process.execPath, [cli, configFile]);
+  const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index', {});
+  const icon = allNodes(page.data.tree).find((node) => node.testID === 'lucide');
+  assert.ok(icon);
+  const match = /base64,([^")]+)/.exec(icon.style);
+  assert.ok(match);
+  const binary = atob(match[1]);
+  const xml = new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+  assert.match(xml, /d="M12 5v14"/);
+  assert.match(xml, /stroke="#ff0000"/);
+});
+
+test('shims can be disabled and user alias wins', async (t) => {
+  const base = {
+    'App.tsx': 'import * as Haptics from "expo-haptics"; export default function App(){ return <span>{String(Haptics.ImpactFeedbackStyle.Light)}</span> }',
+  };
+  const off = await fixture(t, base, 'export default { pages: { "pages/index/index": "./App.tsx" }, shims: false };');
+  const offResult = await run(process.execPath, [cli, off.configFile]).then(() => null, (error) => error);
+  assert.ok(offResult, 'shims:false build should fail');
+  assert.match(`${offResult.stderr}`, /alias.*exclude/);
+
+  const oneOff = await fixture(t, {
+    'App.tsx': 'import { Image } from "expo-image"; import * as Haptics from "expo-haptics"; export default function App(){ return <Image source={{uri:"x"}} /> }',
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" }, shims: { "expo-image": false } };');
+  const oneResult = await run(process.execPath, [cli, oneOff.configFile]).then(() => null, (error) => error);
+  assert.ok(oneResult, 'expo-image disabled build should fail');
+  assert.match(`${oneResult.stderr}`, /expo-image/);
+
+  const aliased = await fixture(t, {
+    'App.tsx': 'import { custom } from "expo-haptics"; import { Text } from "react-native"; export default function App(){ return <Text testID="v">{custom}</Text> }',
+    'custom-haptics.js': 'export const custom = "user-alias-wins";',
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" }, alias: { "expo-haptics": "./custom-haptics.js" } };');
+  await run(process.execPath, [cli, aliased.configFile]);
+  const page = executePage(join(aliased.cwd, 'dist-weapp'), 'pages/index/index', {});
+  const node = allNodes(page.data.tree).find((item) => item.testID === 'v');
+  assert.equal((node.children ?? []).map((child) => child.text).join(''), 'user-alias-wins');
+});
+
+test('default excludes stub expo-widgets and @expo/ui subpaths', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import widgets from 'expo-widgets';
+      import { swiftUIThing } from '@expo/ui/swift-ui';
+      import { View, Text, Pressable } from 'react-native';
+      export default function App(){
+        return <View><Pressable testID="call" onPress={() => widgets()}><Text>call</Text></Pressable><Text testID="ok">built</Text></View>;
+      }
+    `,
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" } };');
+  await run(process.execPath, [cli, configFile]);
+  const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index', {});
+  assert.ok(allNodes(page.data.tree).find((node) => node.testID === 'ok'));
+  const button = allNodes(page.data.tree).find((node) => node.testID === 'call');
+  assert.throws(() => page.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: String(button.id) } }, detail: {}, timeStamp: 1 }), /expo-widgets is excluded/);
+});
+
+test('expoConfig resolution order: app.json config dir, parent dir, explicit override', async (t) => {
+  const page = 'import Constants from "expo-constants"; import { Text } from "react-native"; export default function App(){ return <Text testID="v">{Constants.expoConfig?.name ?? "none"}</Text> }';
+  const own = await fixture(t, { 'App.tsx': page, 'app.json': '{"expo":{"name":"OwnDir"}}' }, 'export default { pages: { "pages/index/index": "./App.tsx" } };');
+  await run(process.execPath, [cli, own.configFile]);
+  let node = allNodes(executePage(join(own.cwd, 'dist-weapp'), 'pages/index/index', {}).data.tree).find((item) => item.testID === 'v');
+  assert.equal((node.children ?? []).map((child) => child.text).join(''), 'OwnDir');
+
+  const parent = await fixture(t, { 'app.json': '{"expo":{"name":"ParentDir"}}', 'sub/App.tsx': page }, 'export default { pages: { "pages/index/index": "./sub/App.tsx" } };');
+  await rm(join(parent.cwd, 'app.json'));
+  await writeFile(join(parent.cwd, 'weapp.config.mjs'), 'export default { pages: { "pages/index/index": "./sub/App.tsx" } };');
+  await mkdir(join(parent.cwd, 'cfg'), { recursive: true });
+  // config lives in cfg/, parent has app.json
+  await writeFile(join(parent.cwd, 'app.json'), '{"expo":{"name":"ParentDir"}}');
+  await writeFile(join(parent.cwd, 'cfg/config.mjs'), 'export default { pages: { "pages/index/index": "../sub/App.tsx" } };');
+  await run(process.execPath, [cli, join(parent.cwd, 'cfg/config.mjs')]);
+  node = allNodes(executePage(join(parent.cwd, 'cfg/dist-weapp'), 'pages/index/index', {}).data.tree).find((item) => item.testID === 'v');
+  assert.equal((node.children ?? []).map((child) => child.text).join(''), 'ParentDir');
+
+  const override = await fixture(t, { 'App.tsx': page, 'app.json': '{"expo":{"name":"Ignored"}}' }, 'export default { pages: { "pages/index/index": "./App.tsx" }, expoConfig: { name: "Override" } };');
+  await run(process.execPath, [cli, override.configFile]);
+  node = allNodes(executePage(join(override.cwd, 'dist-weapp'), 'pages/index/index', {}).data.tree).find((item) => item.testID === 'v');
+  assert.equal((node.children ?? []).map((child) => child.text).join(''), 'Override');
+});

@@ -1,0 +1,144 @@
+# wx API verification results
+
+Verified in WeChat DevTools simulator (devtools 2.02.2609250, base library 3.18.1,
+iOS iPhone 12/13 simulator) using the hand-written probe project `.probe-wx/` (gitignored).
+Method: `automation_evaluate` executing probe functions in the real runtime, results read
+back via `wx.getStorageSync`. **Not verified on real devices or Android.**
+
+## Host CSS defaults
+
+- A bare `<text>` computes to `font-size: 16px` and `font-family: Times`; a bare
+  `<view>` computes to `box-sizing: content-box`. Both differ from React Native
+  (14px system font, border-box).
+- The generated `app.wxss` therefore sets a 14px system font stack on `page`,
+  `box-sizing: border-box` on every host element, and font inheritance on
+  `input`/`textarea`/`button`. After this, `#outer-press` computes to
+  `border-box` and `#status-deep` to `14px`.
+- `pointerEvents="box-none"` is emitted as `pointer-events: none` on the
+  container plus a generated class that sets `pointer-events: auto` on host
+  descendants. In DevTools the container computes to `none` while its child
+  computes to `auto`. `pointerEvents="none"` blocks the whole subtree;
+  `box-only` is the inverse.
+
+## File system (`wx.getFileSystemManager`)
+
+- `wx.env.USER_DATA_PATH` is `http://usr` in DevTools (differs on real devices; always
+  read it from `wx.env`, never hardcode).
+- All expected sync/async methods exist: `mkdir/writeFile/readFile/readdir/stat/unlink/
+  rmdir/access/copyFile/rename/saveFile/appendFile/readCompressedFile` (+`Sync` variants).
+- utf8 text roundtrip: works. base64 write/read roundtrip (`writeFileSync(f, b64, 'base64')`
+  / `readFileSync(f, 'base64')`): works.
+- Binary write/read roundtrip (ArrayBuffer, no encoding): **works**, but the returned
+  buffer fails `instanceof ArrayBuffer` — it is created in a different JS realm
+  (`constructor.name === 'ArrayBuffer'`, `byteLength` correct, `new Uint8Array(buf)` works).
+  **Never use `instanceof ArrayBuffer` in mini program code**; use `byteLength`/`constructor.name`
+  or `ArrayBuffer.isView` checks instead.
+
+## Fonts (`wx.loadFontFace`)
+
+- Package-relative sources (`url("/assets/x.ttf")`, relative paths): **fail** with
+  `loadFontFace:fail createDownloadTask:fail invalid url`. Fonts inside the mini program
+  package cannot be referenced by path.
+- **data URIs work** (`url("data:font/ttf;base64,...")` — also `application/x-font-ttf` and
+  `font/truetype` mime variants), with `global: true` and no `scopes`. This is the only
+  working offline approach: font bytes must be inlined into the JS bundle as base64.
+  Verified the font actually applies: canvas `measureText` width with the loaded family
+  differs from the fallback (106.24 vs 103.0 for the same string at 20px).
+- Files written to `wx.env.USER_DATA_PATH` also load (`url("http://usr/probe-font.ttf")` ok),
+  but package asset bytes are not readable at runtime, so this is only useful for
+  downloaded fonts.
+
+## Device / window info
+
+- `wx.getWindowInfo()`: `safeArea` is a **rect** (`{top,left,right,bottom,width,height}` —
+  bottom/right are coordinates, not insets). Insets: `bottom inset = screenHeight - safeArea.bottom`
+  (e.g. 844-810=34), `top inset = safeArea.top` (47), plus `statusBarHeight`, `screenTop`, `pixelRatio`.
+- `wx.getDeviceInfo()`: in the simulator `platform` is **`devtools`**, `brand: "devtools"`.
+- `wx.getAppBaseInfo()`: `{ SDKVersion, language, version, host: { env: "WeChat" }, ... }`.
+
+## Vibration
+
+- `wx.vibrateShort` succeeds for `heavy`/`medium`/`light` **and invalid types** in the
+  simulator — no parameter validation there. `wx.vibrateLong` ok.
+
+## Media picker (`wx.chooseMedia`)
+
+- API exists (`wx.canIUse` true), but in the simulator calls never invoke success/fail
+  callbacks (observed `timeout-no-callback` even for invalid `mediaType`/`sourceType`/`count: 0`).
+  Field semantics **unverified** — currently implemented per official docs. `wx.chooseImage`
+  also exists as a fallback.
+
+## Offscreen canvas (`wx.createOffscreenCanvas({ type: '2d', width, height })`)
+
+- Has `width`/`height` props, `getContext('2d')` (with `ctx.canvas` back-ref),
+  `toDataURL()` (produces `data:image/png;base64,...`), `createImage`,
+  `requestAnimationFrame`/`cancelAnimationFrame`. **No `convertToBlob`.**
+
+## Navigation
+
+- `getCurrentPages()[].route` has **no leading slash** (e.g. `pages/probe/index`);
+  `.options` is the query object.
+- **Query values in `options` are NOT percent-decoded**: opening
+  `/pages/x/index?x=hello%20world&sym=%2B` yields `options.x === "hello%20world"`.
+  Routers must `decodeURIComponent` values themselves; failing to do so double-encodes
+  when values are re-used.
+- Page stack cap: `navigateTo` fails with `navigateTo:fail webview count limit exceed`
+  once the stack reaches **10 pages**. `redirectTo` at the cap is the correct fallback.
+- `navigateBack({ delta })` with an oversized delta silently unwinds to the first page;
+  at the root it fails with `navigateBack:fail cannot navigate back at first page.`.
+- `navigateTo` to a **tabBar page fails** (`can not navigateTo a tabbar page`);
+  `switchTab` to a non-tabBar page fails (`can not switch to no-tabBar page`).
+- **`switchTab` drops the query string entirely** (target page `options` is `{}`) —
+  passing params to tab pages needs a side channel (e.g. a module-level stash).
+- **`reLaunch` preserves the query even for tabBar pages** (`options.y === "2"` observed)
+  and resets the stack to length 1 — an alternative when params must reach a tab page.
+- `redirectTo` replaces the top page, keeping stack length.
+- `wx.setNavigationBarTitle` called in `onLoad` applies correctly (visually verified).
+
+## app.json tabBar
+
+- Compiles and renders without `iconPath`/`selectedIconPath` (icons are optional).
+  Icon byte/size constraints unverified.
+
+## Layout architecture findings (PawDays real-app verification)
+
+Verified with the real PawDays app (12 routes) in the same simulator:
+
+- **The page root must be viewport-constrained.** `page { height: 100% }` alone is not
+  enough: the RN root view's `flex: 1` is meaningless because `<page>` is not a flex
+  container, so the root grows with content, the page scrolls instead of inner
+  scroll-views, and `position: absolute; bottom: N` elements (floating tab bars) anchor
+  to the bottom of the *document* instead of the viewport. Fix: pages wrap their tree in
+  `<view class="rnw-root">` with `height: 100%; display: flex; flex-direction: column;
+  position: relative; overflow: hidden`. After the fix the page no longer scrolls
+  (verified: `pageScrollTo` is a no-op), scroll-views scroll internally, and the floating
+  tab bar stays fixed at the viewport bottom.
+- **Segment components must NOT use that wrapper.** `virtualHost` segment hosts have no
+  box; a `height: 100%; overflow: hidden` wrapper inside segments collapses or clips all
+  deep content (observed: card backgrounds rendered, all inner content invisible).
+  Pages and segment components therefore use different WXML wrappers.
+- Real tap on a card navigated correctly: `pages/index/index` → `pages/widget/_id_`
+  with `options.id === "photo_frame"` (dynamic route param passed encoded; decoded
+  by the router runtime).
+- Template cards, lucide SVG icons (rendered as data-URI background images), the custom
+  animated tab bar, font rendering, and windowed FlatList rows all render correctly in
+  the real simulator.
+- Console showed only one app-level warning (`ThemeChange` listener count), no JS errors.
+
+- **webp images render correctly** in `<image>` components, including alpha channels
+  (verified with the PawDays hero cat PNG converted to webp: renders with transparency intact).
+  JPEG/PNG recompression and webp conversion are available via the `optimizeImages` build option.
+
+- **bindlongpress suppresses tap.** With `bindlongpress` present on an element, any press
+  held longer than ~350-500ms fires `longpress` and the `tap` event is never delivered —
+  even when nothing handles the long press. Because the templates bind events uniformly,
+  this made every slow press dead across the whole app. Fix: long presses are detected in
+  JS (touchstart + 500ms timer), the template no longer binds `longpress` natively, and a
+  tap is only suppressed when a long press actually fired on that node. Verified in the
+  simulator: a 1s hold on a filter chip now still applies the filter.
+- **automation x/y taps are unreliable** in this DevTools version: coordinate taps on
+  `.rnw-root` produced no events at all, while selector taps (by id or
+  `tag[data-node-id="N"]`) synthesize correct touches. Attribute selectors work for the
+  automation tap action but not inside `wx.createSelectorQuery`.
+- **Rebuilt output is not hot-reloaded reliably**: after overwriting the dist files the
+  simulator kept running the previous build until the project was closed and reopened.

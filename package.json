@@ -3,23 +3,39 @@
   "version": "0.1.0",
   "description": "A React Native compatibility layer for WeChat Mini Programs",
   "type": "module",
-  "engines": { "node": "^20.19.0 || >=22.12.0" },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "types": "./src/index.d.ts",
   "exports": {
-    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
     "./web": "./src/web.js"
   },
-  "bin": { "react-native-weapp": "./bin/react-native-weapp.mjs" },
-  "files": ["bin", "src"],
+  "bin": {
+    "react-native-weapp": "./bin/react-native-weapp.mjs"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
   "scripts": {
     "build:example": "node bin/react-native-weapp.mjs weapp.config.mjs",
     "build:components": "node bin/react-native-weapp.mjs weapp.components.config.mjs",
+    "build:showcase": "node bin/react-native-weapp.mjs weapp.showcase.config.mjs",
     "test": "node --test test/*.test.mjs"
   },
-  "peerDependencies": { "react": "19.3.0" },
+  "peerDependencies": {
+    "react": "19.3.0"
+  },
   "dependencies": {
     "react-reconciler": "0.34.0",
     "rolldown": "1.2.19"
   },
-  "devDependencies": { "jsdom": "27.2.0" }
+  "devDependencies": {
+    "jsdom": "27.2.0",
+    "sharp": "0.35.5"
+  }
 }

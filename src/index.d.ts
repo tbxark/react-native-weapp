@@ -103,6 +103,9 @@ export interface TextInputProps extends Omit<ViewProps, 'children'> {
   enterKeyHint?: string;
   maxLength?: number;
   autoFocus?: boolean;
+  /** `false` keeps the keyboard open after the return key (WeChat `confirm-hold`). */
+  blurOnSubmit?: boolean;
+  submitBehavior?: 'submit' | 'blurAndSubmit' | 'newline';
   onChangeText?: (text: string) => void;
   onChange?: (event: TextInputEvent) => void;
   onFocus?: (event: TextInputEvent) => void;
@@ -345,4 +348,108 @@ export function useAnimatedValue(initial: number): AnimatedValueNode;
 export const Platform: {
   OS: 'weapp';
   select<T>(options: { weapp?: T; native?: T; default?: T; ios?: T; android?: T; web?: T }): T | undefined;
+  Version: string;
+  isPad: false;
+  isTV: false;
+  isTesting: false;
+  isDisableAnimations: false;
+  constants: { reactNativeVersion: { major: number; minor: number; patch: number }; systemName: 'weapp' };
 };
+
+export namespace Image {
+  export function resolveAssetSource(source: ImageSource | readonly ImageSource[] | string | number): ImageSource & { scale: number };
+  export function getSize(uri: string, success: (width: number, height: number) => void, failure?: (error: Error) => void): void;
+  export function getSizeWithHeaders(uri: string, headers: Record<string, string>, success: (width: number, height: number) => void, failure?: (error: Error) => void): void;
+  export function prefetch(uri: string): Promise<boolean>;
+  export function queryCache(): Promise<Record<string, unknown>>;
+  export function abortPrefetch(): void;
+}
+
+export const Linking: {
+  openURL(url: string): Promise<void>;
+  canOpenURL(url: string): Promise<boolean>;
+  getInitialURL(): Promise<string | null>;
+  addEventListener(type: string, listener: (event: { url: string }) => void): { remove(): void };
+  openSettings(): Promise<void>;
+};
+export const Share: {
+  sharedAction: 'sharedAction';
+  dismissedAction: 'dismissedAction';
+  share(content: { message?: string; url?: string; title?: string }): Promise<{ action: 'sharedAction' }>;
+};
+export function processColor(color: unknown): number | null | undefined;
+export function PlatformColor(...names: string[]): { semantic: string[] };
+export const AppRegistry: {
+  registerComponent(name: string, getter: () => ComponentType<Record<string, unknown>>): string;
+  getAppKeys(): string[];
+  runApplication(): void;
+  unmountApplicationComponentAtRootTag(): void;
+};
+export const NativeModules: Record<string, unknown>;
+export const LogBox: { ignoreLogs(): void; ignoreAllLogs(): void; install(): void; uninstall(): void };
+export const UIManager: { measure(): void; measureInWindow(): void; setLayoutAnimationEnabledExperimental(): void };
+export function findNodeHandle(component: unknown): null;
+export const I18nManager: {
+  isRTL: false;
+  doLeftAndRightSwapInRTL: false;
+  allowRTL(): void;
+  forceRTL(): void;
+  swapLeftAndRightInRTL(): void;
+  getConstants(): { isRTL: false; doLeftAndRightSwapInRTL: false };
+};
+export const AccessibilityInfo: {
+  isReduceMotionEnabled(): Promise<boolean>;
+  isScreenReaderEnabled(): Promise<boolean>;
+  isBoldTextEnabled(): Promise<boolean>;
+  isGrayscaleEnabled(): Promise<boolean>;
+  isInvertColorsEnabled(): Promise<boolean>;
+  isReduceTransparencyEnabled(): Promise<boolean>;
+  addEventListener(type: string, listener: (value: boolean) => void): { remove(): void };
+  announceForAccessibility(message: string): void;
+  setAccessibilityFocus(tag: number): void;
+};
+export const BackHandler: {
+  addEventListener(type: 'hardwareBackPress', listener: () => boolean | undefined): { remove(): void };
+  exitApp(): void;
+  removeEventListener(): void;
+};
+export const InteractionManager: {
+  runAfterInteractions<T>(task: () => T): { then<U>(resolve: (value: T) => U): Promise<U>; done(resolve: (value: T) => unknown): Promise<unknown>; cancel(): void };
+  createInteractionHandle(): number;
+  clearInteractionHandle(handle: number): void;
+};
+export const LayoutAnimation: {
+  configureNext(config: unknown, onAnimationDidEnd?: () => void): void;
+  create(duration: number, type: string, property?: string): { duration: number; type: string; property?: string };
+  Presets: Record<'easeInEaseOut' | 'linear' | 'spring', unknown>;
+  Types: Record<'spring' | 'linear' | 'easeInEaseOut', string>;
+  Properties: Record<'opacity' | 'scaleX' | 'scaleY' | 'scaleXY', string>;
+  easeInEaseOut(): void;
+  linear(): void;
+  spring(): void;
+};
+export const PermissionsAndroid: {
+  PERMISSIONS: Record<string, string>;
+  RESULTS: { GRANTED: 'granted'; DENIED: 'denied'; NEVER_ASK_AGAIN: 'never_ask_again' };
+  request(permission: string): Promise<'granted'>;
+  check(permission: string): Promise<boolean>;
+  requestMultiple(permissions: string[]): Promise<Record<string, string>>;
+};
+export const ActionSheetIOS: {
+  showActionSheetWithOptions(options: { options: string[]; title?: string; cancelButtonIndex?: number }, callback: (index: number) => void): void;
+};
+export class NativeEventEmitter {
+  addListener(type: string, listener: (...args: unknown[]) => void): { remove(): void };
+  emit(type: string, ...args: unknown[]): void;
+  removeAllListeners(type: string): void;
+}
+export const DeviceEventEmitter: NativeEventEmitter;
+export const TurboModuleRegistry: {
+  get(name: string): null;
+  getEnforcing(name: string): never;
+};
+export function requireNativeComponent<T = ViewProps>(name: string): ComponentType<T>;
+export function codegenNativeComponent<T = ViewProps>(name: string): ComponentType<T>;
+export const DevSettings: { addMenuItem(title: string, handler?: () => void): void; reload(): void };
+export const Settings: { get(key: string): null; set(values: Record<string, unknown>): void; watchKeys(keys: string[], callback: () => void): number; clearWatch(id: number): void };
+export function unstable_batchedUpdates<T, A>(callback: (argument: A) => T, argument: A): T;

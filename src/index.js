@@ -1,4 +1,10 @@
 export { StyleSheet } from './styles.js';
+export {
+  Linking, Share, processColor, PlatformColor, AppRegistry, NativeModules, LogBox, UIManager, findNodeHandle,
+  I18nManager, AccessibilityInfo, BackHandler, InteractionManager, LayoutAnimation, PermissionsAndroid, ActionSheetIOS,
+  DeviceEventEmitter, NativeEventEmitter, TurboModuleRegistry, requireNativeComponent, codegenNativeComponent,
+  DevSettings, Settings, unstable_batchedUpdates,
+} from './rn-extra.js';
 export { Dimensions, useWindowDimensions, PixelRatio, Alert, Keyboard, Appearance, useColorScheme, Vibration, ToastAndroid, AppState } from './apis.js';
 export { Animated, Easing, useAnimatedValue } from './animated.js';
 export {
@@ -20,6 +26,13 @@ export const Platform = {
   OS: 'weapp',
   select(options) {
     if (Object.prototype.hasOwnProperty.call(options, 'weapp')) return options.weapp;
+    if (Object.prototype.hasOwnProperty.call(options, 'native')) return options.native;
     return options.default;
   },
+  Version: typeof wx === 'undefined' ? '0' : wx.getAppBaseInfo?.().SDKVersion ?? '0',
+  isPad: false,
+  isTV: false,
+  isTesting: false,
+  isDisableAnimations: false,
+  constants: { reactNativeVersion: { major: 0, minor: 88, patch: 0 }, systemName: 'weapp' },
 };

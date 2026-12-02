@@ -4,17 +4,39 @@ import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
-import { pageTemplate } from './template.js';
+import { stubModuleCode } from './stub.js';
+import { defaultExcludes, shimMap } from './shims/index.js';
+import { entrySource, segmentEntrySource, templatesSource } from './template.js';
+import { scanAppDir } from './router/scan.js';
 
 const require = createRequire(import.meta.url);
 const components = fileURLToPath(new URL('./index.js', import.meta.url));
 const pageRuntime = fileURLToPath(new URL('./page.js', import.meta.url));
 const webRuntime = fileURLToPath(new URL('./web-runtime.js', import.meta.url));
 const segmentRuntime = fileURLToPath(new URL('./segments.js', import.meta.url));
+const rnInternals = fileURLToPath(new URL('./rn-internals.js', import.meta.url));
+const routerPageRuntime = fileURLToPath(new URL('./router/page.js', import.meta.url));
+const routerRuntime = fileURLToPath(new URL('./router/router.js', import.meta.url));
 const generatedMarker = '.react-native-weapp';
 const namePattern = /^[\w-]+$/;
 const pagePattern = /^pages\/[\w-]+(?:\/[\w-]+)+$/;
 const imagePattern = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+const fontPattern = /\.(ttf|otf|woff2?)$/i;
+const hostTags = ['view', 'text', 'image', 'input', 'textarea', 'button', 'switch', 'progress', 'scroll-view'];
+
+function appWxss() {
+  return [
+    'page { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 14px; color: #000; }',
+    ...hostTags.map((tag) => `${tag} { box-sizing: border-box; }`),
+    'input, textarea, button { font-family: inherit; font-size: inherit; }',
+    '.rnw-root { height: 100%; display: flex; flex-direction: column; position: relative; overflow: hidden; box-sizing: border-box; }',
+    ...hostTags.map((tag) => `.rnw-pe-none ${tag} { pointer-events: none !important; }`),
+    ...hostTags.map((tag) => `.rnw-box-none ${tag} { pointer-events: auto; }`),
+    ...hostTags.map((tag) => `.rnw-box-only ${tag} { pointer-events: none !important; }`),
+    '@keyframes rn-weapp-spin { to { transform: rotate(360deg); } }',
+    '',
+  ].join('\n');
+}
 
 function json(file, contents) {
   return writeFile(file, `${JSON.stringify(contents, null, 2)}\n`);
@@ -57,14 +79,190 @@ async function installOutput(project, output, staging) {
   }
 }
 
-function imagesPlugin(project, prefix) {
+
+const rnInternalExports = new Map(Object.entries({
+  'Libraries/Utilities/codegenNativeComponent': 'codegenNativeComponent',
+  'Libraries/ReactNative/requireNativeComponent': 'requireNativeComponent',
+  'Libraries/Components/TextInput/TextInputState': 'TextInputState',
+  'Libraries/ReactNative/AppContainer': 'AppContainer',
+  'Libraries/Pressability/PressabilityDebug': 'PressabilityDebug',
+  'Libraries/Utilities/Platform': 'Platform',
+  'Libraries/StyleSheet/StyleSheet': 'StyleSheet',
+  'Libraries/Utilities/useColorScheme': 'useColorScheme',
+  'Libraries/Utilities/Dimensions': 'Dimensions',
+  'Libraries/Components/View/View': 'View',
+  'Libraries/Text/Text': 'Text',
+  'Libraries/Image/Image': 'Image',
+  'Libraries/Utilities/PixelRatio': 'PixelRatio',
+  'Libraries/Utilities/Appearance': 'Appearance',
+  'Libraries/Components/Keyboard/Keyboard': 'Keyboard',
+  'Libraries/Animated/Animated': 'Animated',
+  'Libraries/Animated/Easing': 'Easing',
+}));
+const fixedAliases = new Set(['react-native', 'react', 'react/jsx-runtime', 'react/jsx-dev-runtime']);
+
+function stubId(name) {
+  return `\0react-native-weapp-stub:${name}`;
+}
+
+function barePackageName(value) {
+  return !value.includes('/') || /^@[^/]+\/[^/]+$/.test(value);
+}
+
+function pathWithoutExtension(value) {
+  return value.replace(/\\/g, '/').replace(/\.(?:tsx?|jsx?|json)$/i, '');
+}
+
+function specifierMatch(rule, source) {
+  if (rule.endsWith('/')) return source.startsWith(rule);
+  return source === rule || source.startsWith(`${rule}/`);
+}
+
+function pathMatch(rule, resolved) {
+  if (!resolved || barePackageName(rule)) return false;
+  const wanted = pathWithoutExtension(rule);
+  const actual = pathWithoutExtension(resolved);
+  return actual === wanted || actual.endsWith(`/${wanted}`);
+}
+
+function exclusionMatch(rule, source, resolved) {
+  if (rule instanceof RegExp) return rule.test(source) || (resolved ? rule.test(resolved) : false);
+  return specifierMatch(rule, source) || pathMatch(rule, resolved);
+}
+
+function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAliases = {} }) {
+  const aliasEntries = Object.entries(alias);
+  return {
+    name: 'react-native-weapp-module-policy',
+    async resolveId(source, importer) {
+      const deep = /^react-native\/(Libraries|src)\//.test(source) || source === 'react-native/index';
+      if (deep) {
+        const path = source.slice('react-native/'.length);
+        if (path === 'index') return { id: components };
+        const exportName = rnInternalExports.get(path);
+        if (exportName) return { id: `\0react-native-weapp-rn-internal:${path}` };
+        if (!unknownDeep.has(path)) {
+          unknownDeep.add(path);
+          console.warn(`[react-native-weapp] stubbed React Native internal import: react-native/${path}`);
+        }
+        return { id: stubId(`react-native/${path}`) };
+      }
+
+      const aliasHit = aliasEntries.find(([key]) => specifierMatch(key, source));
+      if (aliasHit) {
+        const [key, target] = aliasHit;
+        if (target === false) return { id: stubId(source) };
+        const rest = source.slice(key.length);
+        const aliased = `${target}${rest}`;
+        const resolvedTarget = /^(?:\.{1,2})?\//.test(aliased) ? resolve(cwd, aliased) : aliased;
+        const resolved = await this.resolve(resolvedTarget, importer, { skipSelf: true });
+        if (resolved) return resolved;
+        return { id: resolvedTarget };
+      }
+      if (Object.prototype.hasOwnProperty.call(shimAliases, source)) {
+        return { id: shimAliases[source] };
+      }
+
+      if (exclude.some((rule) => rule instanceof RegExp ? rule.test(source) : exclusionMatch(rule, source))) {
+        return { id: stubId(source) };
+      }
+      const resolved = await this.resolve(source, importer, { skipSelf: true });
+      if (resolved?.id && exclude.some((rule) => exclusionMatch(rule, source, resolved.id))) {
+        return { id: stubId(source) };
+      }
+      return null;
+    },
+    load(id) {
+      if (id.startsWith('\0react-native-weapp-stub:')) {
+        return { code: stubModuleCode(id.slice('\0react-native-weapp-stub:'.length)), moduleType: 'js' };
+      }
+      if (id.startsWith('\0react-native-weapp-rn-internal:')) {
+        const path = id.slice('\0react-native-weapp-rn-internal:'.length);
+        const exportName = rnInternalExports.get(path);
+        return { code: `module.exports = require(${JSON.stringify(rnInternals)}).${exportName};`, moduleType: 'js' };
+      }
+    },
+  };
+}
+
+function parseDotenv(text) {
+  const values = {};
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([\w.]+)\s*=\s*(.*)\s*$/.exec(line);
+    if (!match || match[1].startsWith('#')) continue;
+    let value = match[2];
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+    else value = value.replace(/\s+#.*$/, '');
+    values[match[1]] = value;
+  }
+  return values;
+}
+
+async function environmentDefines(cwd, enabled) {
+  const defines = { 'process.env.NODE_ENV': '"production"' };
+  if (!enabled) return defines;
+  defines['process.env'] = '{}';
+  defines.__DEV__ = 'false';
+  const files = ['.env', '.env.local'];
+  const values = {};
+  for (const file of files) {
+    const text = await readFile(join(cwd, file), 'utf8').catch(() => '');
+    Object.assign(values, parseDotenv(text));
+  }
+  for (const [key, value] of Object.entries(values)) {
+    if (key.startsWith('EXPO_PUBLIC_') && process.env[key] === undefined) defines[`process.env.${key}`] = JSON.stringify(String(value));
+  }
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith('EXPO_PUBLIC_')) defines[`process.env.${key}`] = JSON.stringify(String(value));
+  }
+  return defines;
+}
+
+const fontMimes = { '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff': 'font/woff', '.woff2': 'font/woff2' };
+
+let sharpLoader;
+function loadSharp(cwd) {
+  sharpLoader ??= (async () => {
+    try {
+      return createRequire(resolve(cwd, 'package.json'))('sharp');
+    } catch {
+      try {
+        return (await import('sharp')).default;
+      } catch {
+        throw new Error('optimizeImages requires the optional sharp dependency. Install it in your project with: npm install -D sharp');
+      }
+    }
+  })();
+  return sharpLoader;
+}
+
+const optimizablePattern = /\.(png|jpe?g)$/i;
+
+async function optimizeImage(buffer, extension, optimize, cwd) {
+  if (!optimize || !optimizablePattern.test(extension)) return { buffer, extension };
+  const sharp = await loadSharp(cwd);
+  const quality = optimize.quality ?? 80;
+  if (optimize.format === 'webp') return { buffer: await sharp(buffer).webp({ quality }).toBuffer(), extension: '.webp' };
+  if (extension === '.png') return { buffer: await sharp(buffer).png({ compressionLevel: 9, palette: true, quality }).toBuffer(), extension };
+  return { buffer: await sharp(buffer).jpeg({ quality: Math.min(quality, 85), mozjpeg: true }).toBuffer(), extension };
+}
+
+function imagesPlugin(project, prefix, optimize, cwd) {
   return {
     name: 'react-native-weapp-images',
     async load(id) {
-      if (!imagePattern.test(id)) return;
-      const image = await readFile(id);
+      if (!imagePattern.test(id) && !fontPattern.test(id)) return;
+      const raw = await readFile(id);
+      const sourceExtension = extname(id).toLowerCase();
+      // Fonts must be inlined: wx.loadFontFace rejects package-relative paths
+      // (verified in DevTools) but accepts data URIs. See docs/wx-api-verification.md.
+      if (fontPattern.test(id)) {
+        const mime = fontMimes[sourceExtension] ?? 'font/ttf';
+        if (raw.length > 200 * 1024) console.warn(`[react-native-weapp] font ${basename(id)} is ${Math.round(raw.length / 1024)}KB; inlining it as base64 adds ~${Math.round(raw.length * 4 / 3 / 1024)}KB to the JS bundle`);
+        return { code: `module.exports = "data:${mime};base64,${raw.toString('base64')}"`, moduleType: 'js' };
+      }
+      const { buffer: image, extension } = await optimizeImage(raw, sourceExtension, optimize, cwd);
       const hash = createHash('sha256').update(image).digest('hex').slice(0, 12);
-      const extension = extname(id).toLowerCase();
       const filename = `${hash}-${basename(id, extname(id)).replace(/[^\w-]/g, '-')}${extension}`;
       await mkdir(join(project, 'assets'), { recursive: true });
       await writeFile(join(project, 'assets', filename), image);
@@ -73,7 +271,26 @@ function imagesPlugin(project, prefix) {
   };
 }
 
-function bundleConfig({ cwd, input, project, platform, assetPrefix, constants }) {
+const routerManifestSpecifier = 'react-native-weapp:router-manifest';
+const emptyManifest = { routes: [], notFound: null, tabs: [] };
+
+function routerManifestPlugin(manifest) {
+  const jsonText = JSON.stringify(manifest ?? emptyManifest);
+  return {
+    name: 'react-native-weapp-router-manifest',
+    resolveId(source) {
+      if (source === routerManifestSpecifier) return { id: '\0react-native-weapp:router-manifest' };
+      return null;
+    },
+    load(id) {
+      if (id === '\0react-native-weapp:router-manifest') {
+        return { code: `import { setManifest } from ${JSON.stringify(routerRuntime)};\nconst manifest = ${jsonText};\nsetManifest(manifest);\nexport default manifest;\n`, moduleType: 'js' };
+      }
+    },
+  };
+}
+
+function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, alias, exclude, unknownDeep, missingExports, shimAliases, manifest, optimizeImages }) {
   return {
     cwd,
     input,
@@ -81,7 +298,7 @@ function bundleConfig({ cwd, input, project, platform, assetPrefix, constants })
     transform: { jsx: 'react-jsx', target: 'es2018', define: { 'process.env.NODE_ENV': '"production"', ...constants } },
     resolve: {
       mainFields: ['module', 'main'],
-      extensions: ['.weapp.tsx', '.weapp.ts', '.weapp.jsx', '.weapp.js', '.tsx', '.ts', '.jsx', '.js', '.json'],
+      extensions: ['.weapp.tsx', '.weapp.ts', '.weapp.jsx', '.weapp.js', '.native.tsx', '.native.ts', '.native.jsx', '.native.js', '.tsx', '.ts', '.jsx', '.js', '.json'],
       alias: {
         'react-native': components,
         'react/jsx-dev-runtime': require.resolve('react/jsx-dev-runtime'),
@@ -89,26 +306,53 @@ function bundleConfig({ cwd, input, project, platform, assetPrefix, constants })
         react: require.resolve('react'),
       },
     },
-    plugins: [imagesPlugin(project, assetPrefix)],
+    shimMissingExports: true,
+    plugins: [modulePolicyPlugin({ cwd, alias, exclude, unknownDeep, shimAliases }), imagesPlugin(project, assetPrefix, optimizeImages, cwd), routerManifestPlugin(manifest)],
     onwarn(warning, warn) {
-      if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(warning.message);
+      if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(`${warning.message} (add it to \`alias\` or \`exclude\` if it is native-only)`);
+      if ((warning.code === 'IMPORT_IS_UNDEFINED' || warning.code === 'MISSING_EXPORT' || warning.code === 'SHIMMED_EXPORT') && /react-native|src\/index\.js/.test(warning.message)) {
+        const matches = [...warning.message.matchAll(/["']([A-Za-z_$][\w$]*)["']/g)].map((match) => match[1]);
+        for (const name of matches) if (name !== 'react-native' && !name.includes('/')) missingExports.add(name);
+        return;
+      }
+      if (warning.code === 'PARSE_ERROR' && /Flow is not supported/.test(warning.message)) {
+        throw new Error(`${warning.message}\nThis package ships Flow-typed source. Add it to \`alias\` (with a shim) or \`exclude\` in your weapp config.`);
+      }
       warn(warning);
     },
   };
 }
 
-async function writeProject({ project, staging, cwd, pages, projectName, appid, window, unit, rpxRatio }) {
+
+async function writeBundle(bundle, options) {
+  try {
+    await bundle.write(options);
+  } catch (error) {
+    const text = [error?.message, ...(error?.errors ?? []).map((item) => item?.message)].filter(Boolean).join('\n');
+    if (text.includes('Flow is not supported')) {
+      throw new Error(`${error.message}\nThis package ships Flow-typed source. Add it to \`alias\` (with a shim) or \`exclude\` in your weapp config.`);
+    }
+    throw error;
+  } finally {
+    await bundle.close();
+  }
+}
+
+async function writeProject({ project, staging, cwd, pages, projectName, appid, window, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, expoDefines, routeData, manifest, tabBar, optimizeImages }) {
   await mkdir(project);
   const entryFiles = {};
-  const template = pageTemplate();
+  const template = entrySource();
+  const segmentTemplate = segmentEntrySource();
   const segmentEntry = join(staging, 'segment-entry.js');
   const segmentComponent = join(project, 'components/rn-segment/index');
   await mkdir(dirname(segmentComponent), { recursive: true });
+  await mkdir(join(project, 'templates'), { recursive: true });
+  await writeFile(join(project, 'templates/node.wxml'), templatesSource());
   await Promise.all([
     writeFile(segmentEntry, `import { createSegmentComponent } from ${JSON.stringify(segmentRuntime)};
 Component(createSegmentComponent());
 `),
-    writeFile(`${segmentComponent}.wxml`, template),
+    writeFile(`${segmentComponent}.wxml`, segmentTemplate),
     json(`${segmentComponent}.json`, { component: true, usingComponents: { 'rn-segment': '/components/rn-segment/index' } }),
   ]);
   entryFiles['components/rn-segment/index'] = segmentEntry;
@@ -116,42 +360,65 @@ Component(createSegmentComponent());
     const entryFile = join(staging, `entry-${Object.keys(entryFiles).length}.js`);
     const page = join(project, route);
     await mkdir(dirname(page), { recursive: true });
+    let entryCode;
+    const data = routeData?.get(route);
+    if (data) {
+      const record = JSON.stringify({ name: data.record.name, pattern: data.record.pattern, segments: data.record.segments, page: data.record.page, notFound: !!data.record.notFound });
+      const layoutImports = data.record.layouts.map((layout, index) => `import Layout${index} from ${JSON.stringify(layout)};`).join('\n');
+      const layoutList = data.record.layouts.map((layout, index) => `Layout${index}`).join(',');
+      entryCode = `import Screen from ${JSON.stringify(data.record.file)};\n${layoutImports}\nimport 'react-native-weapp:router-manifest';\nimport { createRoutePage } from ${JSON.stringify(routerPageRuntime)};\nPage(createRoutePage({ route: ${record}, layouts: [${layoutList}], Screen }));\n`;
+    } else {
+      entryCode = `import Screen from ${JSON.stringify(resolve(cwd, entry))};\nimport { createPage } from ${JSON.stringify(pageRuntime)};\nPage(createPage(Screen));\n`;
+    }
     await Promise.all([
-      writeFile(entryFile, `import Screen from ${JSON.stringify(resolve(cwd, entry))};\nimport { createPage } from ${JSON.stringify(pageRuntime)};\nPage(createPage(Screen));\n`),
+      writeFile(entryFile, entryCode),
       writeFile(`${page}.wxml`, template),
       json(`${page}.json`, { usingComponents: { 'rn-segment': '/components/rn-segment/index' } }),
     ]);
     entryFiles[route] = entryFile;
   }
 
-  const bundle = await rolldown(bundleConfig({ cwd, input: entryFiles, project, platform: 'neutral', assetPrefix: '/assets/', constants: { __RN_WEAPP_UNIT__: JSON.stringify(unit), __RN_WEAPP_RPX_RATIO__: JSON.stringify(rpxRatio) } }));
-  try {
-    await bundle.write({ dir: project, entryFileNames: '[name].js', chunkFileNames: 'chunks/[name]-[hash].js', format: 'cjs', minify: true });
-  } finally {
-    await bundle.close();
-  }
+  const constants = {
+    ...await environmentDefines(cwd, env),
+    ...expoDefines,
+    ...Object.fromEntries(Object.entries(define ?? {}).map(([key, value]) => [key, JSON.stringify(value) ?? 'undefined'])),
+    __RN_WEAPP_UNIT__: JSON.stringify(unit),
+    __RN_WEAPP_RPX_RATIO__: JSON.stringify(rpxRatio),
+  };
+  const bundle = await rolldown(bundleConfig({ cwd, input: entryFiles, project, platform: 'neutral', assetPrefix: '/assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, manifest, optimizeImages }));
+  await writeBundle(bundle, { dir: project, entryFileNames: '[name].js', chunkFileNames: 'chunks/[name]-[hash].js', format: 'cjs', minify: true });
 
   await Promise.all([
     writeFile(join(project, 'app.js'), 'App({});\n'),
-    writeFile(join(project, 'app.wxss'), 'page { height: 100%; }\n@keyframes rn-weapp-spin { to { transform: rotate(360deg); } }\n'),
-    json(join(project, 'app.json'), { pages: pages.map(([route]) => route), window }),
+    writeFile(join(project, 'app.wxss'), appWxss()),
+    json(join(project, 'app.json'), { pages: pages.map(([route]) => route), window, ...(tabBar ? { tabBar } : {}) }),
     json(join(project, 'project.config.json'), { appid, projectname: projectName, compileType: 'miniprogram' }),
     writeFile(join(project, generatedMarker), ''),
   ]);
 }
 
-async function writeWebProject({ project, staging, cwd, pages, title }) {
+async function writeWebProject({ project, staging, cwd, pages, title, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, expoDefines, routeData, manifest, optimizeImages }) {
   await mkdir(project);
   const entryFile = join(staging, 'web-entry.js');
-  const imports = pages.map(([, entry], index) => `import Page${index} from ${JSON.stringify(resolve(cwd, entry))};`).join('\n');
-  const routes = pages.map(([route], index) => `${JSON.stringify(route)}: Page${index}`).join(',');
-  await writeFile(entryFile, `${imports}\nimport { start } from ${JSON.stringify(webRuntime)};\nstart({${routes}}, ${JSON.stringify(pages[0][0])});\n`);
-  const bundle = await rolldown(bundleConfig({ cwd, input: { app: entryFile }, project, platform: 'browser', assetPrefix: 'assets/', constants: { __RN_WEAPP_UNIT__: '"px"', __RN_WEAPP_RPX_RATIO__: '2' } }));
-  try {
-    await bundle.write({ dir: project, entryFileNames: '[name].js', format: 'iife', minify: true, codeSplitting: false });
-  } finally {
-    await bundle.close();
-  }
+  const parts = pages.map(([route, entry], index) => {
+    const data = routeData?.get(route);
+    if (!data) return { route, code: `import Page${index} from ${JSON.stringify(resolve(cwd, entry))};`, name: `Page${index}` };
+    const record = JSON.stringify({ name: data.record.name, pattern: data.record.pattern, segments: data.record.segments, page: data.record.page, notFound: !!data.record.notFound });
+    const layoutImports = data.record.layouts.map((layout, layoutIndex) => `import L${index}x${layoutIndex} from ${JSON.stringify(layout)};`).join('\n');
+    const layoutList = data.record.layouts.map((layout, layoutIndex) => `L${index}x${layoutIndex}`).join(',');
+    return { route, code: `import Screen${index} from ${JSON.stringify(data.record.file)};\n${layoutImports}\nimport { createRouteScreen as createRouteScreen${index} } from ${JSON.stringify(routerPageRuntime)};\nconst Page${index} = createRouteScreen${index}({ route: ${record}, layouts: [${layoutList}], Screen: Screen${index} });`, name: `Page${index}` };
+  });
+  const imports = parts.map((item) => item.code).join('\n');
+  const routeMap = parts.map((item) => `${JSON.stringify(item.route)}: ${item.name}`).join(',');
+  await writeFile(entryFile, `${imports}\nimport 'react-native-weapp:router-manifest';\nimport { start } from ${JSON.stringify(webRuntime)};\nstart({${routeMap}}, ${JSON.stringify(pages[0][0])});\n`);
+  const constants = {
+    ...await environmentDefines(cwd, env),
+    ...Object.fromEntries(Object.entries(define ?? {}).map(([key, value]) => [key, JSON.stringify(value) ?? 'undefined'])),
+    __RN_WEAPP_UNIT__: '"px"',
+    __RN_WEAPP_RPX_RATIO__: '2',
+  };
+  const bundle = await rolldown(bundleConfig({ cwd, input: { app: entryFile }, project, platform: 'browser', assetPrefix: 'assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, manifest, optimizeImages }));
+  await writeBundle(bundle, { dir: project, entryFileNames: '[name].js', format: 'iife', minify: true, codeSplitting: false });
   await Promise.all([
     writeFile(join(project, 'index.html'), `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${escapeHtml(title)}</title><div id="root"></div><script src="app.js"></script>\n`),
     writeFile(join(project, generatedMarker), ''),
@@ -168,16 +435,48 @@ export async function buildWeapp(config, cwd) {
     web,
     unit = 'px',
     rpxRatio = 2,
+    alias = {},
+    exclude = [],
+    define = {},
+    env = true,
+    shims = true,
+    expoConfig,
+    router,
+    optimizeImages,
   } = config;
   const pages = Object.entries(pageEntries ?? {});
-  if (!pages.length || pages.some(([route, entry]) => !pagePattern.test(route) || typeof entry !== 'string' || !entry)) {
+  if (pages.some(([route, entry]) => !pagePattern.test(route) || typeof entry !== 'string' || !entry)) {
+    throw new Error('Pages must map WeChat page paths like "pages/index/index" to entry files.');
+  }
+  if (!pages.length && !router) {
     throw new Error('Configure at least one page as { "pages/index/index": "./src/App.tsx" }.');
+  }
+  if (router != null && (typeof router !== 'object' || Array.isArray(router) || typeof router.appDir !== 'string' || !router.appDir)) {
+    throw new Error('router must be an object with an appDir path relative to the configuration file.');
+  }
+  if (router?.tabBar != null && (typeof router.tabBar !== 'object' || !Array.isArray(router.tabBar.list))) {
+    throw new Error('router.tabBar must be an object with a list array.');
   }
   if (typeof outDir !== 'string' || !namePattern.test(outDir)) {
     throw new Error('outDir must be a directory name next to the configuration file.');
   }
   if (unit !== 'px' && unit !== 'rpx') throw new Error('unit must be "px" or "rpx".');
   if (typeof rpxRatio !== 'number' || !Number.isFinite(rpxRatio) || rpxRatio <= 0) throw new Error('rpxRatio must be a positive number.');
+  if (!alias || typeof alias !== 'object' || Array.isArray(alias)) throw new Error('alias must be an object.');
+  for (const [key, value] of Object.entries(alias)) {
+    if (fixedAliases.has(key)) throw new Error(`alias cannot override the fixed ${key} mapping.`);
+    if (value !== false && typeof value !== 'string') throw new Error('alias values must be paths, package specifiers, or false.');
+  }
+  if (!Array.isArray(exclude) || exclude.some((rule) => typeof rule !== 'string' && !(rule instanceof RegExp))) {
+    throw new Error('exclude must be an array of strings or RegExp objects.');
+  }
+  if (!define || typeof define !== 'object' || Array.isArray(define)) throw new Error('define must be an object.');
+  if (shims !== true && shims !== false && (typeof shims !== 'object' || Array.isArray(shims) || !shims)) throw new Error('shims must be true, false, or an object of per-package booleans.');
+  if (optimizeImages != null && optimizeImages !== true && (typeof optimizeImages !== 'object' || Array.isArray(optimizeImages))) throw new Error('optimizeImages must be true or an object with optional quality (1-100) and format ("keep" or "webp").');
+  if (optimizeImages && typeof optimizeImages === 'object') {
+    if (optimizeImages.quality != null && (typeof optimizeImages.quality !== 'number' || optimizeImages.quality < 1 || optimizeImages.quality > 100)) throw new Error('optimizeImages.quality must be between 1 and 100.');
+    if (optimizeImages.format != null && optimizeImages.format !== 'keep' && optimizeImages.format !== 'webp') throw new Error('optimizeImages.format must be "keep" or "webp".');
+  }
   const webOptions = web === true ? {} : web;
   const webOutDir = webOptions?.outDir ?? 'dist-web';
   if (web && (typeof webOptions !== 'object' || typeof webOutDir !== 'string' || !namePattern.test(webOutDir))) {
@@ -186,11 +485,91 @@ export async function buildWeapp(config, cwd) {
 
   const output = resolve(cwd, outDir);
   const webOutput = web ? resolve(cwd, webOutDir) : undefined;
+  if (webOutput && webOutput === output) {
+    throw new Error('web.outDir must be different from outDir, otherwise one build would overwrite the other.');
+  }
   const staging = await mkdtemp(join(cwd, '.react-native-weapp-'));
   let keepStaging = false;
   try {
-    await writeProject({ project: join(staging, 'project'), staging, cwd, pages, projectName, appid, window, unit, rpxRatio });
-    if (web) await writeWebProject({ project: join(staging, 'web'), staging, cwd, pages, title: webOptions.title ?? projectName });
+    const shimAliases = {};
+    if (shims) {
+      for (const [specifier, file] of Object.entries(shimMap)) {
+        if (shims === true || shims[specifier] !== false) shimAliases[specifier] = file;
+      }
+    }
+    const mergedExclude = [...defaultExcludes, ...exclude];
+    let expoConfigObject = {};
+    if (expoConfig && typeof expoConfig === 'object') expoConfigObject = expoConfig;
+    else if (typeof expoConfig === 'string') {
+      expoConfigObject = JSON.parse(await readFile(resolve(cwd, expoConfig), 'utf8'));
+    } else {
+      for (const candidate of [join(cwd, 'app.json'), join(cwd, '..', 'app.json')]) {
+        const text = await readFile(candidate, 'utf8').catch(() => '');
+        if (text) {
+          expoConfigObject = JSON.parse(text).expo ?? {};
+          break;
+        }
+      }
+    }
+    const expoDefines = {
+      __RN_WEAPP_EXPO_CONFIG__: JSON.stringify(expoConfigObject),
+      __RN_WEAPP_CUSTOM_NAV__: window?.navigationStyle === 'custom' ? 'true' : 'false',
+    };
+    const unknownDeep = new Set();
+    const missingExports = new Set();
+    let mergedPages = pages;
+    let routeData;
+    let manifest;
+    let tabBarConfig;
+    const pendingTabIcons = [];
+    if (router) {
+      const scanned = await scanAppDir(resolve(cwd, router.appDir), { initialRoute: router.initialRoute ?? '/' });
+      manifest = scanned.manifest;
+      routeData = new Map();
+      const routerPages = [];
+      for (const record of scanned.routes) {
+        routerPages.push([record.page, record.file]);
+        routeData.set(record.page, { record });
+      }
+      if (!routerPages.length) throw new Error(`No routes found in ${router.appDir}.`);
+      mergedPages = [...routerPages, ...pages];
+      if (router.tabBar) {
+        const tabIcons = [];
+        const list = router.tabBar.list.map((item, index) => {
+          const target = scanned.routes.find((route) => route.pattern === item.route);
+          if (!target) throw new Error(`router.tabBar route ${item.route} does not match any scanned route.`);
+          const entry = { text: item.text ?? target.name };
+          for (const key of ['iconPath', 'selectedIconPath']) {
+            if (!item[key]) continue;
+            const source = resolve(cwd, item[key]);
+            const filename = `tab-${index}-${basename(item[key]).replace(/[^\w.-]/g, '-')}`;
+            tabIcons.push([source, filename]);
+            entry[key] = `assets/tabbar/${filename}`;
+          }
+          entry.pagePath = target.page;
+          return entry;
+        });
+        pendingTabIcons.push(...tabIcons);
+        manifest.tabs = list.map((item) => item.pagePath);
+        tabBarConfig = {
+          ...(router.tabBar.color ? { color: router.tabBar.color } : {}),
+          ...(router.tabBar.selectedColor ? { selectedColor: router.tabBar.selectedColor } : {}),
+          ...(router.tabBar.backgroundColor ? { backgroundColor: router.tabBar.backgroundColor } : {}),
+          ...(router.tabBar.borderStyle ? { borderStyle: router.tabBar.borderStyle } : {}),
+          list,
+        };
+      }
+    }
+    const options = { alias, exclude: mergedExclude, define, env, unknownDeep, missingExports, shimAliases, expoDefines, routeData, manifest, optimizeImages: optimizeImages === true ? {} : optimizeImages };
+    await writeProject({ project: join(staging, 'project'), staging, cwd, pages: mergedPages, projectName, appid, window, unit, rpxRatio, tabBar: tabBarConfig, ...options });
+    if (pendingTabIcons.length) {
+      await mkdir(join(staging, 'project', 'assets', 'tabbar'), { recursive: true });
+      for (const [source, filename] of pendingTabIcons) {
+        await writeFile(join(staging, 'project', 'assets', 'tabbar', filename), await readFile(source));
+      }
+    }
+    if (web) await writeWebProject({ project: join(staging, 'web'), staging, cwd, pages: mergedPages, title: webOptions.title ?? projectName, ...options });
+    if (missingExports.size) console.warn(`[react-native-weapp] React Native exports used but not provided: ${[...missingExports].sort().join(', ')}`);
     await installOutput(join(staging, 'project'), output, staging);
     if (web) await installOutput(join(staging, 'web'), webOutput, staging);
     return output;

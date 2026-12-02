@@ -1,0 +1,300 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
+import { stubModuleCode } from '../src/stub.js';
+
+const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
+const run = promisify(execFile);
+
+async function fixture(t, files, config) {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-pipeline-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  for (const [name, source] of Object.entries(files)) {
+    await mkdir(dirname(join(cwd, name)), { recursive: true });
+    await writeFile(join(cwd, name), source);
+  }
+  const configFile = join(cwd, 'weapp.config.mjs');
+  const serialize = (value) => {
+    if (value instanceof RegExp) return String(value);
+    if (Array.isArray(value)) return `[${value.map(serialize).join(',')}]`;
+    if (value && typeof value === 'object') return `{${Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}:${serialize(item)}`).join(',')}}`;
+    return JSON.stringify(value);
+  };
+  await writeFile(configFile, `export default ${serialize(config)};`);
+  return { cwd, configFile };
+}
+
+function executePage(output, route, wx = {}) {
+  const modules = new Map();
+  let definition;
+  function load(path) {
+    if (modules.has(path)) return modules.get(path).exports;
+    const module = { exports: {} };
+    modules.set(path, module);
+    runInNewContext(readFileSync(path, 'utf8'), {
+      module,
+      exports: module.exports,
+      require: (id) => load(resolve(dirname(path), id)),
+      Page: (page) => { definition = page; },
+      Component() {},
+      console,
+      wx,
+      setTimeout,
+      clearTimeout,
+    }, { filename: path });
+    return module.exports;
+  }
+  load(join(output, `${route}.js`));
+  const page = {
+    ...definition,
+    data: { tree: [] },
+    sets: [],
+    setData(change, callback) {
+      Object.assign(this.data, structuredClone(change));
+      this.sets.push(change);
+      callback?.();
+    },
+  };
+  page.onLoad({});
+  return page;
+}
+
+function flatten(node) {
+  return [node, ...(node.children ?? []).flatMap(flatten)];
+}
+function treeNodes(page) {
+  return (page.data.tree ?? []).flatMap(flatten);
+}
+function findTestId(page, testID) {
+  return treeNodes(page).find((node) => node.testID === testID);
+}
+function textOf(node) {
+  return node.type === '#text' ? node.text : (node.children ?? []).map(textOf).join('');
+}
+
+test('alias and exclude rules replace modules with runtime-throwing stubs', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import { View, Text, Pressable } from 'react-native';
+      import { aliasedValue } from 'aliased';
+      import MissingDefault, { named } from 'excluded-pkg/sub';
+      import RegexMissing from 'regex-only';
+      const Widget = require('./widgets/Foo');
+      export default function App() {
+        return <View>
+          <Text testID="aliased">{aliasedValue}</Text>
+          <Pressable testID="call" onPress={() => { MissingDefault(); named(); RegexMissing(); Widget(); }}><Text>call</Text></Pressable>
+        </View>;
+      }
+    `,
+    'actual.ts': 'export const aliasedValue = "alias works";',
+    'widgets/Foo.tsx': 'require("native-only-widget"); export default function Foo(){}',
+  }, {
+    pages: { 'pages/index/index': './App.tsx' },
+    alias: { aliased: './actual.ts', blocked: false },
+    exclude: ['excluded-pkg', 'widgets/Foo', /regex-only/],
+  });
+  await run(process.execPath, [cli, configFile]);
+  const output = join(cwd, 'dist-weapp');
+  const page = executePage(output, 'pages/index/index');
+  assert.equal(textOf(findTestId(page, 'aliased')), 'alias works');
+  const button = findTestId(page, 'call');
+  assert.throws(() => page.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: String(button.id) } }, detail: {}, timeStamp: 1 }), /excluded-pkg\/sub is excluded from the react-native-weapp build/);
+
+});
+
+test('exclusion stubs have thenable-safe dynamic shapes', () => {
+  const module = { exports: {} };
+  runInNewContext(stubModuleCode('native-module'), { module, exports: module.exports });
+  const stub = module.exports;
+  assert.equal(stub.__esModule, true);
+  assert.equal(stub.then, undefined);
+  assert.equal(`${stub}`, '');
+  assert.equal(stub.deeply.nested, stub);
+  assert.throws(() => stub(), /native-module is excluded/);
+  assert.throws(() => new stub(), /native-module is excluded/);
+});
+
+test('invalid fixed aliases are rejected and false aliases build as stubs', async (t) => {
+  const bad = await fixture(t, { 'App.tsx': 'export default function App(){return null}' }, {
+    pages: { 'pages/index/index': './App.tsx' },
+    alias: { 'react-native': './actual.ts' },
+  });
+  await assert.rejects(run(process.execPath, [cli, bad.configFile]), /alias cannot override/);
+
+  const good = await fixture(t, { 'App.tsx': 'import x from "blocked"; export default function App(){return null}' }, {
+    pages: { 'pages/index/index': './App.tsx' },
+    alias: { blocked: false },
+  });
+  await run(process.execPath, [cli, good.configFile]);
+});
+
+test('env defines dotenv values safely and platform extension order wins', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import { Text } from 'react-native';
+      import { a } from './both';
+      import { b } from './nativeOnly';
+      export default function App(){ return <Text testID="env">{process.env.EXPO_PUBLIC_A}|{process.env.EXPO_PUBLIC_B}|{String(process.env.SECRET)}|{String(__DEV__)}|{MY_CONST}|{a}|{b}|{process.env.EXPO_PUBLIC_C}|{Object.keys(process.env).length}</Text> }
+    `,
+    '.env': 'EXPO_PUBLIC_A=env-a\nEXPO_PUBLIC_B="env b"\nSECRET=nope\n',
+    '.env.local': 'EXPO_PUBLIC_A=local-a\nEXPO_PUBLIC_C=local-c',
+    'both.ts': 'export const a="plain"',
+    'both.native.ts': 'export const a="native"',
+    'both.weapp.ts': 'export const a="weapp"',
+    'nativeOnly.ts': 'export const b="plain-b"',
+    'nativeOnly.native.ts': 'export const b="native-b"',
+  }, {
+    pages: { 'pages/index/index': './App.tsx' },
+    define: { MY_CONST: 42 },
+  });
+  await run(process.execPath, [cli, configFile], { env: { ...process.env, EXPO_PUBLIC_A: 'process-a' } });
+  const output = join(cwd, 'dist-weapp');
+  const page = executePage(output, 'pages/index/index');
+  assert.equal(textOf(findTestId(page, 'env')), 'process-a|env b|undefined|false|42|weapp|native-b|local-c|0');
+  const js = await readFile(join(output, 'pages/index/index.js'), 'utf8');
+  assert.equal(js.includes('process.env.EXPO_PUBLIC_'), false);
+  assert.equal(js.includes('nope'), false);
+
+  const disabled = await fixture(t, {
+    'App.tsx': 'import { Text } from "react-native"; export default function App(){ return <Text testID="env">{String(typeof process)}</Text> }',
+    '.env': 'EXPO_PUBLIC_A=env-a',
+  }, { pages: { 'pages/index/index': './App.tsx' }, env: false });
+  await run(process.execPath, [cli, disabled.configFile]);
+  executePage(join(disabled.cwd, 'dist-weapp'), 'pages/index/index');
+});
+
+test('deep React Native imports use explicit implementations and warn once for unknown paths', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'node_modules/fake-lib/package.json': '{"name":"fake-lib","main":"index.js","type":"module"}',
+    'node_modules/fake-lib/index.js': `
+      import codegen from 'react-native/Libraries/Utilities/codegenNativeComponent';
+      import TextInputState from 'react-native/Libraries/Components/TextInput/TextInputState';
+      import AppContainer from 'react-native/Libraries/ReactNative/AppContainer';
+      import { isEnabled } from 'react-native/Libraries/Pressability/PressabilityDebug';
+      import unknown from 'react-native/Libraries/Unknown/Thing';
+      import { requiredFocus } from './cjs.cjs';
+      export const NativeThing = codegen('NativeThing');
+      export const focused = () => TextInputState.currentlyFocusedInput();
+      export const debug = () => isEnabled();
+      export const Container = AppContainer;
+      export const unknownThing = unknown;
+      export { requiredFocus };
+    `,
+    'node_modules/fake-lib/cjs.cjs': 'module.exports.requiredFocus = () => require("react-native/Libraries/Components/TextInput/TextInputState").currentlyFocusedInput();',
+    'App.tsx': `
+      import { Text } from 'react-native';
+      import { NativeThing, focused, debug, Container, requiredFocus } from 'fake-lib';
+      export default function App(){ return <Container><NativeThing testID="native"><Text testID="deep">{String(focused())}:{String(debug())}:{String(requiredFocus())}</Text></NativeThing></Container> }
+    `,
+  }, { pages: { 'pages/index/index': './App.tsx' } });
+  const result = await run(process.execPath, [cli, configFile]);
+  const warnings = `${result.stdout}${result.stderr}`.match(/stubbed React Native internal import/g) ?? [];
+  assert.equal(warnings.length, 1);
+  assert.match(`${result.stdout}${result.stderr}`, /react-native\/Libraries\/Unknown\/Thing/);
+  const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index');
+  assert.ok(findTestId(page, 'native'));
+  assert.equal(textOf(findTestId(page, 'deep')), 'null:false:null');
+});
+
+test('missing React Native exports produce one summary and parse errors carry the Flow hint', async (t) => {
+  const missing = await fixture(t, {
+    'App.tsx': 'import { View, Text, NoSuchExport } from "react-native"; export default function App(){ return <View><Text>{String(NoSuchExport)}</Text></View> }',
+  }, { pages: { 'pages/index/index': './App.tsx' } });
+  const built = await run(process.execPath, [cli, missing.configFile]);
+  assert.match(`${built.stdout}${built.stderr}`, /React Native exports used but not provided: NoSuchExport/);
+
+  const flow = await fixture(t, {
+    'node_modules/flow-lib/package.json': '{"name":"flow-lib","main":"index.js"}',
+    'node_modules/flow-lib/index.js': '// @flow\nopaque type Value: number = number;\nexport const x = 1;',
+    'App.tsx': 'import "flow-lib"; export default function App(){ return null }',
+  }, { pages: { 'pages/index/index': './App.tsx' } });
+  const flowResult = await run(process.execPath, [cli, flow.configFile]).then(() => null, (error) => error);
+  assert.ok(flowResult, 'Flow package build should fail');
+  assert.match(`${flowResult.stdout}${flowResult.stderr}`, /Flow-typed source.*alias.*exclude/s);
+
+  const unresolved = await fixture(t, {
+    'App.tsx': 'import "definitely-missing-package"; export default function App(){ return null }',
+  }, { pages: { 'pages/index/index': './App.tsx' } });
+  await assert.rejects(run(process.execPath, [cli, unresolved.configFile]), /add it to `alias` or `exclude`/);
+});
+
+test('shared template is emitted once and page entries stay small', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': 'import { View, Text } from "react-native"; export default function App(){ return <View><Text>hello</Text></View> }',
+  }, { pages: { 'pages/index/index': './App.tsx' } });
+  await run(process.execPath, [cli, configFile]);
+  const output = join(cwd, 'dist-weapp');
+  const template = await readFile(join(output, 'templates/node.wxml'), 'utf8');
+  assert.match(template, /<template name="node0">/);
+  const pageWxml = await readFile(join(output, 'pages/index/index.wxml'), 'utf8');
+  assert.match(pageWxml, /<import src="\/templates\/node\.wxml" \/>/);
+  assert.ok(Buffer.byteLength(pageWxml) < 400);
+  const segmentWxml = await readFile(join(output, 'components/rn-segment/index.wxml'), 'utf8');
+  assert.match(segmentWxml, /<import src="\/templates\/node\.wxml" \/>/);
+});
+
+test('optimizeImages recompresses png and jpeg, emits webp on request, and passes gif through', async (t) => {
+  const sharp = (await import('sharp')).default;
+  const { randomBytes } = await import('node:crypto');
+  const width = 480;
+  const height = 480;
+  const noisy = await sharp(randomBytes(width * height * 3), { raw: { width, height, channels: 3 } }).blur(6).png().toBuffer();
+  const noisyJpeg = await sharp(randomBytes(width * height * 3), { raw: { width, height, channels: 3 } }).blur(6).jpeg({ quality: 95 }).toBuffer();
+  const gif = await sharp(randomBytes(64 * 64 * 3), { raw: { width: 64, height: 64, channels: 3 } }).gif().toBuffer();
+  const files = {
+    'cat.png': noisy,
+    'cat.jpg': noisyJpeg,
+    'anim.gif': gif,
+    'App.tsx': 'import { View, Image } from "react-native"; import cat from "./cat.png"; import catJpg from "./cat.jpg"; import anim from "./anim.gif"; export default function App(){ return <View><Image source={cat}/><Image source={catJpg}/><Image source={anim}/></View> }',
+  };
+  const assetNames = async (output) => (await readdir(join(output, 'assets'))).sort();
+  const assetSize = async (output, partial) => {
+    const name = (await assetNames(output)).find((item) => item.includes(partial));
+    return { name, size: (await readFile(join(output, 'assets', name))).length };
+  };
+
+  const plain = await fixture(t, files, { pages: { 'pages/index/index': './App.tsx' } });
+  await run(process.execPath, [cli, plain.configFile]);
+  const plainOut = join(plain.cwd, 'dist-weapp');
+  const plainPng = await assetSize(plainOut, 'cat.png');
+  assert.equal(plainPng.size, noisy.length, 'without optimizeImages assets are copied byte-identically');
+
+  const optimized = await fixture(t, files, { pages: { 'pages/index/index': './App.tsx' }, optimizeImages: true });
+  await run(process.execPath, [cli, optimized.configFile]);
+  const optOut = join(optimized.cwd, 'dist-weapp');
+  const optPng = await assetSize(optOut, 'cat.png');
+  const optJpg = await assetSize(optOut, 'cat.jpg');
+  assert.ok(optPng.size < noisy.length * 0.8, `png recompressed (${noisy.length} -> ${optPng.size})`);
+  assert.ok(optJpg.size < noisyJpeg.length * 0.8, `jpeg recompressed (${noisyJpeg.length} -> ${optJpg.size})`);
+  const pngMeta = await sharp(await readFile(join(optOut, 'assets', optPng.name))).metadata();
+  assert.equal(pngMeta.width, width, 'dimensions preserved');
+  assert.equal(pngMeta.format, 'png', 'format kept by default');
+  const gifAsset = await assetSize(optOut, 'anim.gif');
+  assert.equal(gifAsset.size, gif.length, 'gif passes through unchanged');
+
+  const webp = await fixture(t, files, { pages: { 'pages/index/index': './App.tsx' }, optimizeImages: { format: 'webp', quality: 75 } });
+  await run(process.execPath, [cli, webp.configFile]);
+  const webpOut = join(webp.cwd, 'dist-weapp');
+  const names = await assetNames(webpOut);
+  assert.ok(names.some((name) => name.endsWith('cat.webp')), `webp extension emitted: ${names}`);
+  assert.ok(!names.some((name) => name.endsWith('cat.png') && !name.includes('anim')), 'no png for converted assets');
+  const webpMeta = await sharp(await readFile(join(webpOut, 'assets', names.find((name) => name.endsWith('cat.webp'))))).metadata();
+  assert.equal(webpMeta.format, 'webp');
+  const bundle = await readFile(join(webpOut, 'pages/index/index.js'), 'utf8');
+  assert.match(bundle, /assets\/[\w-]+cat\.webp/, 'bundle references the webp asset path');
+});
+
+test('optimizeImages validates its configuration', async (t) => {
+  const bad = await fixture(t, {
+    'App.tsx': 'export default function App(){ return null }',
+  }, { pages: { 'pages/index/index': './App.tsx' }, optimizeImages: { quality: 500 } });
+  await assert.rejects(run(process.execPath, [cli, bad.configFile]), /quality must be between 1 and 100/);
+});

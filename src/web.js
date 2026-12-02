@@ -5,7 +5,7 @@ const tags = { view: 'div', text: 'span', image: 'img', input: 'input', textarea
 const objectFit = { aspectFill: 'cover', aspectFit: 'contain', scaleToFill: 'fill', center: 'none' };
 const voidTags = new Set(['img', 'input']);
 const pressTypes = new Set(['tap', 'longpress', 'touchstart', 'touchend', 'touchcancel']);
-const stylesheet = 'div,span,img,input,textarea,button,progress{box-sizing:border-box}html,body,#root{height:100%;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px}button{font:inherit}input,textarea{font:inherit;margin:0}@keyframes rn-weapp-spin{to{transform:rotate(360deg)}}span{display:inline}';
+const stylesheet = 'div,span,img,input,textarea,button,progress{box-sizing:border-box}html,body,#root{height:100%;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px}button{font:inherit}input,textarea{font:inherit;margin:0}.rnw-pe-none,.rnw-pe-none *{pointer-events:none!important}.rnw-box-none *{pointer-events:auto}.rnw-box-only *{pointer-events:none!important}@keyframes rn-weapp-spin{to{transform:rotate(360deg)}}span{display:inline}';
 
 function escapeText(value) {
   return String(value).replace(/[&<>]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]);
@@ -86,6 +86,7 @@ function renderNode(node, assetBase, segments) {
   const { tag, attrs, style, content } = describe(node, assetBase);
   const all = { ...attrs };
   if (style) all.style = style;
+  if (node.cls) all.class = node.cls;
   if (node.testID) all['data-testid'] = node.testID;
   const open = `<${tag}${htmlAttributes(all)}>`;
   if (voidTags.has(tag)) return open;
@@ -127,6 +128,8 @@ export function mountDom(element, container, { document = globalThis.document, a
     }
     const { attrs, style } = describe(node, assetBase);
     if (el.style.cssText !== style) el.style.cssText = style;
+    if (node.cls) el.setAttribute('class', node.cls);
+    else el.removeAttribute('class');
     if (node.testID) el.setAttribute('data-testid', node.testID);
     else el.removeAttribute('data-testid');
     if (hosts[node.type]?.events?.length) el.setAttribute('data-node-id', String(node.id));
@@ -287,44 +290,19 @@ export function mountDom(element, container, { document = globalThis.document, a
     container.addEventListener(type, listener, options);
     listeners.push([type, listener, options]);
   };
-  let suppressClick = false;
-  let press = null;
-  const clearPress = () => {
-    if (press?.timer) clearTimeout(press.timer);
-    press = null;
-  };
-
+  // Long presses are detected centrally in the renderer's dispatch: the dom only
+  // forwards raw press lifecycle events (also keeps parity with the WeChat backend).
   on('click', (event) => {
-    if (suppressClick) {
-      suppressClick = false;
-      return;
-    }
     send(event.target, 'tap', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
   });
   on('pointerdown', (event) => {
-    clearPress();
-    const x = event.clientX ?? 0;
-    const y = event.clientY ?? 0;
-    press = { x, y, target: event.target, long: false, timer: setTimeout(() => {
-      if (!press) return;
-      press.long = true;
-      suppressClick = true;
-      send(press.target, 'longpress', event, { x, y });
-    }, 350) };
-    send(event.target, 'touchstart', event, { x, y });
-  });
-  on('pointermove', (event) => {
-    if (!press || Math.hypot((event.clientX ?? 0) - press.x, (event.clientY ?? 0) - press.y) <= 10) return;
-    clearTimeout(press.timer);
-    press.timer = null;
+    send(event.target, 'touchstart', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
   });
   on('pointerup', (event) => {
     send(event.target, 'touchend', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
-    clearPress();
   });
   on('pointercancel', (event) => {
     send(event.target, 'touchcancel', event, { x: event.clientX ?? 0, y: event.clientY ?? 0 });
-    clearPress();
   });
   on('input', (event) => send(event.target, 'input', event, { value: event.target?.value ?? '' }, false));
   on('focusin', (event) => send(event.target, 'focus', event, { value: event.target?.value ?? '' }, false));
@@ -373,7 +351,6 @@ export function mountDom(element, container, { document = globalThis.document, a
 
   return {
     unmount() {
-      clearPress();
       win?.removeEventListener?.('resize', onResize);
       observer?.disconnect();
       for (const [type, listener, options] of listeners) container.removeEventListener(type, listener, options);

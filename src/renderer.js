@@ -50,6 +50,13 @@ function joinedText(node) {
   return node.children.map((child) => joinedText(child)).join('');
 }
 
+function pointerClass(pointerEvents) {
+  if (pointerEvents === 'none') return 'rnw-pe-none';
+  if (pointerEvents === 'box-none') return 'rnw-box-none';
+  if (pointerEvents === 'box-only') return 'rnw-box-only';
+  return '';
+}
+
 function serialize(node, events, depth, segments, owner = 0) {
   updateEvent(node, events);
   updateLayout(node, node.root.layouts);
@@ -78,7 +85,10 @@ function serialize(node, events, depth, segments, owner = 0) {
     text: node.text,
     style: node.props.style ?? '',
     hidden: node.hidden,
-    cls: node.props.onLayout || node.children.some((child) => child.props.onLayout) ? `rn-l${node.id}` : '',
+    cls: [
+      node.props.onLayout || node.children.some((child) => child.props.onLayout) ? `rn-l${node.id}` : '',
+      pointerClass(node.props.pointerEvents),
+    ].filter(Boolean).join(' '),
     ...(node.props.attributes && { attributes: node.props.attributes }),
     ...(segment && { segment: true }),
     children,
@@ -217,9 +227,65 @@ export function mount(element, write) {
   renderer.flushSyncWork();
   const lastHandled = { key: '', node: null };
 
+  const LONG_PRESS_DELAY = 500;
+  // nodeId -> { timer, fired, consumed }
+  const pressStates = new Map();
+
+  function fireLongPress(node, sourceEvent) {
+    const handler = node.props.events?.longpress;
+    if (!handler) return;
+    const synthetic = { ...sourceEvent, type: 'longpress', currentTarget: sourceEvent.currentTarget };
+    const previous = priority;
+    priority = DiscreteEventPriority;
+    try {
+      handler(synthetic);
+      renderer.flushSyncWork();
+      lastHandled.key = `longpress:${sourceEvent.timeStamp}`;
+      lastHandled.node = node;
+    } finally {
+      priority = previous;
+    }
+  }
+
+  function trackPress(container, node, event) {
+    const id = node.id;
+    if (event.type === 'touchstart') {
+      if (!node.props.events?.longpress) return;
+      const state = { timer: null, fired: false, consumed: false };
+      state.timer = setTimeout(() => {
+        state.fired = true;
+        fireLongPress(node, event);
+      }, LONG_PRESS_DELAY);
+      pressStates.set(id, state);
+      return;
+    }
+    const state = pressStates.get(id);
+    if (!state) return;
+    if (event.type === 'touchend' || event.type === 'touchcancel') {
+      if (state.timer) clearTimeout(state.timer);
+      state.timer = null;
+      state.consumed = state.fired;
+      if (!state.fired) pressStates.delete(id);
+      return;
+    }
+    if (event.type === 'tap') {
+      pressStates.delete(id);
+      if (state.consumed) return 'suppress';
+    }
+  }
+
   return {
     dispatch(id, event) {
       const node = container.events.get(Number(id));
+      // Long presses are implemented in JS rather than with bindlongpress: the mere
+      // presence of a longpress binding makes WeChat suppress tap for any press held
+      // longer than ~350ms, which killed tap handlers on nodes without onLongPress
+      // (verified in DevTools). touchstart arms a timer; a tap is suppressed only when
+      // a long press actually fired for the same node during the same press.
+      if (node && (event.type === 'touchstart' || event.type === 'touchend' || event.type === 'touchcancel' || event.type === 'tap')) {
+        const result = trackPress(container, node, event);
+        if (result === 'suppress') return;
+      }
       const handler = node?.props.events[event.type];
       if (!handler) return;
       const key = `${event.type}:${event.timeStamp}`;

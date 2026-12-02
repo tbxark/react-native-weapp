@@ -4,7 +4,7 @@ function renderChildren(items, depth) {
   return `<block wx:for="{{${items}}}" wx:key="id"><template is="node${depth}" data="{{node: item}}" /></block>`;
 }
 
-export function pageTemplate() {
+export function templatesSource() {
   const templates = Array.from({ length: templateDepth }, (_, depth) => {
     const children = depth + 1 < templateDepth ? renderChildren('node.children', depth + 1) : '';
     const elements = Object.entries(hosts).map(([tag, { attributes = [], events = [] }]) => {
@@ -26,5 +26,20 @@ ${elements}
   </block>
 </template>`;
   });
-  return `${templates.join('\n')}\n${renderChildren('tree', 0)}\n`;
+  return `${templates.join('\n')}\n`;
+}
+
+export function entrySource() {
+  return `<import src="/templates/node.wxml" />\n<view class="rnw-root">${renderChildren('tree', 0)}</view>\n`;
+}
+
+// Segment components must not wrap their tree in `.rnw-root`: the wrapper is a
+// viewport-height flex/overflow-hidden box, but virtualHost segment hosts have no
+// box of their own, so percentage heights inside would collapse or clip content.
+export function segmentEntrySource() {
+  return `<import src="/templates/node.wxml" />\n${renderChildren('tree', 0)}\n`;
+}
+
+export function pageTemplate() {
+  return `${templatesSource()}${renderChildren('tree', 0)}\n`;
 }

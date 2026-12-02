@@ -203,7 +203,7 @@ test('CLI builds the shared dashboard and a second page with incremental updates
   assert.deepEqual(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')), {
     pages: ['pages/home/index', 'pages/details/index'], window: config.window,
   });
-  assert.match(await readFile(join(output, 'pages/home/index.wxml'), 'utf8'), /<scroll-view[^>]+scroll-y=/);
+  assert.match(await readFile(join(output, 'templates/node.wxml'), 'utf8'), /<scroll-view[^>]+scroll-y=/);
 
   const load = loadProject(output);
   const { page, patches } = load('pages/home/index');
@@ -251,7 +251,7 @@ test('the core components compile and respond to WeChat host events', async (t) 
   await writeFile(configFile, `export default { pages: { 'pages/index/index': ${JSON.stringify(components)} } };`);
   await run(process.execPath, [cli, configFile]);
   const output = join(cwd, 'dist-weapp');
-  const wxml = await readFile(join(output, 'pages/index/index.wxml'), 'utf8');
+  const wxml = await readFile(join(output, 'templates/node.wxml'), 'utf8');
   for (const host of ['view', 'text', 'image', 'input', 'textarea', 'switch', 'button', 'progress', 'scroll-view']) {
     assert.match(wxml, new RegExp(`<${host}\\s`));
   }
@@ -376,7 +376,8 @@ test('children diffs stay small and event entries survive keyed moves', async (t
   await writeFile(configFile, 'export default { pages: { "pages/list/index": "./List.tsx" } };');
   await run(process.execPath, [cli, configFile]);
   const output = join(cwd, 'dist-weapp');
-  const wxml = await readFile(join(output, 'pages/list/index.wxml'), 'utf8');
+  const wxml = await readFile(join(output, 'templates/node.wxml'), 'utf8');
+  assert.match(await readFile(join(output, 'pages/list/index.wxml'), 'utf8'), /<import src="\/templates\/node\.wxml" \/>/);
   assert.match(wxml, /bindtap=/);
   assert.match(wxml, /bindinput=/);
   assert.doesNotMatch(wxml, /catchtap=/);
@@ -538,7 +539,8 @@ test('deep trees are split into self-recursive segments with late-attach orderin
   await writeFile(configFile, 'export default { pages: { "pages/deep/index": "./Deep.tsx" } };');
   await run(process.execPath, [cli, configFile]);
   const output = join(cwd, 'dist-weapp');
-  assert.match(await readFile(join(output, 'pages/deep/index.wxml'), 'utf8'), /<rn-segment/);
+  assert.match(await readFile(join(output, 'templates/node.wxml'), 'utf8'), /<rn-segment/);
+  assert.match(await readFile(join(output, 'pages/deep/index.wxml'), 'utf8'), /<import src="\/templates\/node\.wxml" \/>/);
   assert.equal(JSON.parse(await readFile(join(output, 'components/rn-segment/index.json'), 'utf8')).component, true);
   assert.equal(JSON.parse(await readFile(join(output, 'components/rn-segment/index.json'), 'utf8')).usingComponents['rn-segment'], '/components/rn-segment/index');
   assert.equal(JSON.parse(await readFile(join(output, 'pages/deep/index.json'), 'utf8')).usingComponents['rn-segment'], '/components/rn-segment/index');
@@ -546,6 +548,7 @@ test('deep trees are split into self-recursive segments with late-attach orderin
   assert.equal(chunks.filter((name) => name.startsWith('segments-')).length, 1);
   const segmentChunk = await readFile(join(output, 'chunks', chunks.find((name) => name.startsWith('segments-'))), 'utf8');
   assert.match(segmentChunk, /virtualHost/);
+  assert.match(segmentChunk, /styleIsolation/);
   for (const file of ['pages/deep/index.js', 'components/rn-segment/index.js']) {
     assert.match(await readFile(join(output, file), 'utf8'), /chunks\/segments-/);
   }
@@ -605,7 +608,7 @@ test('weapp runtime measures onLayout through page and segment selector queries'
   const configFile = join(cwd, 'weapp.config.mjs');
   await writeFile(configFile, `export default ${JSON.stringify({ pages: { 'pages/layout/index': './LayoutPage.tsx' } })};`);
   await run(process.execPath, [cli, configFile]);
-  assert.match(await readFile(join(cwd, 'dist-weapp/pages/layout/index.wxml'), 'utf8'), /class="\{\{node\.cls\}\}"/);
+  assert.match(await readFile(join(cwd, 'dist-weapp/templates/node.wxml'), 'utf8'), /class="\{\{node\.cls\}\}"/);
 
   let size = 10;
   const project = loadProject(join(cwd, 'dist-weapp'));
@@ -639,4 +642,53 @@ test('weapp runtime measures onLayout through page and segment selector queries'
   await new Promise((resolve) => setTimeout(resolve, 0));
   page.onUnload();
   assert.equal(page.weappWx.resizeListeners.size, 0);
+});
+
+test('build rejects identical WeChat and web output directories', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-output-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'Page.tsx'), 'import { View } from "react-native"; export default function Page(){ return <View />; }');
+  const configFile = join(cwd, 'weapp.config.mjs');
+  await writeFile(configFile, `export default ${JSON.stringify({ pages: { 'pages/index/index': './Page.tsx' }, outDir: 'dist-weapp', web: { outDir: 'dist-weapp' } })};`);
+  await assert.rejects(run(process.execPath, [cli, configFile]), (error) => /web\.outDir must be different from outDir/.test(`${error.stderr}${error.message}`));
+});
+
+test('generated styles use RN font and box defaults and map pointerEvents classes', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-pointer-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'Page.tsx'), `
+    import { View } from 'react-native';
+    export default function Page() {
+      return <View testID="box-none" pointerEvents="box-none">
+        <View testID="none" pointerEvents="none" />
+        <View testID="box-only" pointerEvents="box-only" />
+        <View testID="auto" pointerEvents="auto" />
+      </View>;
+    }
+  `);
+  const configFile = join(cwd, 'weapp.config.mjs');
+  await writeFile(configFile, `export default ${JSON.stringify({ pages: { 'pages/index/index': './Page.tsx' } })};`);
+  await run(process.execPath, [cli, configFile]);
+  const output = join(cwd, 'dist-weapp');
+  const wxss = await readFile(join(output, 'app.wxss'), 'utf8');
+  assert.match(wxss, /font-size:\s*14px/);
+  assert.match(wxss, /box-sizing:\s*border-box/);
+  assert.match(wxss, /\.rnw-pe-none view \{/);
+  assert.match(wxss, /\.rnw-box-none view \{/);
+  assert.match(wxss, /\.rnw-box-only view \{/);
+
+  const project = loadProject(output);
+  const { page } = project('pages/index/index');
+  const boxNone = getNode(page, 'box-none');
+  const none = getNode(page, 'none');
+  const boxOnly = getNode(page, 'box-only');
+  const auto = getNode(page, 'auto');
+  assert.match(boxNone.cls, /rnw-box-none/);
+  assert.match(boxNone.style, /pointer-events:none/);
+  assert.match(none.cls, /rnw-pe-none/);
+  assert.match(none.style, /pointer-events:none/);
+  assert.match(boxOnly.cls, /rnw-box-only/);
+  assert.match(boxOnly.style, /pointer-events:auto/);
+  assert.equal(auto.cls, '');
+  assert.doesNotMatch(auto.style, /pointer-events/);
 });

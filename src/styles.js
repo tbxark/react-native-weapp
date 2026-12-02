@@ -21,6 +21,7 @@ export const StyleSheet = {
   absoluteFill,
   absoluteFillObject: absoluteFill,
   hairlineWidth: 1,
+  setStyleAttributePreprocessor() {},
 };
 
 function alias(input, from, to) {
@@ -191,7 +192,7 @@ export function toMiniStyle(style, defaults = {}) {
   delete input.experimental_backgroundImage;
   if (input.filter != null) input.filter = filterEffect(input.filter);
 
-  return Object.entries(input).filter(([, value]) => value != null).map(([name, value]) => {
+  return Object.entries(input).filter(([, value]) => value != null && !(typeof value === 'object' && !Array.isArray(value) && Array.isArray(value.semantic))).map(([name, value]) => {
     const property = name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
     const cssValue = typeof value === 'number' && !unitless.has(name) ? length(value) : value;
     return `${property}:${cssValue}`;

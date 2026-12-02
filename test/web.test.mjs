@@ -41,6 +41,8 @@ test('renderToHTML maps host nodes and escapes output', () => {
     segments: new Map([[20, [text(21, 'segment child')]]]),
   });
   assert.equal(segmented, '<div data-testid="segmented">segment child</div>');
+  const pointer = renderToHTML([{ id: 30, type: 'view', testID: 'overlay', text: '', style: 'pointer-events:none', cls: 'rnw-box-none', hidden: false, children: [] }]);
+  assert.equal(pointer, '<div style="pointer-events:none" class="rnw-box-none" data-testid="overlay"></div>');
 });
 
 test('web build runs pages in jsdom with DOM reuse, events, and hash routes', async (t) => {

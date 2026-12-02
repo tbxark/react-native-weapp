@@ -2,15 +2,15 @@ export const templateDepth = 16;
 
 // WXML names are static. Only these mapped props cross the setData boundary.
 export const hosts = {
-  view: { events: ['tap', 'longpress', 'touchstart', 'touchend', 'touchcancel'] },
-  text: { events: ['tap', 'longpress'], attributes: ['selectable'] },
+  view: { events: ['tap', 'touchstart', 'touchend', 'touchcancel'] },
+  text: { events: ['tap', 'touchstart', 'touchend', 'touchcancel'], attributes: ['selectable'] },
   image: { attributes: ['src', 'mode', 'lazy-load'], events: ['load', 'error'] },
   input: {
-    attributes: ['value', 'type', 'password', 'placeholder', 'placeholder-style', 'disabled', 'maxlength', 'focus', 'confirm-type', 'adjust-position', 'cursor-spacing'],
+    attributes: ['value', 'type', 'password', 'placeholder', 'placeholder-style', 'disabled', 'maxlength', 'focus', 'confirm-type', 'confirm-hold', 'adjust-position', 'cursor-spacing'],
     events: ['input', 'focus', 'blur', 'confirm', 'keyboardheightchange'],
   },
   textarea: {
-    attributes: ['value', 'placeholder', 'placeholder-style', 'disabled', 'maxlength', 'focus', 'confirm-type', 'adjust-position', 'cursor-spacing', 'show-confirm-bar'],
+    attributes: ['value', 'placeholder', 'placeholder-style', 'disabled', 'maxlength', 'focus', 'confirm-type', 'confirm-hold', 'adjust-position', 'cursor-spacing', 'show-confirm-bar', 'disable-default-padding'],
     events: ['input', 'focus', 'blur', 'confirm', 'keyboardheightchange'],
   },
   switch: { attributes: ['checked', 'disabled', 'color'], events: ['change'] },
