@@ -563,6 +563,45 @@ export default function Pets() {
   assert.equal(textOf(pets, 'pets-state'), 'ready:1', 'repeated switches retain tab state');
 });
 
+test('hidden native tabBar keeps the React tab bar and switches with switchTab', async (t) => {
+  const { cwd, configFile } = await fixture(t);
+  await writeFile(configFile, `export default { window: { backgroundColor: '#f3f6fa' }, router: { appDir: './app', tabBar: { hidden: true, list: [
+    { route: '/', text: 'Home' },
+    { route: '/pets', text: 'Pets' },
+  ] } } };`);
+  await run(process.execPath, [cli, configFile]);
+  const output = join(cwd, 'dist-weapp');
+  const appJson = JSON.parse(await readFile(join(output, 'app.json'), 'utf8'));
+  assert.equal(appJson.window.backgroundColor, '#f3f6fa');
+  assert.match(await readFile(join(output, 'app.wxss'), 'utf8'), /background-color: #f3f6fa/);
+  assert.equal(appJson.tabBar.list.length, 2);
+  assert.equal(appJson.tabBar.list[1].pagePath, 'pages/pets/index');
+  assert.match(await readFile(join(output, 'app.js'), 'utf8'), /wx\.hideTabBar/);
+  const calls = [];
+  const wx4 = makeWx(calls);
+  const loadPage4 = loadProject(output, wx4, [{}]);
+  const page = loadPage4('pages/index/index');
+  assert.ok(getNode(page, 'tabbar'), 'hidden native bar keeps the in-react tab bar');
+  press(page, 'tab-pets');
+  assert.deepEqual(calls.find(([name]) => name === 'switchTab'), ['switchTab', '/pages/pets/index']);
+  press(page, 'nav-pets');
+  assert.equal(calls.filter(([name]) => name === 'switchTab').length, 2);
+  assert.equal(calls.some(([name]) => name === 'reLaunch'), false);
+
+  await writeFile(configFile, `export default { router: { appDir: './app', tabBar: { hidden: 'yes', list: [
+    { route: '/', text: 'Home' },
+  ] } } };`);
+  await assert.rejects(run(process.execPath, [cli, configFile]), (error) => {
+    assert.match(error.stderr, /router\.tabBar\.hidden must be a boolean/);
+    return true;
+  });
+  await writeFile(configFile, `export default { window: { backgroundColor: 'red;' }, router: { appDir: './app' } };`);
+  await assert.rejects(run(process.execPath, [cli, configFile]), (error) => {
+    assert.match(error.stderr, /window\.backgroundColor must be a #rrggbb color/);
+    return true;
+  });
+});
+
 test('router build selects platform variants and renders each layout once', async (t) => {
   const { cwd, configFile } = await fixture(t, {
     'app/_layout.weapp.jsx': `

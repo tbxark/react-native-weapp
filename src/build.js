@@ -26,9 +26,9 @@ const imagePattern = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 const fontPattern = /\.(ttf|otf|woff2?)$/i;
 const hostTags = ['view', 'text', 'image', 'input', 'textarea', 'button', 'switch', 'progress', 'scroll-view'];
 
-function appWxss() {
+function appWxss(backgroundColor) {
   return [
-    'page { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 14px; color: #000; }',
+    `page { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 14px; color: #000;${backgroundColor ? ` background-color: ${backgroundColor};` : ''} }`,
     ...hostTags.map((tag) => `${tag} { box-sizing: border-box; }`),
     'input, textarea, button { font-family: inherit; font-size: inherit; }',
     '.rnw-root { height: 100%; display: flex; flex-direction: column; position: relative; overflow: hidden; box-sizing: border-box; }',
@@ -42,6 +42,15 @@ function appWxss() {
 
 function json(file, contents) {
   return writeFile(file, `${JSON.stringify(contents, null, 2)}\n`);
+}
+
+function appScript() {
+  return `App({
+  onShow() {
+    if (typeof wx !== 'undefined' && typeof wx.hideTabBar === 'function') wx.hideTabBar({ animation: false, fail() {} });
+  },
+});
+`;
 }
 
 function escapeHtml(value) {
@@ -437,8 +446,8 @@ Component(createSegmentComponent());
 
   await Promise.all([
     writeFile(join(project, 'templates/node.wxml'), templatesSource([...shapes.values()].sort((a, b) => a.id.localeCompare(b.id)))),
-    writeFile(join(project, 'app.js'), 'App({});\n'),
-    writeFile(join(project, 'app.wxss'), appWxss()),
+    writeFile(join(project, 'app.js'), manifest?.tabBarHidden ? appScript() : 'App({});\n'),
+    writeFile(join(project, 'app.wxss'), appWxss(window?.backgroundColor)),
     json(join(project, 'app.json'), { pages: pages.map(([route]) => route), window, ...(tabBar ? { tabBar } : {}) }),
     json(join(project, 'project.config.json'), { appid, projectname: projectName, compileType: 'miniprogram' }),
     writeFile(join(project, generatedMarker), ''),
@@ -506,6 +515,12 @@ export async function buildWeapp(config, cwd) {
   }
   if (router?.tabBar != null && (typeof router.tabBar !== 'object' || !Array.isArray(router.tabBar.list))) {
     throw new Error('router.tabBar must be an object with a list array.');
+  }
+  if (router?.tabBar?.hidden != null && typeof router.tabBar.hidden !== 'boolean') {
+    throw new Error('router.tabBar.hidden must be a boolean.');
+  }
+  if (window?.backgroundColor != null && (typeof window.backgroundColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(window.backgroundColor))) {
+    throw new Error('window.backgroundColor must be a #rrggbb color.');
   }
   if (typeof outDir !== 'string' || !namePattern.test(outDir)) {
     throw new Error('outDir must be a directory name next to the configuration file.');
@@ -625,6 +640,7 @@ export async function buildWeapp(config, cwd) {
         });
         pendingTabIcons.push(...tabIcons);
         manifest.tabs = list.map((item) => item.pagePath);
+        manifest.tabBarHidden = router.tabBar.hidden === true;
         tabBarConfig = {
           ...(router.tabBar.color ? { color: router.tabBar.color } : {}),
           ...(router.tabBar.selectedColor ? { selectedColor: router.tabBar.selectedColor } : {}),

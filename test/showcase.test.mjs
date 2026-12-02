@@ -30,12 +30,15 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
   const weapp = join(cwd, 'dist-weapp');
   const web = join(cwd, 'dist-web');
   const app = JSON.parse(await readFile(join(weapp, 'app.json'), 'utf8'));
-  for (const page of ['pages/index/index', 'pages/interactions/index', 'pages/lists/index', 'pages/platform/index', 'pages/routes/index', 'pages/case/_id_', 'pages/detail/_id_']) {
+  for (const page of ['pages/index/index', 'pages/case/_id_', 'pages/detail/_id_']) {
     assert.ok(app.pages.includes(page), `missing page ${page}`);
     const script = await readFile(join(weapp, `${page}.js`), 'utf8');
     assert.ok(script.trim(), `${page}.js is empty`);
     new Script(script, { filename: `${page}.js` });
     assert.ok((await readFile(join(weapp, `${page}.wxml`), 'utf8')).trim());
+  }
+  for (const page of ['pages/interactions/index', 'pages/lists/index', 'pages/platform/index', 'pages/routes/index']) {
+    assert.ok(!app.pages.includes(page), `tab page ${page} should render in the shared host page`);
   }
 
   const originalImage = await readFile(swatch);

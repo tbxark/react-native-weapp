@@ -27,6 +27,7 @@ export interface WeappBuildConfig {
     appDir: string;
     initialRoute?: string;
     tabBar?: {
+      hidden?: boolean;
       color?: string;
       selectedColor?: string;
       backgroundColor?: string;

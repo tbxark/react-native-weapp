@@ -24,7 +24,7 @@ npm run build:showcase
 
 在微信开发者工具导入 `dist-weapp-showcase/`。默认使用游客 AppID；如工具要求真实 AppID，可执行 `WEAPP_APPID=你的AppID npm run build:showcase`。Web 预览可执行 `python3 -m http.server 4173 --directory dist-web-showcase`，然后打开 `http://localhost:4173/`。
 
-Showcase 使用 5 个底部 tab（基础、交互、列表、平台、路由），每个 tab 列出示例分类，点击分类进入动态详情页；详情页支持返回、预期说明和正常/异常标记。标记按分类保存在隔离的 AsyncStorage 键中，微信端跨页面和重启保留，Web 预览使用内存；详情页可重置本分类标记。回调发生不等于视觉或真机表现通过，建议在微信开发者工具和 iOS/Android 真机分别检查。
+Showcase 使用 5 个底部 tab（基础、交互、列表、平台、路由），每个 tab 列出示例分类，点击分类进入动态详情页；详情页支持返回、预期说明和正常/异常标记。底部 tab 在同一个微信页面内切换，而不是切换 tab 页面，避免首次进入某个 tab 时整页重建造成的白屏。标记按分类保存在隔离的 AsyncStorage 键中，微信端跨页面和重启保留，Web 预览使用内存；详情页可重置本分类标记。回调发生不等于视觉或真机表现通过，建议在微信开发者工具和 iOS/Android 真机分别检查。
 
 剪贴板、震动、文件和相册等有副作用或需要权限的操作只在点击后触发；存储示例仅读写自身测试键，不会清空用户数据。文件和图片处理示例仅创建专用测试文件，并提供删除按钮。Web 是本库的微信兼容层预览，并非 React Native Web，微信专有能力和下拉刷新在 Web 不可用。
 
@@ -244,6 +244,7 @@ export default {
     appDir: './src/app',        // required, relative to the config file
     initialRoute: '/',          // optional, default '/'
     tabBar: {                   // optional native mini-program tab bar
+      hidden: false,            // true: keep tab pages/switchTab but hide the native bar and render the React tab bar
       color: '#888888',
       selectedColor: '#000000',
       list: [
@@ -258,6 +259,6 @@ export default {
 - File conventions follow Expo Router: `(group)` directories are URL-transparent, `[param]` dynamic, `[...rest]` catch-all, `index` the directory root, `+not-found.tsx` the fallback; layouts nest via `<Slot/>`. Route and `_layout` variants select `.weapp.*`, then `.native.*`, then ordinary files; `*.web/ios/android.*`, tests, `_`-prefixed files and `+html/+api/+middleware/+native-intent` are ignored.
 - Page paths map to `pages/...` (`/pet/[id]` -> `pages/pet/_id_`, `/` -> `pages/index/index`, single-segment routes get a trailing `/index`). Collisions are build errors. Static routes match before dynamic ones.
 - `expo-router` is auto-aliased to a shim (disable with `shims: { 'expo-router': false }`). Supported: `router.push/replace/navigate/back/canGoBack/dismiss/dismissAll/dismissTo/setParams`, `useRouter`, `useLocalSearchParams`/`useGlobalSearchParams`, `usePathname`, `useSegments`, `useNavigation` (`setOptions` applies `title`/`headerTitle` to the native nav bar), `useFocusEffect`, `useIsFocused`, `Link` (incl. `asChild`), `Redirect`, `Slot`, `Stack`/`Stack.Screen` (title options only), `Tabs`/`Tabs.Screen` (custom `tabBar` prop receives `state`/`descriptors`/`navigation`/`insets` plus the newer `emitter`/`navigateToTab` bottom-tab-bar shape; `emitter.emit({ type: 'tabPress', canPreventDefault: true })` returns an event with `defaultPrevented`; without a custom bar a minimal default bar is rendered), `expo-router/js-tabs`, `SplashScreen`.
-- Navigation semantics: `push` -> `wx.navigateTo` (or `redirectTo` at the 10-page stack limit), `replace` -> `wx.redirectTo`, `navigate` pops back only to a registered page instance with matching route and params; navigating to the current page template with different params uses `redirectTo` to apply them. Tab pages (with a native `tabBar` configured) use `wx.switchTab` — query params cannot be passed there and are stashed and re-applied when the page loads or is shown again. Without a native tab bar, switching tabs uses `wx.reLaunch` so the page stack resets. Unmatched hrefs navigate to `+not-found` with a `__path` param.
+- Navigation semantics: `push` -> `wx.navigateTo` (or `redirectTo` at the 10-page stack limit), `replace` -> `wx.redirectTo`, `navigate` pops back only to a registered page instance with matching route and params; navigating to the current page template with different params uses `redirectTo` to apply them. Tab pages use `wx.switchTab` when a native `tabBar` is configured (or configured with `hidden: true`) — query params cannot be passed there and are stashed and re-applied when the page loads or is shown again. With `hidden: true` the build calls `wx.hideTabBar` and the React tab bar stays mounted, preserving cached tab pages instead of reloading them. Without any tab bar configuration, switching tabs uses `wx.reLaunch` and resets the page stack. Unmatched hrefs navigate to `+not-found` with a `__path` param.
 - Limitations: no native stack animations or headers (`headerShown` etc. are ignored — the WeChat native navigation bar stays; set `window.navigationStyle: 'custom'` to hide it globally), `switchTab` drops query strings for other callers, no deep linking, no `Link` prefetch, `Stack.Protected`/`Drawer` unsupported, gestures never fire.
 - The web build hosts the same routes: `#/pages/<…>?query` hash paths, `router.push` sets `location.hash`, `replace` uses `location.replace`, `back` uses `history.back`, titles go to `document.title`.

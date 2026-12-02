@@ -302,6 +302,10 @@ export function Tabs({ screenOptions = {}, tabBar, children }) {
     routeNames: visible.map((entry) => entry.name),
     routes: visible.map((entry) => ({ key: entry.name, name: entry.name, params: undefined })),
   };
+  const hideNativeBar = manifest.tabBarHidden === true;
+  useEffect(() => {
+    if (hideNativeBar && typeof wx !== 'undefined' && typeof wx.hideTabBar === 'function') wx.hideTabBar({ animation: false, fail() {} });
+  }, [hideNativeBar]);
   const descriptors = {};
   for (const entry of visible) {
     const options = { ...screenOptions, ...(entry.options ?? {}) };
@@ -313,7 +317,7 @@ export function Tabs({ screenOptions = {}, tabBar, children }) {
       render: () => null,
     };
   }
-  const bar = (manifest.tabs ?? []).length ? null
+  const bar = (manifest.tabs ?? []).length && manifest.tabBarHidden !== true ? null
     : typeof tabBar === 'function'
       ? tabBar({ state, descriptors, navigation: nav, emitter, navigateToTab: nav.navigateToTab, insets })
       : createElement(DefaultTabBar, { state, descriptors, navigation: nav, screenOptions });

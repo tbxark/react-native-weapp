@@ -1,5 +1,5 @@
-import { ShowcaseTab } from '../../Showcase';
+import TabHost from '../../TabHost';
 
-export default function BasicsTab() {
-  return <ShowcaseTab tabId="index" />;
+export default function ShowcaseTabs() {
+  return <TabHost />;
 }
