@@ -83,6 +83,14 @@ function statOrNull(uri) {
     return null;
   }
 }
+
+function assertFileDestination(uri, overwrite) {
+  const stat = statOrNull(uri);
+  if (!stat) return;
+  if (stat.isDirectory?.()) throw fsError('ERR_FILESYSTEM_INVALID_DESTINATION', `File destination is a directory: ${uri}`);
+  if (!overwrite) throw fsError('ERR_FILESYSTEM_FILE_EXISTS', `File already exists: ${uri}`);
+}
+
 function ensureParent(uri) {
   const parent = Paths.dirname(uri);
   if (parent && parent !== uri && !statOrNull(parent)) {
@@ -106,11 +114,8 @@ function downloadFile(url, destination, { overwrite = false } = {}) {
       reject(new Error('expo-file-system directory downloads are not supported on WeChat'));
       return;
     }
-    const target = destination instanceof File ? destination : new File(destination);
-    if (target.exists && !overwrite) {
-      reject(fsError('ERR_FILESYSTEM_FILE_EXISTS', `File already exists: ${target.uri}`));
-      return;
-    }
+    const target = new File(destination);
+    assertFileDestination(target.uri, overwrite);
     wx.downloadFile({
       url,
       success: (result) => {
@@ -119,8 +124,7 @@ function downloadFile(url, destination, { overwrite = false } = {}) {
           return;
         }
         try {
-          ensureParent(target.uri);
-          fs().copyFileSync(result.tempFilePath, target.uri);
+          new File(result.tempFilePath).copy(target, { overwrite });
           resolve({ file: target, status: result.statusCode, headers: result.header ?? {} });
         } catch (error) {
           reject(error);
@@ -200,7 +204,7 @@ export class File {
   }
   copy(destination, { overwrite = false } = {}) {
     const target = destination instanceof File ? destination : new File(destination);
-    if (!overwrite && target.exists) throw fsError('ERR_FILESYSTEM_FILE_EXISTS', `File already exists: ${target.uri}`);
+    assertFileDestination(target.uri, overwrite);
     ensureParent(target.uri);
     fs().copyFileSync(this.uri, target.uri);
     return target;

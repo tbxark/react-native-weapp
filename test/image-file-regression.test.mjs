@@ -310,6 +310,10 @@ function fileWx() {
       if (!files.has(from)) throw new Error('not found');
       files.set(to, files.get(from));
     },
+    renameSync(from, to) {
+      this.copyFileSync(from, to);
+      files.delete(from);
+    },
     mkdirSync(path) { directories.add(path); },
   };
   return { env: { USER_DATA_PATH: 'wxfile://usr' }, getFileSystemManager: () => manager, files, writes };
@@ -358,6 +362,53 @@ test('downloads reject HTTP errors and preserve successful response status', asy
     assert.equal(failed.exists, false);
     await assert.rejects(downloadAsync('https://example.test/file', uri), /HTTP status 404/);
     assert.equal(new File(uri).textSync(), 'downloaded');
+  });
+});
+
+test('non-overwriting downloads check the original destination again before copying', async () => {
+  const wx = fileWx();
+  const pending = [];
+  wx.downloadFile = ({ success }) => pending.push(success);
+  wx.files.set('wxfile://tmp/one', { data: 'first', encoding: 'utf8' });
+  wx.files.set('wxfile://tmp/two', { data: 'second', encoding: 'utf8' });
+  await withWx(wx, async () => {
+    const url = 'https://example.test/file';
+    const destination = new File(Paths.cache, 'shared.txt');
+    const first = File.downloadFileAsync(url, destination);
+    const second = File.downloadFileAsync(url, destination);
+    pending.shift()({ statusCode: 200, tempFilePath: 'wxfile://tmp/one' });
+    assert.equal((await first).textSync(), 'first');
+    const rejected = assert.rejects(second, { code: 'ERR_FILESYSTEM_FILE_EXISTS' });
+    pending.shift()({ statusCode: 200, tempFilePath: 'wxfile://tmp/two' });
+    await rejected;
+    assert.equal(destination.textSync(), 'first');
+
+    const overwrite = File.downloadFileAsync(url, destination, { idempotent: true });
+    pending.shift()({ statusCode: 200, tempFilePath: 'wxfile://tmp/two' });
+    assert.equal((await overwrite).textSync(), 'second');
+
+    await assert.rejects(File.downloadFileAsync(url, Paths.cache.uri, { idempotent: true }), { code: 'ERR_FILESYSTEM_INVALID_DESTINATION' });
+    assert.equal(pending.length, 0);
+  });
+});
+
+test('moving a File object does not redirect a pending download', async () => {
+  const wx = fileWx();
+  let finish;
+  wx.downloadFile = ({ success }) => { finish = success; };
+  wx.files.set('wxfile://tmp/source', { data: 'download', encoding: 'utf8' });
+  await withWx(wx, async () => {
+    const destination = new File(Paths.cache, 'original.txt');
+    const original = destination.uri;
+    const result = File.downloadFileAsync('https://example.test/file', destination);
+    destination.writeSync('local data');
+    destination.move(new File(Paths.cache, 'moved.txt'));
+    finish({ statusCode: 200, tempFilePath: 'wxfile://tmp/source' });
+
+    const file = await result;
+    assert.equal(file.uri, original);
+    assert.equal(file.textSync(), 'download');
+    assert.equal(destination.textSync(), 'local data');
   });
 });
 
