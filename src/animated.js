@@ -49,24 +49,39 @@ export const Easing = {
 };
 
 class AnimatedNode {
-  constructor() {
+  constructor(inputs) {
+    this.inputs = inputs;
+    this.inputSubscriptions = [];
     this.listeners = new Map();
     this.listenerId = 0;
   }
   addListener(callback) {
     const id = String(++this.listenerId);
     this.listeners.set(id, callback);
+    if (this.listeners.size === 1 && this.inputs) {
+      const notify = () => this.notify();
+      for (const input of new Set(this.inputs)) {
+        this.inputSubscriptions.push([input, input.addListener(notify)]);
+      }
+    }
     return id;
   }
   removeListener(id) {
     this.listeners.delete(String(id));
+    if (!this.listeners.size) this.detachInputs();
   }
   removeAllListeners() {
     this.listeners.clear();
+    this.detachInputs();
+  }
+  detachInputs() {
+    for (const [input, id] of this.inputSubscriptions) input.removeListener(id);
+    this.inputSubscriptions.length = 0;
   }
   notify() {
+    if (!this.listeners.size) return;
     const value = this.getValue();
-    for (const callback of this.listeners.values()) callback({ value });
+    for (const callback of [...this.listeners.values()]) callback({ value });
   }
   interpolate(config) {
     return new AnimatedInterpolation(this, config);
@@ -225,10 +240,9 @@ function interpolateValue(input, inputRange, outputRange, config) {
 
 class AnimatedInterpolation extends AnimatedNode {
   constructor(parent, config) {
-    super();
+    super([parent]);
     this.parent = parent;
     this.config = config;
-    parent.addListener(() => this.notify());
   }
   getValue() {
     return interpolateValue(this.parent.getValue(), this.config.inputRange, this.config.outputRange, this.config);
@@ -240,10 +254,8 @@ class AnimatedInterpolation extends AnimatedNode {
 
 class AnimatedDerived extends AnimatedNode {
   constructor(inputs, operation) {
-    super();
-    this.inputs = inputs;
+    super(inputs);
     this.operation = operation;
-    for (const input of inputs) input.addListener?.(() => this.notify());
   }
   getValue() {
     return this.operation(...this.inputs.map((input) => input instanceof AnimatedNode ? input.getValue() : input));

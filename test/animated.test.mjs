@@ -74,6 +74,34 @@ test('derived values update listeners and ValueXY exposes transforms', () => {
   assert.equal(xy.getTranslateTransform()[1].translateY.getValue(), 2);
 });
 
+test('derived values observe sources only while they have listeners', () => {
+  const source = new Animated.Value(2);
+  const interpolated = source.interpolate({ inputRange: [0, 10], outputRange: [0, 20] });
+  const sum = Animated.add(interpolated, interpolated);
+  assert.equal(sum.getValue(), 8);
+  assert.equal(source.listeners.size, 0);
+
+  const updates = [];
+  const first = sum.addListener(({ value }) => updates.push(value));
+  sum.addListener(() => {});
+  assert.equal(source.listeners.size, 1);
+  source.setValue(3);
+  assert.deepEqual(updates, [12]);
+
+  sum.removeListener(first);
+  assert.equal(source.listeners.size, 1);
+  sum.removeAllListeners();
+  assert.equal(source.listeners.size, 0);
+  source.setValue(4);
+  assert.equal(sum.getValue(), 16);
+
+  const last = sum.addListener(({ value }) => updates.push(value));
+  source.setValue(5);
+  assert.deepEqual(updates, [12, 20]);
+  sum.removeListener(last);
+  assert.equal(source.listeners.size, 0);
+});
+
 test('sequence parallel stagger loop and event mapping run in order', (t) => {
   const clock = timers(t);
   const order = [];
@@ -126,7 +154,8 @@ test('sequence parallel stagger loop and event mapping run in order', (t) => {
 test('Animated.View commits animated styles and unmount removes subscriptions', async (t) => {
   const clock = timers(t);
   const writes = [];
-  const opacity = new Animated.Value(0);
+  const value = new Animated.Value(0);
+  const opacity = value.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
   const element = createElement(Fragment, null,
     createElement(Animated.View, { testID: 'animated', style: { opacity } }),
     createElement('view', { testID: 'clean-sibling' }, createElement('text', {}, 'stable')),
@@ -135,7 +164,7 @@ test('Animated.View commits animated styles and unmount removes subscriptions', 
   await Promise.resolve();
   const initialCommits = writes.length;
   let completion;
-  Animated.timing(opacity, { toValue: 1, duration: 64, easing: Easing.linear }).start((result) => { completion = result; });
+  Animated.timing(value, { toValue: 1, duration: 64, easing: Easing.linear }).start((result) => { completion = result; });
   advance(clock, 100);
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
@@ -145,7 +174,9 @@ test('Animated.View commits animated styles and unmount removes subscriptions', 
   assert.deepEqual(completion, { finished: true });
   const commitsBeforeUnmount = writes.length;
   root.unmount();
-  advance(clock, 100);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(value.listeners.size, 0);
+  value.setValue(0);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(writes.length, commitsBeforeUnmount);
 });
