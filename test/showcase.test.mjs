@@ -82,6 +82,23 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
     q(id).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 }));
     await settle(delay);
   };
+  const waitForText = async (id, expected) => {
+    const element = q(id);
+    if (element.textContent === expected) return;
+    await new Promise((resolve, reject) => {
+      const observer = new dom.window.MutationObserver(() => {
+        if (element.textContent !== expected) return;
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve();
+      });
+      const timer = setTimeout(() => {
+        observer.disconnect();
+        reject(new Error(`${id} expected ${expected}, received ${element.textContent}`));
+      }, 2000);
+      observer.observe(element, { childList: true, characterData: true, subtree: true });
+    });
+  };
 
   dom.window.eval(appJs);
   await settle();
@@ -129,6 +146,25 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
   input.dispatchEvent(new Event('input', { bubbles: true }));
   await settle();
   assert.match(q('input-result').textContent, /中文 Showcase/);
+
+  const appointmentDate = q('appointment-date');
+  const appointmentTime = q('appointment-time');
+  assert.equal(appointmentDate.min, '2026-01-01');
+  assert.equal(appointmentDate.max, '2026-12-31');
+  assert.equal(appointmentDate.value, '2026-01-15');
+  assert.equal(appointmentTime.value, '09:30');
+  appointmentDate.value = '2026-05-21';
+  appointmentDate.dispatchEvent(new Event('change', { bubbles: true }));
+  assert.match(q('appointment-result').textContent, /2026-05-21 09:30 · 已选择日期/);
+  appointmentTime.value = '16:45';
+  appointmentTime.dispatchEvent(new Event('change', { bubbles: true }));
+  assert.match(q('appointment-result').textContent, /2026-05-21 16:45 · 已选择时间/);
+  q('appointment-lock').click();
+  assert.equal(appointmentDate.disabled, true);
+  assert.equal(appointmentTime.disabled, true);
+  await click('appointment-reset', 0);
+  assert.equal(appointmentDate.disabled, false);
+  assert.match(q('appointment-result').textContent, /2026-01-15 09:30 · 已重置/);
   await click('detail-back', 120);
 
   await click('tab-platform');
@@ -150,6 +186,23 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
   await click('api-storage-read', 150);
   assert.match(q('api-storage-result').textContent, /showcase probe/);
   await click('api-storage-remove');
+
+  await click('remote-asset-load', 0);
+  assert.match(q('remote-asset-result').textContent, /请输入有效的 HTTPS 图片地址/);
+  const remoteAddress = q('remote-asset-url');
+  remoteAddress.value = 'https://example.test/cover.png';
+  remoteAddress.dispatchEvent(new Event('input', { bubbles: true }));
+  await click('remote-asset-load', 0);
+  await waitForText('remote-asset-result', '等待图片显示');
+  assert.match(q('remote-asset-uri').textContent, /浏览器图片地址 · https:\/\/example\.test\/cover\.png/);
+  const networkImage = q('remote-asset-image');
+  assert.equal(networkImage.getAttribute('src'), remoteAddress.value);
+  networkImage.dispatchEvent(new Event('error'));
+  assert.equal(q('remote-asset-result').textContent, '图片显示失败');
+  await click('remote-asset-load', 0);
+  await waitForText('remote-asset-result', '等待图片显示');
+  q('remote-asset-image').dispatchEvent(new Event('load'));
+  assert.equal(q('remote-asset-result').textContent, '图片已加载');
   await click('detail-back', 120);
 
   await click('open-animation');
@@ -167,6 +220,13 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
   assert.equal(q('tab-title').textContent, '路由');
   await click('open-route');
   assert.equal(q('detail-title').textContent, '路由');
+  await click('entry-read', 0);
+  await waitForText('entry-initial', '当前环境没有微信冷启动入口');
+  const entryLabel = q('entry-label');
+  entryLabel.value = 'a+b & 宝?';
+  entryLabel.dispatchEvent(new Event('input', { bubbles: true }));
+  assert.match(q('entry-encoded').textContent, /weapp:\/\/\/pages\/case\/_id_\?id=route&label=a%2Bb%20%26%20%E5%AE%9D%3F/);
+  assert.equal(q('entry-decoded').textContent, '解码后的标签 · a+b & 宝?');
   await click('route-push', 180);
   assert.match(q('route-detail-result').textContent, /id=42/);
   assert.match(q('route-detail-result').textContent, /source=showcase/);

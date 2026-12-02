@@ -128,6 +128,7 @@ export const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   stack: { gap: 10 },
   sample: { backgroundColor: '#f5f8fc', borderRadius: 8, padding: 12, gap: 8 },
+  field: { minHeight: 42, paddingHorizontal: 12, paddingVertical: 9, borderWidth: 1, borderColor: colors.line, borderRadius: 8, backgroundColor: colors.surface, color: colors.ink, fontSize: 14 },
   label: { color: colors.ink, fontSize: 13, lineHeight: 19 },
   muted: { color: colors.muted, fontSize: 12, lineHeight: 18 },
 });

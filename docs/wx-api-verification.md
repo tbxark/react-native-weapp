@@ -76,6 +76,9 @@ back via `wx.getStorageSync`. **Not verified on real devices or Android.**
   callbacks. Native wheel selection and cancellation by touch remain unverified.
 - The time-mode event mapping and browser date/time inputs were exercised in
   automated renderer tests. [WeChat picker reference](https://developers.weixin.qq.com/miniprogram/dev/component/picker.html)
+- The compiled Showcase's appointment demo kept the selected date and time
+  together after DevTools dispatched both change events. A subsequent date
+  cancellation changed the event message and preserved the appointment.
 
 ## Asset downloads (`wx.downloadFile`)
 
@@ -85,6 +88,9 @@ back via `wx.getStorageSync`. **Not verified on real devices or Android.**
   verified that the returned `http://tmp` file was readable with `accessSync`.
   Production requests depend on the Mini Program's configured download domains.
   [WeChat downloadFile reference](https://developers.weixin.qq.com/miniprogram/dev/api/network/download/wx.downloadFile.html)
+- In the Showcase, a mocked download returning the bundled image reached the
+  image load callback. A mocked HTTP 404 displayed the download error. The
+  downloaded path and image result are displayed separately.
 
 ## Offscreen canvas (`wx.createOffscreenCanvas({ type: '2d', width, height })`)
 
@@ -133,6 +139,9 @@ back via `wx.getStorageSync`. **Not verified on real devices or Android.**
   rendered the `weapp:///pages/index/index` URL with its query intact and parsed
   `label` as `hello world`. Foreground entry and subscription cleanup were tested
   with mocked `wx.onAppShow` and `wx.getEnterOptionsSync` in a compiled bundle.
+- Starting the Showcase at `pages/case/_id_` with
+  `id=route&label=hello%20world` displayed the encoded React Native launch
+  path and the decoded Expo Linking entry label `hello world`.
 
 ## app.json tabBar
 

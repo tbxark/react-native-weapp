@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, DrawerLayoutAndroid, Easing, Modal, Pressable, ProgressBarAndroid, RefreshControl, ScrollView, StatusBar, Text, View, useAnimatedValue } from 'react-native';
+import { ActivityIndicator, Animated, DrawerLayoutAndroid, Easing, Linking, Modal, Pressable, ProgressBarAndroid, RefreshControl, ScrollView, StatusBar, Text, TextInput, View, useAnimatedValue } from 'react-native';
+import { createURL, parse, useLinkingURL } from 'expo-linking';
 import { router, useIsFocused, usePathname } from 'expo-router';
 import { Action, Case, Note, Result, colors, styles } from './Kit';
 
@@ -93,5 +94,32 @@ export function RouteDemos() {
       <View style={styles.row}><Action id="route-count" label="增加本页计数" secondary onPress={() => setBefore((count) => count + 1)} /><Action id="route-push" label="打开详情 /detail/42" onPress={() => router.push({ pathname: '/detail/[id]', params: { id: '42', source: 'showcase' } })} /></View>
       <Note>微信页面栈上限为 10；各页面的 Layout 和 Provider 各自挂载，不共享组件状态。</Note>
     </Case>
+    <EntryLinkCase />
   </View>;
+}
+
+function EntryLinkCase() {
+  const [label, setLabel] = useState('周末 A+B&家');
+  const [initial, setInitial] = useState('尚未读取');
+  const latest = useLinkingURL();
+  const sample = createURL('pages/case/_id_', { queryParams: { id: 'route', label } });
+  const decoded = parse(sample).queryParams?.label;
+  const entryLabel = latest ? parse(latest).queryParams?.label : undefined;
+
+  const readInitial = async () => {
+    try { setInitial(await Linking.getInitialURL() ?? '当前环境没有微信冷启动入口'); }
+    catch (error) { setInitial(`读取失败 · ${error instanceof Error ? error.message : String(error)}`); }
+  };
+
+  return <Case title="入口链接与参数编码" description="查看微信的启动参数，或用中文、空格和分隔符测试链接编码。">
+    <Action id="entry-read" label="读取冷启动入口" onPress={readInitial} />
+    <Result id="entry-initial">{initial}</Result>
+    <Text style={styles.label}>Expo Linking 最近入口</Text>
+    <Result id="entry-latest">{latest ? `${latest}\n入口标签 · ${entryLabel ?? '未提供'}` : '当前环境没有微信入口'}</Result>
+    <Text style={styles.label}>用于编码的标签</Text>
+    <TextInput testID="entry-label" value={label} onChangeText={setLabel} style={styles.field} />
+    <Result id="entry-encoded">{sample}</Result>
+    <Result id="entry-decoded">{`解码后的标签 · ${decoded || '（空）'}`}</Result>
+    <Note>可在微信开发者工具的自定义编译中设置启动页面 pages/case/_id_ 和参数 id=route&amp;label=hello%20world。Web 预览可测试编码和解码。</Note>
+  </Case>;
 }

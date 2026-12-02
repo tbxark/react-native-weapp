@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Button, InputAccessoryView, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, Switch, Text, TextInput, TouchableHighlight, TouchableNativeFeedback, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { Action, Case, Note, Result, colors, styles } from './Kit';
 
 export function TouchDemos() {
@@ -55,10 +56,48 @@ export function InputDemos() {
       <View style={styles.row}><Switch testID="input-switch" value={enabled} onValueChange={setEnabled} /><Text testID="switch-result" style={styles.label}>{enabled ? 'on' : 'off'}</Text><Switch testID="input-disabled-switch" value disabled /></View>
       <NativeButton />
     </Case>
+    <DateTimeCase />
     <Case title="KeyboardAvoidingView" badge="需真机" description="预期：弹出键盘时内容不被遮挡；在微信中只支持键盘高度事件近似。">
       <KeyboardAvoidingView behavior="padding"><TextInput testID="keyboard-input" placeholder="测试键盘避让" style={local.input} /></KeyboardAvoidingView>
     </Case>
   </View>;
+}
+
+const initialAppointment = new Date(2026, 0, 15, 9, 30);
+const firstBookingDate = new Date(2026, 0, 1);
+const lastBookingDate = new Date(2026, 11, 31);
+const twoDigits = (value: number) => String(value).padStart(2, '0');
+
+function DateTimeCase() {
+  const [appointment, setAppointment] = useState(initialAppointment);
+  const [disabled, setDisabled] = useState(false);
+  const [event, setEvent] = useState('等待选择');
+  const date = `${appointment.getFullYear()}-${twoDigits(appointment.getMonth() + 1)}-${twoDigits(appointment.getDate())}`;
+  const time = `${twoDigits(appointment.getHours())}:${twoDigits(appointment.getMinutes())}`;
+  const choose = (kind: string, next: Date) => {
+    setAppointment(next);
+    setEvent(`已选择${kind}`);
+  };
+  return <Case title="预约日期与时间" description="修改日期会保留时间，修改时间会保留日期。可选日期为 2026 年。">
+    <Text style={styles.label}>预约日期</Text>
+    <DateTimePicker testID="appointment-date" value={appointment} mode="date" style={styles.field} disabled={disabled}
+      minimumDate={firstBookingDate} maximumDate={lastBookingDate}
+      onValueChange={(_, next) => choose('日期', next)} onDismiss={() => setEvent('已取消日期选择')} />
+    <Text style={styles.label}>预约时间</Text>
+    <DateTimePicker testID="appointment-time" value={appointment} mode="time" style={styles.field} disabled={disabled}
+      onValueChange={(_, next) => choose('时间', next)} onDismiss={() => setEvent('已取消时间选择')} />
+    <View style={styles.row}>
+      <Switch testID="appointment-lock" value={disabled} onValueChange={setDisabled} />
+      <Text style={styles.label}>锁定选择</Text>
+      <Action id="appointment-reset" label="重置" secondary onPress={() => {
+        setAppointment(initialAppointment);
+        setDisabled(false);
+        setEvent('已重置');
+      }} />
+    </View>
+    <Result id="appointment-result">{`${date} ${time} · ${event}`}</Result>
+    <Note>微信端可查看取消回调。Web 预览使用浏览器的日期和时间输入框，只报告选值。</Note>
+  </Case>;
 }
 
 function NativeButton() {

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image, Text, TextInput, View } from 'react-native';
 import { Asset } from 'expo-asset';
 import { File, Paths } from 'expo-file-system';
 import * as Font from 'expo-font';
@@ -10,6 +10,44 @@ import { Action, Case, Note, Result, styles } from './Kit';
 const image = require('../swatch.png');
 const hasFileSystem = () => typeof wx !== 'undefined' && typeof wx.getFileSystemManager === 'function';
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function RemoteAssetCase() {
+  const [address, setAddress] = useState('');
+  const [uri, setUri] = useState('');
+  const [status, setStatus] = useState('等待加载');
+  const [loading, setLoading] = useState(false);
+  const inWeChat = typeof wx !== 'undefined';
+
+  const load = async () => {
+    const url = address.trim();
+    setUri('');
+    if (!/^https:\/\/[^/?#\s]+(?:[/?#][^\s]*)?$/i.test(url)) {
+      setStatus('请输入有效的 HTTPS 图片地址');
+      return;
+    }
+    setLoading(true);
+    setStatus(inWeChat ? '正在下载' : '正在准备预览');
+    try {
+      const { localUri } = await Asset.fromURI(url).downloadAsync();
+      if (!localUri) throw new Error('未返回资源地址');
+      setUri(localUri);
+      setStatus('等待图片显示');
+    } catch (error) { setStatus(`加载失败 · ${errorText(error)}`); }
+    finally { setLoading(false); }
+  };
+
+  return <Case title="远程图片下载" description="输入 HTTPS 图片地址并点击加载。下方分别显示资源地址和图片加载结果。">
+    <TextInput testID="remote-asset-url" value={address} onChangeText={setAddress} placeholder="https://…" style={styles.field} />
+    <Action id="remote-asset-load" label={loading ? '加载中…' : '加载图片'} disabled={loading} onPress={load} />
+    <Result id="remote-asset-result">{status}</Result>
+    {uri ? <>
+      <Result id="remote-asset-uri">{`${inWeChat ? '微信临时路径' : '浏览器图片地址'} · ${uri}`}</Result>
+      <ExpoImage testID="remote-asset-image" source={{ uri }} contentFit="contain" style={{ width: '100%', height: 140 }}
+        onLoad={() => setStatus('图片已加载')} onError={() => setStatus('图片显示失败')} />
+    </> : null}
+    <Note>微信要求配置下载域名，网络资源会保存为临时文件。Web 直接用浏览器加载图片。</Note>
+  </Case>;
+}
 
 export default function EcosystemDemos() {
   const [asset, setAsset] = useState('尚未读取资源');
@@ -74,6 +112,7 @@ export default function EcosystemDemos() {
       <Result id="expo-asset-result">{asset}</Result>
       <Note>已打包资源直接可用。微信网络资源下载后得到临时路径，Expo Image 的缓存接口仍是占位实现。</Note>
     </Case>
+    <RemoteAssetCase />
     <Case title="Expo File System 隔离文件" badge="会写文件" description="创建随机命名的测试文件，再分别读取和删除；不会清空目录或访问其他文件。">
       <View style={styles.row}><Action id="file-write" label="创建并写入" disabled={!filesystem} onPress={writeFile} /><Action id="file-read" label="读取" secondary disabled={!filesystem} onPress={readFile} /><Action id="file-remove" label="删除测试文件" secondary disabled={!filesystem} onPress={removeFile} /></View>
       <Result id="file-result">{filesystem ? fileResult : 'wx 文件系统不可用；仅微信端可操作'}</Result>

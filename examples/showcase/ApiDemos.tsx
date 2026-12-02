@@ -52,7 +52,6 @@ function DeviceCase() {
   const frameContext = useContext(SafeAreaFrameContext);
   const insets = insetsContext ?? initialWindowMetrics?.insets;
   const frame = frameContext ?? initialWindowMetrics?.frame;
-  const [appState, setAppState] = useState(String(AppState.currentState ?? '未知'));
   const [appEvent, setAppEvent] = useState('尚未收到 AppState change');
   const [themeEvent, setThemeEvent] = useState('尚未收到 Appearance change');
   const [resizeEvent, setResizeEvent] = useState('尚未收到 Dimensions change');
@@ -66,7 +65,6 @@ function DeviceCase() {
       setThemeEvent(`收到 Appearance change：${colorScheme ?? '未知'}`);
     });
     const app = AppState.addEventListener('change', (next) => {
-      setAppState(String(next));
       setAppEvent(`收到 AppState change：${next}`);
     });
     return () => { dimensions.remove(); appearance.remove(); app.remove(); };
@@ -75,7 +73,7 @@ function DeviceCase() {
   const screen = Dimensions.get('screen');
   const currentWindow = Dimensions.get('window');
   return <Case title="设备、窗口与安全区" description="改变窗口、主题或切换前后台，观察数值及真实事件；刷新仅重新读取当前快照。" badge="实时 / 快照">
-    <Result id="api-device-result">{`环境：${wxApi() ? 'wx 存在' : '无 wx（Web 预览或其他环境）'}\nuseWindowDimensions：${window.width} × ${window.height}，scale ${window.scale}，fontScale ${window.fontScale}\nDimensions.window：${currentWindow.width} × ${currentWindow.height}；screen：${screen.width} × ${screen.height}\nPixelRatio：${PixelRatio.get()}；fontScale：${PixelRatio.getFontScale()}；10 布局单位 → ${PixelRatio.getPixelSizeForLayoutSize(10)} 像素；10.3 取整 → ${PixelRatio.roundToNearestPixel(10.3)}\n主题 hook：${scheme ?? '未知'}；Appearance 快照：${Appearance.getColorScheme() ?? '未知'}\nAppState：${appState}\n安全区来源：${insetsContext ? 'Provider' : initialWindowMetrics ? 'initialWindowMetrics（初始快照）' : '不可用'}\ninsets：${insets ? `上 ${insets.top} / 右 ${insets.right} / 下 ${insets.bottom} / 左 ${insets.left}` : '不可用'}\nframe：${frame ? `${frame.x}, ${frame.y}, ${frame.width} × ${frame.height}` : '不可用'}`}</Result>
+    <Result id="api-device-result">{`环境：${wxApi() ? 'wx 存在' : '无 wx（Web 预览或其他环境）'}\nuseWindowDimensions：${window.width} × ${window.height}，scale ${window.scale}，fontScale ${window.fontScale}\nDimensions.window：${currentWindow.width} × ${currentWindow.height}；screen：${screen.width} × ${screen.height}\nPixelRatio：${PixelRatio.get()}；fontScale：${PixelRatio.getFontScale()}；10 布局单位 → ${PixelRatio.getPixelSizeForLayoutSize(10)} 像素；10.3 取整 → ${PixelRatio.roundToNearestPixel(10.3)}\n主题 hook：${scheme ?? '未知'}；Appearance 快照：${Appearance.getColorScheme() ?? '未知'}\nAppState：${AppState.currentState ?? '未知'}\n安全区来源：${insetsContext ? 'Provider' : initialWindowMetrics ? 'initialWindowMetrics（初始快照）' : '不可用'}\ninsets：${insets ? `上 ${insets.top} / 右 ${insets.right} / 下 ${insets.bottom} / 左 ${insets.left}` : '不可用'}\nframe：${frame ? `${frame.x}, ${frame.y}, ${frame.width} × ${frame.height}` : '不可用'}`}</Result>
     <Result id="api-device-events-result">{`${resizeEvent}\n${themeEvent}\n${appEvent}`}</Result>
     <Action id="api-device-refresh" label="刷新设备快照" onPress={() => refresh((value) => value + 1)} secondary />
     <Note>Provider 会随窗口更新尺寸。Web 预览响应窗口尺寸和标签页可见性变化，安全区 inset 为 0。小程序前后台状态由应用生命周期提供，默认导航栏下顶部 inset 为 0。</Note>
@@ -388,7 +386,7 @@ function ExpoSystemCase() {
 
 function LimitationsCase() {
   return <Case title="明确不支持或不安全的 shim" description="以下仅说明边界，不触发手势、凭证存取或其他副作用，也不将空实现标记为成功。" badge="限制">
-    <Result id="api-limitations-result">{'SecureStore：小程序不提供安全存储，isAvailableAsync() 为 false，读写操作会报错。\nGesture Handler：手势构造器 / detector 不触发手势回调。\nDateTimePicker：空渲染，不显示选择器。\nScreens：组件透传，enableScreens 等为 no-op，无原生屏幕能力。\nReanimated：不受支持，不验证或报告成功。'}</Result>
+    <Result id="api-limitations-result">{'SecureStore：小程序不提供安全存储，isAvailableAsync() 为 false，读写操作会报错。\nGesture Handler：手势构造器 / detector 不触发手势回调。\nScreens：组件透传，enableScreens 等为 no-op，无原生屏幕能力。\nReanimated：不受支持，不验证或报告成功。'}</Result>
   </Case>;
 }
 
