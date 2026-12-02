@@ -7,6 +7,21 @@ function attributesChanged(before, after) {
 
 function diffNode(before, after, nodePath, patch) {
   if (before === after) return;
+  if (before.shape || after.shape) {
+    if (before.shape !== after.shape || before.slots.length !== after.slots.length ||
+        before.slots.some((slot, index) => slot.id !== after.slots[index].id)) {
+      patch[nodePath] = after;
+      return;
+    }
+    for (let index = 0; index < after.slots.length; index++) {
+      const previous = before.slots[index];
+      const next = after.slots[index];
+      for (const field of Object.keys(next)) {
+        if (previous[field] !== next[field]) patch[`${nodePath}.slots[${index}].${field}`] = next[field];
+      }
+    }
+    return;
+  }
   for (const field of fields) {
     if (field === 'segment') {
       if (Boolean(before.segment) !== Boolean(after.segment)) patch[`${nodePath}.segment`] = Boolean(after.segment);

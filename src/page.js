@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { diffTree } from './diff.js';
 import { mount } from './renderer.js';
 import { measureAllLayouts, measureLayouts, publish, registry } from './segments.js';
+import { emitMetric, metricBytes, metricObserver, metricTime } from './metrics.js';
 
 export function createPage(Screen, options = {}) {
   return {
@@ -20,8 +21,15 @@ export function createPage(Screen, options = {}) {
       let mounted = false;
       const commit = (next, segments) => {
         const flushSegments = publish(holder, segments, owned);
+        const observer = metricObserver();
+        const started = observer ? metricTime() : 0;
         const patch = diffTree(previous, next, 'tree');
-        if (Object.keys(patch).length) this.setData(patch, () => measureLayouts(holder, 0, this));
+        if (observer) emitMetric(observer, { kind: 'diff', scope: 'page', durationMs: metricTime() - started });
+        const paths = Object.keys(patch).length;
+        if (paths) {
+          if (observer) emitMetric(observer, { kind: 'setData', scope: 'page', paths, bytes: metricBytes(patch) });
+          this.setData(patch, () => measureLayouts(holder, 0, this));
+        }
         flushSegments();
         previous = next;
       };

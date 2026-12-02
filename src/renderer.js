@@ -1,6 +1,8 @@
 import Reconciler from 'react-reconciler';
 import { ConcurrentRoot, DefaultEventPriority, DiscreteEventPriority, NoEventPriority } from 'react-reconciler/constants.js';
 import { hosts, templateDepth } from './host.js';
+import { hostStaticIsland } from './static-islands.js';
+import { emitMetric, metricObserver, metricTime } from './metrics.js';
 
 const noop = () => {};
 const hostContext = {};
@@ -57,11 +59,44 @@ function pointerClass(pointerEvents) {
   return '';
 }
 
-function serialize(node, events, depth, segments, owner = 0) {
+function islandSlots(node, shape, depth, insideText, diagnostic) {
+  const reject = (reason) => { if (diagnostic) diagnostic.reason = reason; return false; };
+  if (insideText) return reject('text-ancestor');
+  if (shape?.version !== 1 || !Array.isArray(shape.nodes) || typeof shape.id !== 'string') return reject('invalid-shape');
+  const slots = [];
+  let index = 0;
+  function visit(current, path) {
+    const expected = shape.nodes[index];
+    if (!expected || expected.slot !== index || expected.type !== current.type ||
+        expected.path.length !== path.length || expected.path.some((part, i) => part !== path[i])) return reject('structure');
+    if (depth + path.length >= templateDepth) return reject('depth-boundary');
+    if (current.hidden) return reject('hidden');
+    if (current.segmentChildren) return reject('segment-boundary');
+    index++;
+    if (current.type === '#text') {
+      slots.push({ id: current.id, text: current.text });
+    } else {
+      if (!['view', 'text'].includes(current.type) || current.props.events || current.props.onLayout ||
+          current.props.pointerEvents != null || current.props.testID != null ||
+          (current.props.attributes && Object.keys(current.props.attributes).length)) return reject('unsupported-props');
+      if (current.type === 'text') {
+        const value = current.props.children;
+        if (!((typeof value === 'string' && value.length) || typeof value === 'number')) return reject('non-scalar-text');
+      }
+      const cache = current.cache.shape ? current.cache.slots[0] : current.cache;
+      slots.push({ id: current.id, testID: cache.testID, style: cache.style, cls: cache.cls });
+    }
+    return current.children.every((child, childIndex) => visit(child, [...path, childIndex]));
+  }
+  if (visit(node, []) && index === shape.nodes.length) return slots;
+  if (diagnostic && !diagnostic.reason) diagnostic.reason = 'structure';
+}
+
+function serialize(node, events, depth, segments, owner = 0, insideText = false) {
   updateEvent(node, events);
   updateLayout(node, node.root.layouts);
   node.root.owners.set(node.id, owner);
-  if (!node.dirty && node.cacheDepth === depth) {
+  if (!node.dirty && node.cacheDepth === depth && node.cacheOwner === owner && node.cacheInsideText === insideText) {
     updateSegment(node, segments);
     return node.cache;
   }
@@ -73,10 +108,10 @@ function serialize(node, events, depth, segments, owner = 0) {
       children = [{ id: -node.id, type: '#text', testID: '', text: joinedText(node), style: '', hidden: false, children: [] }];
     } else {
       segment = true;
-      node.segmentChildren = node.children.map((child) => serialize(child, events, 0, segments, node.id));
+      node.segmentChildren = node.children.map((child) => serialize(child, events, 0, segments, node.id, insideText));
     }
   } else {
-    children = node.children.map((child) => serialize(child, events, depth + 1, segments, owner));
+    children = node.children.map((child) => serialize(child, events, depth + 1, segments, owner, insideText || node.type === 'text'));
   }
   const cache = {
     id: node.id,
@@ -94,11 +129,24 @@ function serialize(node, events, depth, segments, owner = 0) {
     children,
   };
   node.cache = cache;
+  const shape = hostStaticIsland(node.props);
+  const metrics = node.root.islandMetrics;
+  const diagnostic = shape && metrics ? {} : undefined;
+  const started = diagnostic ? metricTime() : 0;
+  const slots = shape && islandSlots(node, shape, depth, insideText, diagnostic);
+  if (diagnostic) {
+    metrics.checks++;
+    metrics.verificationMs += metricTime() - started;
+    if (!slots) metrics.fallbacks[diagnostic.reason] = (metrics.fallbacks[diagnostic.reason] ?? 0) + 1;
+  }
+  if (slots) node.cache = { id: node.id, type: node.type, hidden: false, shape: shape.id, slots };
   node.cacheDepth = depth;
+  node.cacheOwner = owner;
+  node.cacheInsideText = insideText;
   node.dirty = false;
   if (node.props.onLayout && !node.hidden) node.root.layoutPending.add(node.id);
   updateSegment(node, segments);
-  return cache;
+  return node.cache;
 }
 
 function walk(node, visit) {
@@ -131,6 +179,7 @@ function attach(parent, child, index) {
     updateEvent(node, events);
     updateSegment(node, child.root.segments);
     updateLayout(node, child.root.layouts);
+    if (node.cacheOwner !== undefined) child.root.owners.set(node.id, node.cacheOwner);
     if (child.root.layouts.has(node.id)) child.root.layoutPending.add(node.id);
   });
   markDirty(parent);
@@ -162,7 +211,33 @@ const renderer = Reconciler({
   prepareForCommit: () => null,
   resetAfterCommit(container) {
     if (container.closed) return;
-    container.write(container.children.map((node) => serialize(node, container.events, 0, container.segments)), container.segments);
+    const observer = metricObserver();
+    const started = observer ? metricTime() : 0;
+    const islandMetrics = observer ? { checks: 0, verificationMs: 0, fallbacks: {} } : undefined;
+    container.islandMetrics = islandMetrics;
+    let tree;
+    try {
+      tree = container.children.map((node) => serialize(node, container.events, 0, container.segments));
+    } finally {
+      container.islandMetrics = undefined;
+    }
+    if (observer) {
+      const durationMs = metricTime() - started;
+      let nodes = 0;
+      let candidates = 0;
+      for (const root of container.children) walk(root, (node) => { nodes++; if (hostStaticIsland(node.props)) candidates++; });
+      let islands = 0;
+      const countIslands = (items) => {
+        for (const item of items) {
+          if (item.shape) islands++;
+          else countIslands(item.children ?? []);
+        }
+      };
+      countIslands(tree);
+      for (const children of container.segments.values()) countIslands(children);
+      emitMetric(observer, { kind: 'commit', durationMs, nodes, candidates, islands, islandChecks: islandMetrics.checks, islandVerificationMs: islandMetrics.verificationMs, fallbacks: islandMetrics.fallbacks });
+    }
+    container.write(tree, container.segments);
   },
   preparePortalMount: noop,
   createInstance(type, props, container) {
@@ -308,6 +383,11 @@ export function mount(element, write) {
       }
     },
     layout: {
+      invalidate(owner) {
+        for (const id of container.layouts.keys()) {
+          if (owner === undefined || (container.owners.get(id) ?? 0) === owner) container.layoutPending.add(id);
+        }
+      },
       pending(owner) {
         const items = [];
         for (const id of [...container.layoutPending]) {

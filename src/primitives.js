@@ -1,5 +1,6 @@
 import { createElement, isValidElement, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { toMiniStyle } from './styles.js';
+import { transferStaticIsland } from './static-islands.js';
 
 const viewDefaults = { display: 'flex', flexDirection: 'column', flexShrink: 0, minHeight: 0, minWidth: 0, position: 'relative' };
 const scrollDefaults = { ...viewDefaults, flexGrow: 1, flexShrink: 1 };
@@ -29,8 +30,9 @@ function pressEvent(event) {
   return nativeEvent(event, { pageX: touch?.pageX ?? event.detail?.x, pageY: touch?.pageY ?? event.detail?.y });
 }
 
-export function View({ children, style, testID, nativeID, pointerEvents, onLayout }) {
-  return createElement('view', { style: toMiniStyle([style, pointerStyle(pointerEvents)], viewDefaults), testID: testID ?? nativeID, pointerEvents, onLayout }, children);
+export function View(props) {
+  const { children, style, testID, nativeID, pointerEvents, onLayout } = props;
+  return transferStaticIsland(props, createElement('view', { style: toMiniStyle([style, pointerStyle(pointerEvents)], viewDefaults), testID: testID ?? nativeID, pointerEvents, onLayout }, children));
 }
 
 export function Text({ children, style, testID, nativeID, selectable, numberOfLines, onPress, onLongPress, pointerEvents, onLayout }) {

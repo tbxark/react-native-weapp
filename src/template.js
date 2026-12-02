@@ -4,7 +4,26 @@ function renderChildren(items, depth) {
   return `<block wx:for="{{${items}}}" wx:key="id"><template is="node${depth}" data="{{node: item}}" /></block>`;
 }
 
-export function templatesSource() {
+function shapeTemplate(shape) {
+  if (shape.version !== 1 || !/^s[a-f0-9]+$/.test(shape.id)) throw new Error('Invalid static island shape');
+  function render(path) {
+    const item = shape.nodes.find((node) => node.path.length === path.length && node.path.every((part, index) => part === path[index]));
+    if (!item || !Number.isInteger(item.slot) || item.slot < 0) throw new Error('Invalid static island shape node');
+    const value = `node.slots[${item.slot}]`;
+    if (item.type === '#text') return `{{${value}.text}}`;
+    if (item.type !== 'view' && item.type !== 'text') throw new Error('Unsupported static island host');
+    const { attributes = [], events = [] } = hosts[item.type];
+    const props = attributes.map((name) => ` ${name}="{{${value}.attributes['${name}']}}"`).join('');
+    const handlers = events.map((event) => ` bind${event}="onWeappEvent"`).join('');
+    const dataset = events.length ? ` data-node-id="{{${value}.id}}"` : '';
+    const children = shape.nodes.filter((child) => child.path.length === path.length + 1 && path.every((part, index) => child.path[index] === part));
+    const content = children.map((child) => render(child.path)).join('');
+    return `<${item.type} id="{{${value}.testID}}" class="{{${value}.cls}}" style="{{${value}.style}}"${props}${dataset}${handlers}>${content}</${item.type}>`;
+  }
+  return `<template name="${shape.id}">${render([])}</template>`;
+}
+
+export function templatesSource(shapes = []) {
   const templates = Array.from({ length: templateDepth }, (_, depth) => {
     const children = depth + 1 < templateDepth ? renderChildren('node.children', depth + 1) : '';
     const elements = Object.entries(hosts).map(([tag, { attributes = [], events = [] }]) => {
@@ -19,14 +38,15 @@ export function templatesSource() {
       }
       return `    <${tag} wx:elif="{{node.type === '${tag}'}}" id="{{node.testID}}" class="{{node.cls}}" style="{{node.style}}"${props}${dataset}${handlers}>${content}</${tag}>`;
     }).join('\n');
+    const shape = shapes.length ? '    <block wx:if="{{node.shape}}"><template is="{{node.shape}}" data="{{node: node}}" /></block>\n' : '';
     return `<template name="node${depth}">
   <block wx:if="{{!node.hidden}}">
-    <block wx:if="{{node.type === '#text'}}">{{node.text}}</block>
+${shape}    <block wx:${shapes.length ? 'elif' : 'if'}="{{node.type === '#text'}}">{{node.text}}</block>
 ${elements}
   </block>
 </template>`;
   });
-  return `${templates.join('\n')}\n`;
+  return `${templates.join('\n')}\n${shapes.map(shapeTemplate).join('\n')}${shapes.length ? '\n' : ''}`;
 }
 
 export function entrySource() {

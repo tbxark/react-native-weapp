@@ -3,6 +3,41 @@ import type { ComponentType, ReactElement, ReactNode, Ref } from 'react';
 export type Style = Record<string, string | number | null | undefined | readonly Record<string, string | number>[]>;
 export type StyleProp = Style | false | null | undefined | readonly StyleProp[];
 
+export interface RenderOptimizationOptions {
+  staticIslands?: boolean;
+  metrics?: boolean;
+}
+
+export interface WeappBuildConfig {
+  pages?: Record<string, string>;
+  outDir?: string;
+  projectName?: string;
+  appid?: string;
+  window?: Record<string, unknown>;
+  web?: boolean | { outDir?: string; title?: string };
+  unit?: 'px' | 'rpx';
+  rpxRatio?: number;
+  alias?: Record<string, string | false>;
+  exclude?: (string | RegExp)[];
+  define?: Record<string, unknown>;
+  env?: boolean;
+  shims?: boolean | Record<string, boolean>;
+  expoConfig?: string | Record<string, unknown>;
+  router?: {
+    appDir: string;
+    initialRoute?: string;
+    tabBar?: {
+      color?: string;
+      selectedColor?: string;
+      backgroundColor?: string;
+      borderStyle?: string;
+      list: { route: string; text?: string; iconPath?: string; selectedIconPath?: string }[];
+    };
+  };
+  optimizeImages?: true | { quality?: number; format?: 'keep' | 'webp' };
+  renderOptimization?: RenderOptimizationOptions;
+}
+
 export interface LayoutRectangle { x: number; y: number; width: number; height: number }
 export type LayoutEvent = NativeEvent<{ layout: LayoutRectangle }>;
 export interface ViewProps {

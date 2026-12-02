@@ -167,6 +167,8 @@ dist
 /.commandcode/
 
 /dist-weapp-verify/
+/dist-weapp-static-islands/
+/dist-weapp-static-baseline/
 /dist-web-verify/
 /dist-weapp-showcase/
 /dist-web-showcase/

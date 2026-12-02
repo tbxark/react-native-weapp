@@ -8,6 +8,7 @@ import { stubModuleCode } from './stub.js';
 import { defaultExcludes, shimMap } from './shims/index.js';
 import { entrySource, segmentEntrySource, templatesSource } from './template.js';
 import { scanAppDir } from './router/scan.js';
+import { createStaticIslandsPlugin } from './static-islands-compiler.js';
 
 const require = createRequire(import.meta.url);
 const components = fileURLToPath(new URL('./index.js', import.meta.url));
@@ -17,6 +18,7 @@ const segmentRuntime = fileURLToPath(new URL('./segments.js', import.meta.url));
 const rnInternals = fileURLToPath(new URL('./rn-internals.js', import.meta.url));
 const routerPageRuntime = fileURLToPath(new URL('./router/page.js', import.meta.url));
 const routerRuntime = fileURLToPath(new URL('./router/router.js', import.meta.url));
+const staticIslandsRuntime = fileURLToPath(new URL('./static-islands.js', import.meta.url));
 const generatedMarker = '.react-native-weapp';
 const namePattern = /^[\w-]+$/;
 const pagePattern = /^pages\/[\w-]+(?:\/[\w-]+)+$/;
@@ -320,7 +322,7 @@ function routerManifestPlugin(manifest) {
   };
 }
 
-function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages }) {
+function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages, staticIslandsPlugin }) {
   return {
     cwd,
     input,
@@ -337,7 +339,7 @@ function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, a
       },
     },
     shimMissingExports: true,
-    plugins: [modulePolicyPlugin({ cwd, alias, exclude, unknownDeep, shimAliases, usedShims, stubbedModules }), imagesPlugin(project, assetPrefix, optimizeImages, cwd), routerManifestPlugin(manifest)],
+    plugins: [modulePolicyPlugin({ cwd, alias, exclude, unknownDeep, shimAliases, usedShims, stubbedModules }), ...(staticIslandsPlugin ? [staticIslandsPlugin] : []), imagesPlugin(project, assetPrefix, optimizeImages, cwd), routerManifestPlugin(manifest)],
     onwarn(warning, warn) {
       if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(`${warning.message} (add it to \`alias\` or \`exclude\` if it is native-only)`);
       if ((warning.code === 'IMPORT_IS_UNDEFINED' || warning.code === 'MISSING_EXPORT' || warning.code === 'SHIMMED_EXPORT') && /react-native|src\/index\.js/.test(warning.message)) {
@@ -354,9 +356,10 @@ function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, a
 }
 
 
-async function writeBundle(bundle, options) {
+async function writeBundle(bundle, options, inspect) {
   try {
-    await bundle.write(options);
+    const result = await bundle.write(options);
+    if (inspect) inspect(result);
   } catch (error) {
     const text = [error?.message, ...(error?.errors ?? []).map((item) => item?.message)].filter(Boolean).join('\n');
     if (text.includes('Flow is not supported')) {
@@ -368,7 +371,7 @@ async function writeBundle(bundle, options) {
   }
 }
 
-async function writeProject({ project, staging, cwd, pages, projectName, appid, window, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, tabBar, optimizeImages }) {
+async function writeProject({ project, staging, cwd, pages, projectName, appid, window, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, tabBar, optimizeImages, renderOptimization, excludePaths }) {
   await mkdir(project);
   const entryFiles = {};
   const template = entrySource();
@@ -377,7 +380,6 @@ async function writeProject({ project, staging, cwd, pages, projectName, appid, 
   const segmentComponent = join(project, 'components/rn-segment/index');
   await mkdir(dirname(segmentComponent), { recursive: true });
   await mkdir(join(project, 'templates'), { recursive: true });
-  await writeFile(join(project, 'templates/node.wxml'), templatesSource());
   await Promise.all([
     writeFile(segmentEntry, `import { createSegmentComponent } from ${JSON.stringify(segmentRuntime)};
 Component(createSegmentComponent());
@@ -414,11 +416,27 @@ Component(createSegmentComponent());
     ...Object.fromEntries(Object.entries(define ?? {}).map(([key, value]) => [key, JSON.stringify(value) ?? 'undefined'])),
     __RN_WEAPP_UNIT__: JSON.stringify(unit),
     __RN_WEAPP_RPX_RATIO__: JSON.stringify(rpxRatio),
+    __RN_WEAPP_METRICS__: renderOptimization.metrics === true ? 'true' : 'false',
   };
-  const bundle = await rolldown(bundleConfig({ cwd, input: entryFiles, project, platform: 'neutral', assetPrefix: '/assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages }));
-  await writeBundle(bundle, { dir: project, entryFileNames: '[name].js', chunkFileNames: 'chunks/[name]-[hash].js', format: 'cjs', minify: true });
+  const shapes = new Map();
+  const islandStats = {};
+  const staticIslandsPlugin = renderOptimization.staticIslands
+    ? createStaticIslandsPlugin({ cwd, helperPath: staticIslandsRuntime, shapes, excludePaths, stats: islandStats })
+    : undefined;
+  const bundle = await rolldown(bundleConfig({ cwd, input: entryFiles, project, platform: 'neutral', assetPrefix: '/assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages, staticIslandsPlugin }));
+  const referencedShapes = new Set();
+  await writeBundle(bundle, { dir: project, entryFileNames: '[name].js', chunkFileNames: 'chunks/[name]-[hash].js', format: 'cjs', minify: true }, staticIslandsPlugin && ((result) => {
+    for (const chunk of result.output) {
+      if (chunk.type === 'chunk') for (const match of chunk.code.matchAll(/s[0-9a-f]{16}/g)) referencedShapes.add(match[0]);
+    }
+  }));
+  if (staticIslandsPlugin) {
+    const absentShapes = [...shapes.keys()].filter((id) => !referencedShapes.has(id)).length;
+    console.warn(`[react-native-weapp] Static islands: ${islandStats.candidates ?? 0} candidates, ${shapes.size} templates, ${islandStats.unsupported ?? 0} skipped (unsupported structure or attributes), ${islandStats.directEvalFiles ?? 0} files skipped (direct eval), ${islandStats.customJsxFiles ?? 0} files skipped (custom JSX), ${absentShapes} templates absent from emitted JS literals (estimate; retained).`);
+  }
 
   await Promise.all([
+    writeFile(join(project, 'templates/node.wxml'), templatesSource([...shapes.values()].sort((a, b) => a.id.localeCompare(b.id)))),
     writeFile(join(project, 'app.js'), 'App({});\n'),
     writeFile(join(project, 'app.wxss'), appWxss()),
     json(join(project, 'app.json'), { pages: pages.map(([route]) => route), window, ...(tabBar ? { tabBar } : {}) }),
@@ -474,6 +492,7 @@ export async function buildWeapp(config, cwd) {
     expoConfig,
     router,
     optimizeImages,
+    renderOptimization = {},
   } = config;
   const pages = Object.entries(pageEntries ?? {});
   if (pages.some(([route, entry]) => !pagePattern.test(route) || typeof entry !== 'string' || !entry)) {
@@ -502,6 +521,12 @@ export async function buildWeapp(config, cwd) {
     throw new Error('exclude must be an array of strings or RegExp objects.');
   }
   if (!define || typeof define !== 'object' || Array.isArray(define)) throw new Error('define must be an object.');
+  if (!renderOptimization || typeof renderOptimization !== 'object' || Array.isArray(renderOptimization) ||
+      Object.keys(renderOptimization).some((key) => key !== 'staticIslands' && key !== 'metrics') ||
+      (renderOptimization.staticIslands !== undefined && typeof renderOptimization.staticIslands !== 'boolean') ||
+      (renderOptimization.metrics !== undefined && typeof renderOptimization.metrics !== 'boolean')) {
+    throw new Error('renderOptimization must be an object with optional boolean staticIslands and metrics.');
+  }
   if (shims !== true && shims !== false && (typeof shims !== 'object' || Array.isArray(shims) || !shims)) throw new Error('shims must be true, false, or an object of per-package booleans.');
   if (optimizeImages != null && optimizeImages !== true && (typeof optimizeImages !== 'object' || Array.isArray(optimizeImages))) throw new Error('optimizeImages must be true or an object with optional quality (1-100) and format ("keep" or "webp").');
   if (optimizeImages && typeof optimizeImages === 'object') {
@@ -609,8 +634,8 @@ export async function buildWeapp(config, cwd) {
         };
       }
     }
-    const options = { alias, exclude: mergedExclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, optimizeImages: optimizeImages === true ? {} : optimizeImages };
-    await writeProject({ project: join(staging, 'project'), staging, cwd, pages: mergedPages, projectName, appid, window, unit, rpxRatio, tabBar: tabBarConfig, ...options });
+    const options = { alias, exclude: mergedExclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, optimizeImages: optimizeImages === true ? {} : optimizeImages, renderOptimization };
+    await writeProject({ project: join(staging, 'project'), staging, cwd, pages: mergedPages, projectName, appid, window, unit, rpxRatio, tabBar: tabBarConfig, excludePaths: [staging, output, ...(webOutput ? [webOutput] : [])], ...options });
     if (pendingTabIcons.length) {
       await mkdir(join(staging, 'project', 'assets', 'tabbar'), { recursive: true });
       for (const [source, filename] of pendingTabIcons) {

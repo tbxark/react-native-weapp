@@ -135,7 +135,7 @@ function makeWx(calls) {
   };
 }
 
-function loadProject(output, wxMock, pages) {
+function loadProject(output, wxMock, pages, scheduleTimeout = setTimeout) {
   const modules = new Map();
   const pageDefinitions = new Map();
   let componentDefinition;
@@ -152,7 +152,7 @@ function loadProject(output, wxMock, pages) {
       console,
       wx: wxMock,
       getCurrentPages: () => pages,
-      setTimeout,
+      setTimeout: scheduleTimeout,
       clearTimeout,
       queueMicrotask,
     }, { filename: path });
@@ -266,6 +266,12 @@ function press(page, testID) {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function waitForText(page, testID, expected) {
+  const deadline = Date.now() + 2000;
+  while (textOf(page, testID) !== expected && Date.now() < deadline) await tick();
+  assert.equal(textOf(page, testID), expected, `Timed out waiting for ${testID}`);
+}
 
 // WeChat passes the encoded query values to onLoad.
 function pageOptions(url) {
@@ -495,6 +501,21 @@ test('native tabBar config resolves pages copies icons and uses switchTab with p
   const { cwd, configFile } = await fixture(t, {
     'icon-home.png': 'home-icon',
     'icon-pets.png': 'pets-icon',
+    'app/(tabs)/pets.tsx': `
+import { useEffect, useState } from 'react';
+import { Text, Pressable } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+export default function Pets() {
+  const params = useLocalSearchParams();
+  const [ready, setReady] = useState(false);
+  const [count, setCount] = useState(0);
+  useEffect(() => { setReady(true); }, []);
+  return <>
+    <Text testID="pets-text">pets:{params.from ?? 'none'}</Text>
+    <Text testID="pets-state">{ready ? 'ready' : 'loading'}:{count}</Text>
+    <Pressable testID="increment" onPress={() => setCount((value) => value + 1)}><Text>increment</Text></Pressable>
+  </>;
+}`,
   }, `,
     router: undefined,`);
   // rewrite config with tabBar
@@ -513,20 +534,33 @@ test('native tabBar config resolves pages copies icons and uses switchTab with p
   assert.equal(appJson.tabBar.color, '#888888');
   const calls = [];
   const wx4 = makeWx(calls);
-  const loadPage4 = loadProject(output, wx4, [{}]);
+  // The React scheduler may run later than a zero-delay test timer.
+  const scheduleTimeout = (callback, delay, ...args) => setTimeout(callback, Math.max(delay ?? 0, 25), ...args);
+  const loadPage4 = loadProject(output, wx4, [{}], scheduleTimeout);
   const page = loadPage4('pages/index/index');
   assert.ok(!getNode(page, 'tabbar'), 'native tab bar suppresses the in-react bar');
   press(page, 'nav-pets');
   assert.deepEqual(calls.find(([name]) => name === 'switchTab'), ['switchTab', '/pages/pets/index']);
   const pets = loadPage4('pages/pets/index');
   assert.equal(textOf(pets, 'pets-text'), 'pets:home', 'pending params consumed when query is empty');
-  await tick();
+  // Wait for passive effects to register the mounted route before switching back.
+  await waitForText(pets, 'pets-state', 'ready:0');
+  press(pets, 'increment');
+  assert.equal(textOf(pets, 'pets-state'), 'ready:1');
   pets.onHide();
   page.onShow();
   press(page, 'nav-pets-again');
   pets.onShow();
-  await tick();
-  assert.equal(textOf(pets, 'pets-text'), 'pets:again', 'pending params reach an already mounted tab');
+  // React schedules the onShow update asynchronously; a single timer is not a commit barrier.
+  await waitForText(pets, 'pets-text', 'pets:again');
+  assert.equal(textOf(pets, 'pets-state'), 'ready:1', 'updating params does not remount the tab');
+
+  pets.onHide();
+  page.onShow();
+  press(page, 'nav-pets');
+  pets.onShow();
+  await waitForText(pets, 'pets-text', 'pets:home');
+  assert.equal(textOf(pets, 'pets-state'), 'ready:1', 'repeated switches retain tab state');
 });
 
 test('router build selects platform variants and renders each layout once', async (t) => {
