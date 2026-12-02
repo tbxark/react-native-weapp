@@ -246,6 +246,8 @@ Web 路由使用 `#/pages/index/index?name=x` 形式的 hash。Web 路由切换�
 组件接口、事件及样式采用已测试的兼容子集。`Animated` 使用共享的 JS 帧调度器。动画样式更新会触发 React 渲染，微信端通过 `setData` 发送实际变化。动画组件通过 `AnimatedStyleProp` 接受 `style` 和 `transform` 中的动画节点。每个数值同时由一个动画驱动。启动新动画或调用 `setValue` 会结束旧动画。偏移量独立于动画更新。插值和派生值仅在有监听器时订阅上游值，动画组件卸载时会释放它的监听器。组合动画可以重复启动。再次启动会结束仍在运行的上一轮，并回调 `{ finished: false }`。`parallel` 只在所有子动画完成时返回 `{ finished: true }`。`resetAnimation` 恢复构造时的数值并保留偏移量。`loop` 默认在每轮开始前重置子动画，可用 `resetBeforeIteration: false` 关闭。Expo 原生模块和第三方原生组件属于独立的适配范围。[原型调研](expo-weapp-research/README.md)
 
 
+`Animated.diffClamp` 累加相邻输入的差值并限制输出，适合滚动标题栏。输入远超上限时，滚动反向仍会立即改变输出。`Animated.event` 按位置读取每个参数，并在更新动画值后调用 `listener`。Showcase 的「动画」页面包含可滚动的折叠标题栏。[React Native Animated](https://reactnative.dev/docs/animated#diffclamp)
+
 ## Expo Router
 
 Set `router` in the config to scan an Expo Router app directory into WeChat pages:

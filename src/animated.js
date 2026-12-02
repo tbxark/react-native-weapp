@@ -245,6 +245,17 @@ class AnimatedDerived extends AnimatedNode {
 const asNode = (value) => value instanceof AnimatedNode ? value : new AnimatedValue(value);
 const derived = (operation) => (...inputs) => new AnimatedDerived(inputs.map(asNode), operation);
 
+function diffClamp(input, min, max) {
+  const source = asNode(input);
+  let previous = source.getValue();
+  let clamped = previous;
+  return new AnimatedDerived([source], (value) => {
+    clamped = Math.min(max, Math.max(min, clamped + (value - previous)));
+    previous = value;
+    return clamped;
+  });
+}
+
 export class AnimatedValueXY {
   constructor(initial = {}) {
     this.x = new AnimatedValue(initial.x ?? 0);
@@ -538,10 +549,10 @@ export const Animated = {
   multiply: derived((a, b) => a * b),
   divide: derived((a, b) => a / b),
   modulo: derived((a, b) => ((a % b) + b) % b),
-  diffClamp: (input, min, max) => new AnimatedDerived([asNode(input)], (value) => Math.min(max, Math.max(min, value))),
+  diffClamp,
   event(mapping, { listener } = {}) {
     return (...args) => {
-      setMappedValue(mapping[0], args[0]);
+      mapping.forEach((target, index) => setMappedValue(target, args[index]));
       listener?.(...args);
     };
   },

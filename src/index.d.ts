@@ -374,8 +374,9 @@ export const Animated: {
   multiply(a: unknown, b: unknown): AnimatedNode;
   divide(a: unknown, b: unknown): AnimatedNode;
   modulo(a: unknown, b: unknown): AnimatedNode;
-  diffClamp(input: unknown, min: number, max: number): AnimatedNode;
-  event(mapping: unknown[], config?: { listener?: (...args: unknown[]) => void; useNativeDriver?: boolean }): (...args: unknown[]) => void;
+  /** Adds the input's change since the previous evaluation and clamps the result. */
+  diffClamp(input: unknown, min: number, max: number): AnimatedNode<number>;
+  event(mapping: readonly unknown[], config?: { listener?: (...args: unknown[]) => void; useNativeDriver?: boolean }): (...args: unknown[]) => void;
   createAnimatedComponent<P>(component: ComponentType<P>): ComponentType<AnimatedProps<P>>;
   View: ComponentType<AnimatedProps<ViewProps>>;
   Text: ComponentType<AnimatedProps<TextProps>>;

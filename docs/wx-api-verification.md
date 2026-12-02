@@ -92,6 +92,13 @@ back via `wx.getStorageSync`. **Not verified on real devices or Android.**
   `toDataURL()` (produces `data:image/png;base64,...`), `createImage`,
   `requestAnimationFrame`/`cancelAnimationFrame`. **No `convertToBlob`.**
 
+## Scroll-driven animation
+
+- The showcase's collapsible header was mounted in DevTools. Scrolling its
+  `ScrollView` to 160 px translated the header by −40 px. Scrolling back to
+  150 px immediately changed the translation to −30 px. The compiled browser
+  showcase checks the same transition. [React Native Animated](https://reactnative.dev/docs/animated#diffclamp)
+
 ## Navigation
 
 - `getCurrentPages()[].route` has **no leading slash** (e.g. `pages/probe/index`);

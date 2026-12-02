@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, DrawerLayoutAndroid, Easing, Modal, Pressable, ProgressBarAndroid, RefreshControl, ScrollView, StatusBar, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, DrawerLayoutAndroid, Easing, Modal, Pressable, ProgressBarAndroid, RefreshControl, ScrollView, StatusBar, Text, View, useAnimatedValue } from 'react-native';
 import { router, useIsFocused, usePathname } from 'expo-router';
 import { Action, Case, Note, Result, colors, styles } from './Kit';
 
@@ -35,6 +35,24 @@ export function OverlayDemos() {
   </View>;
 }
 
+const headerHeight = 40;
+
+function CollapsibleHeaderDemo() {
+  const offset = useAnimatedValue(0);
+  const translateY = useMemo(() => Animated.multiply(Animated.diffClamp(offset, 0, headerHeight), -1), [offset]);
+  const scroll = Animated.event([{ nativeEvent: { contentOffset: { y: offset } } }], { useNativeDriver: false });
+  return <Case title="滚动折叠标题栏" description="向下滚动隐藏标题栏。反向滚动时标题栏立即开始出现。">
+    <View style={{ height: 160, overflow: 'hidden', borderRadius: 8, backgroundColor: colors.background }}>
+      <ScrollView testID="animation-header-scroll" onScroll={scroll} contentContainerStyle={{ paddingTop: headerHeight }}>
+        {Array.from({ length: 12 }, (_, index) => <Text key={index} style={{ padding: 10 }}>{`列表项 ${index + 1}`}</Text>)}
+      </ScrollView>
+      <Animated.View testID="animation-header" pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, zIndex: 1, height: headerHeight, justifyContent: 'center', paddingHorizontal: 10, backgroundColor: colors.primaryLight, transform: [{ translateY }] }}>
+        <Text style={styles.label}>标题栏</Text>
+      </Animated.View>
+    </View>
+  </Case>;
+}
+
 export function AnimationDemos() {
   const value = useRef(new Animated.Value(0)).current;
   const [current, setCurrent] = useState('0.00');
@@ -56,6 +74,7 @@ export function AnimationDemos() {
       <Result id="animation-result">{`${state} · value=${current}`}</Result>
       <Note>每帧通过 JS 和 setData 更新；不支持 native driver、worklet 或完整 Reanimated。</Note>
     </Case>
+    <CollapsibleHeaderDemo />
     <Case title="ActivityIndicator 与 ProgressBarAndroid" description="预期：加载指示器持续旋转；点击按钮后进度条从 35% 变为 80%。">
       <View style={styles.row}><ActivityIndicator size="small" color="#2362db" /><ActivityIndicator size="large" color="#10a176" /><Text style={styles.muted}>小 / 大</Text></View>
       <ProgressBarAndroid testID="progress-bar" indeterminate={false} progress={progress} color="#2362db" />

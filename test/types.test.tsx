@@ -19,6 +19,9 @@ Linking.addEventListener('url', ({ url }) => url.startsWith('/')).remove();
 
 const opacity = new Animated.Value(0);
 const translation = opacity.interpolate({ inputRange: [0, 1], outputRange: [0, 100] });
+const clamped = Animated.diffClamp(translation, 0, 48);
+clamped.addListener(({ value }) => value.toFixed(2));
+Animated.event([null, { dx: opacity }] as const)(null, { dx: 5 });
 opacity.addListener(({ value }) => value.toFixed(2));
 Animated.timing(opacity, { toValue: 1, useNativeDriver: false }).start();
 <Animated.View style={[false, { opacity, transform: [{ translateX: translation }] }]} />;

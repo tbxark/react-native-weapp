@@ -179,6 +179,37 @@ test('derived values observe sources only while they have listeners', () => {
   assert.equal(source.listeners.size, 0);
 });
 
+test('diffClamp accumulates signed movement and reverses away from either bound', () => {
+  const offset = new Animated.Value(0);
+  const header = Animated.diffClamp(offset, 0, 48);
+  const translateY = Animated.multiply(header, -1);
+  const updates = [];
+  const id = translateY.addListener(({ value }) => updates.push(value));
+  try {
+    const scroll = Animated.event([{ nativeEvent: { contentOffset: { y: offset } } }]);
+    for (const y of [160, 150, 50, 60]) scroll({ nativeEvent: { contentOffset: { y } } });
+    assert.deepEqual(updates, [-48, -38, -0, -10]);
+    assert.equal(header.getValue(), 10);
+    assert.equal(header.getValue(), 10);
+  } finally {
+    translateY.removeListener(id);
+  }
+  assert.equal(offset.listeners.size, 0);
+});
+
+test('Animated.event maps each positional argument before notifying its listener', () => {
+  const x = new Animated.Value(0);
+  const y = new Animated.Value(0);
+  const calls = [];
+  const event = { type: 'move' };
+  const gesture = { dx: 12, dy: -3 };
+  const track = Animated.event([null, { dx: x, dy: y }], {
+    listener: (...args) => calls.push([x.getValue(), y.getValue(), args]),
+  });
+  track(event, gesture);
+  assert.deepEqual(calls, [[12, -3, [event, gesture]]]);
+});
+
 test('sequence parallel stagger loop and event mapping run in order', (t) => {
   const clock = timers(t);
   const order = [];

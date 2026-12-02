@@ -141,6 +141,17 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
   await click('api-storage-remove');
   await click('detail-back', 120);
 
+  await click('open-animation');
+  const scroll = q('animation-header-scroll');
+  const header = q('animation-header');
+  scroll.scrollTop = 160;
+  scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
+  assert.equal(header.style.transform, 'translateY(-40px)');
+  scroll.scrollTop = 150;
+  scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
+  assert.equal(header.style.transform, 'translateY(-30px)');
+  await click('detail-back', 120);
+
   await click('tab-routes');
   assert.equal(q('tab-title').textContent, '路由');
   await click('open-route');
