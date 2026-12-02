@@ -7,6 +7,9 @@ const itemKey = (item, index) => String(item?.key ?? item?.id ?? index);
 const arrayItem = (data, index) => data[index];
 const arrayCount = (data) => data?.length ?? 0;
 const noop = () => {};
+const headerMeasurement = Symbol('header measurement');
+const footerMeasurement = Symbol('footer measurement');
+const validLength = (length) => Number.isFinite(length) && length >= 0;
 
 function renderSlot(slot, props) {
   if (slot == null || isValidElement(slot)) return slot;
@@ -56,7 +59,7 @@ function expandRange(current, target, amount) {
 
 
 const ListCell = memo(function ListCell({ row, makeLayout, extent, horizontal }) {
-  const onLayout = useMemo(() => row.layout?.length == null ? makeLayout(row.key) : undefined, [row, makeLayout]);
+  const onLayout = useMemo(() => extent == null ? makeLayout(row.key) : undefined, [row.key, extent, makeLayout]);
   return createElement(View, {
     style: { flexShrink: 0, [horizontal ? 'width' : 'height']: extent },
     onLayout,
@@ -76,7 +79,7 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   const [offset, setOffset] = useState(0);
   const fallbackViewport = horizontal ? Dimensions.get('window').width : Dimensions.get('window').height;
   const [viewport, setViewport] = useState(fallbackViewport);
-  const [, setMeasureVersion] = useState(0);
+  const [measureVersion, setMeasureVersion] = useState(0);
   const measuredRef = useRef(new Map());
   const scrollRef = useRef(null);
   const timerRef = useRef(null);
@@ -90,24 +93,26 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   const keys = useMemo(() => new Set(rows.map((row) => row.key)), [rows]);
   useEffect(() => {
     const measured = measuredRef.current;
-    for (const key of [...measured.keys()]) if (!keys.has(key) && key !== '$header' && key !== '$footer') measured.delete(key);
+    for (const key of measured.keys()) {
+      if (typeof key === 'string' && !keys.has(key)) measured.delete(key);
+    }
   }, [keys]);
 
   const geometry = useMemo(() => {
     const measured = measuredRef.current;
     let sum = 0;
-    let number = 0;
+    let measuredCount = 0;
     for (const [key, value] of measured) {
-      if (key.startsWith('$')) continue;
+      if (!keys.has(key)) continue;
       sum += value;
-      number += 1;
+      measuredCount += 1;
     }
-    const average = number ? sum / number : 50;
+    const average = measuredCount ? sum / measuredCount : 50;
     const starts = [];
     const lengths = [];
     let cursor = 0;
     for (const row of rows) {
-      const length = row.layout?.length ?? measured.get(row.key) ?? average;
+      const length = validLength(row.layout?.length) ? row.layout.length : measured.get(row.key) ?? average;
       const start = Number.isFinite(row.layout?.offset) ? Math.max(cursor, row.layout.offset) : cursor;
       starts.push(start);
       lengths.push(length);
@@ -116,18 +121,22 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
     return {
       starts, lengths,
       rowsLength: cursor,
-      header: measured.get('$header') ?? 0,
-      footer: measured.get('$footer') ?? 0,
+      header: measured.get(headerMeasurement) ?? 0,
+      footer: measured.get(footerMeasurement) ?? 0,
     };
-  });
+  }, [rows, keys, measureVersion]);
 
   const locate = (position) => {
     if (!count) return 0;
     const relative = position - geometry.header;
-    for (let index = 0; index < count; index += 1) {
-      if (relative < geometry.starts[index] + geometry.lengths[index]) return index;
+    let first = 0;
+    let last = count - 1;
+    while (first < last) {
+      const middle = Math.floor((first + last) / 2);
+      if (relative < geometry.starts[middle] + geometry.lengths[middle]) last = middle;
+      else first = middle + 1;
     }
-    return count - 1;
+    return first;
   };
 
   const targetFor = (scrollOffset, viewportLength) => {
@@ -205,7 +214,7 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   const measureKey = useCallback((key) => (event) => {
     const layout = event.nativeEvent?.layout ?? {};
     const length = horizontal ? layout.width ?? 0 : layout.height ?? 0;
-    if (measuredRef.current.get(key) !== length) {
+    if (validLength(length) && measuredRef.current.get(key) !== length) {
       measuredRef.current.set(key, length);
       setMeasureVersion((version) => version + 1);
     }
@@ -325,16 +334,16 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   for (let index = first; index <= last; index += 1) {
     const row = rows[index];
     const extent = (geometry.starts[index + 1] ?? geometry.rowsLength) - geometry.starts[index];
-    const measured = row.layout?.length == null;
-    cells.push(createElement(ListCell, { key: row.key, row, makeLayout: measureKey, horizontal, extent: measured ? undefined : extent }));
-    if (measured) cells.push(spacer(extent - geometry.lengths[index], `$gap-${index}`));
+    const fixed = validLength(row.layout?.length);
+    cells.push(createElement(ListCell, { key: `row:${row.key}`, row, makeLayout: measureKey, horizontal, extent: fixed ? extent : undefined }));
+    if (!fixed) cells.push(spacer(extent - geometry.lengths[index], `$gap-${index}`));
   }
   return createElement(ScrollView, { ...scroll, horizontal, onScroll: handleScroll, onLayout: handleListLayout, refreshControl: refresh, ref: scrollRef },
-    createElement(View, { key: '$header', onLayout: measureKey('$header') }, renderSlot(ListHeaderComponent)),
+    createElement(View, { key: '$header', onLayout: measureKey(headerMeasurement) }, renderSlot(ListHeaderComponent)),
     spacer(top, '$top'),
     cells,
     spacer(bottom, '$bottom'),
-    createElement(View, { key: '$footer', onLayout: measureKey('$footer') }, renderSlot(ListFooterComponent)));
+    createElement(View, { key: '$footer', onLayout: measureKey(footerMeasurement) }, renderSlot(ListFooterComponent)));
 }
 
 const separators = { highlight: noop, unhighlight: noop, updateProps: noop };
@@ -349,9 +358,10 @@ export function VirtualizedList({ data, getItem = arrayItem, getItemCount = arra
     const items = [];
     const rowKeys = [];
     for (let index = rowStart; index < Math.min(rowStart + columns, count); index++) {
+      const item = getItem(data, index);
       indexes.push(index);
-      items.push(getItem(data, index));
-      rowKeys.push(String(keyExtractor(getItem(data, index), index)));
+      items.push(item);
+      rowKeys.push(String(keyExtractor(item, index)));
     }
     const key = rowKeys.join('|');
     rows.push({

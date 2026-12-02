@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createElement, useState } from 'react';
 import { test } from 'node:test';
-import { FlatList, SectionList } from '../src/lists.js';
+import { FlatList, SectionList, VirtualizedList } from '../src/lists.js';
 import { Pressable, Text, View } from '../src/primitives.js';
 import { mount } from '../src/renderer.js';
 
@@ -193,6 +193,43 @@ test('initialScrollIndex is applied when data arrives after an empty mount', asy
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes().find(({ type }) => type === 'scroll-view').attributes['scroll-top'], 1200);
   assert.ok(nodes().some(({ testID }) => testID === 'cell-12'));
+});
+
+test('only live row measurements inform estimated spacer sizes', async (t) => {
+  function Probe() {
+    const [items, setItems] = useState(['$header', 'b', 'c']);
+    return createElement(View, null,
+      createElement(Pressable, { testID: 'replace', onPress: () => setItems(['d', 'e', 'f']) }),
+      createElement(FlatList, {
+        data: items, keyExtractor: (item) => item, renderItem: renderCell,
+        initialNumToRender: 1, windowSize: 1, updateCellsBatchingPeriod: 10_000,
+      }),
+    );
+  }
+  const { api, nodes, tree } = mountTree(createElement(Probe));
+  t.after(() => api.unmount());
+  const cell = nodes().find(({ testID }) => testID === 'cell-$header');
+  const row = parentMap(tree()).get(cell);
+  api.layout.report(row.id, { left: 0, top: 0, width: 100, height: 200 });
+  await new Promise((resolve) => setImmediate(resolve));
+  const bottomSpacer = () => nodes().find(({ type }) => type === 'scroll-view').children.at(-2);
+  assert.equal(heightOf(bottomSpacer()), 400);
+
+  api.dispatch(nodes().find(({ testID }) => testID === 'replace').id, { type: 'tap', timeStamp: 1 });
+  assert.equal(heightOf(bottomSpacer()), 100);
+});
+
+test('VirtualizedList uses one item lookup for the key and the rendered row', (t) => {
+  let reads = 0;
+  const { api, nodes } = mountTree(createElement(VirtualizedList, {
+    data: ['a', 'b', 'c'], getItemCount: (items) => items.length,
+    getItem: (items, index) => ({ label: items[index], lookup: ++reads }),
+    keyExtractor: (item) => item.lookup,
+    renderItem: ({ item, key }) => createElement(Text, null, `${item.label}:${item.lookup}:${key}`),
+  }));
+  t.after(() => api.unmount());
+  assert.equal(reads, 3);
+  assert.deepEqual(nodes().filter(({ type }) => type === '#text').map(({ text }) => text), ['a:1:1', 'b:2:2', 'c:3:3']);
 });
 
 test('FlatList viewability and content-length rearming work', async () => {
