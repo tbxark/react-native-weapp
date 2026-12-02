@@ -18,28 +18,44 @@ function uriPart(part) {
   if (part instanceof File || part instanceof Directory) return part.uri;
   return String(part);
 }
-function joinUris(parts) {
-  const joined = parts.map(uriPart).join('/').replace(/\/$/, '');
-  return joined.replace('://', ':\0').replace(/\/+/g, '/').replace(':\0', '://');
-}
 
-function directoryParts(uri) {
-  const root = /^(?:[a-z][a-z\d+.-]*:\/\/[^/]+|\/)/i.exec(uri)?.[0] ?? '';
-  const parts = [root];
+function splitPath(uri) {
+  const authority = /^[a-z][a-z\d+.-]*:\/\/[^/]*/i.exec(uri)?.[0];
+  let root = authority ?? (uri.startsWith('/') ? '/' : '');
+  if (root.endsWith('://')) root += '/';
+  const parts = [];
   for (const part of uri.slice(root.length).split('/')) {
     if (!part || part === '.') continue;
-    if (part === '..' && parts.length > 1 && parts[parts.length - 1] !== '..') parts.pop();
+    if (part === '..' && parts.length && parts[parts.length - 1] !== '..') parts.pop();
     else if (part !== '..' || !root) parts.push(part);
   }
-  return parts;
+  return { root, parts };
+}
+
+function formatPath(root, parts) {
+  if (!parts.length) return root || '.';
+  const prefix = root && !root.endsWith('/') ? `${root}/` : root;
+  return prefix + parts.join('/');
+}
+
+function joinUris(uris) {
+  const { root, parts } = splitPath(uris.map(uriPart).filter(Boolean).join('/'));
+  return formatPath(root, parts);
 }
 
 function assertDisjointDirectories(source, target) {
-  const from = directoryParts(source);
-  const to = directoryParts(target);
-  if (from.every((part, index) => part === to[index]) || to.every((part, index) => part === from[index])) {
+  const from = splitPath(source);
+  const to = splitPath(target);
+  if (from.root !== to.root) return;
+  const [shorter, longer] = from.parts.length <= to.parts.length ? [from.parts, to.parts] : [to.parts, from.parts];
+  if (shorter.every((part, index) => part === longer[index])) {
     throw fsError('ERR_FILESYSTEM_OVERLAPPING_DIRECTORIES', `Directory paths overlap: ${source} and ${target}`);
   }
+}
+
+function extensionOf(base) {
+  const index = base.lastIndexOf('.');
+  return index > 0 && base !== '..' ? base.slice(index) : '';
 }
 
 export const Paths = {
@@ -47,22 +63,32 @@ export const Paths = {
   get cache() { return new Directory(`${userPath()}/cache`); },
   bundle: '',
   join: (...parts) => joinUris(parts),
-  dirname: (path) => uriPart(path).replace(/\/+$/, '').split('/').slice(0, -1).join('/') || '/',
-  basename: (path, ext) => {
-    const base = uriPart(path).replace(/\/+$/, '').split('/').pop() ?? '';
+  dirname(path) {
+    const { root, parts } = splitPath(uriPart(path));
+    return formatPath(root, parts.slice(0, -1));
+  },
+  basename(path, ext) {
+    const { parts } = splitPath(uriPart(path));
+    const base = parts[parts.length - 1] ?? '';
     return ext && base.endsWith(ext) ? base.slice(0, -ext.length) : base;
   },
-  extname: (path) => {
-    const base = Paths.basename(path);
-    const index = base.lastIndexOf('.');
-    return index > 0 ? base.slice(index) : '';
-  },
-  isAbsolute: (path) => /^(\/|\w+:\/\/)/.test(uriPart(path)),
+  extname: (path) => extensionOf(Paths.basename(path)),
+  isAbsolute: (path) => Boolean(splitPath(uriPart(path)).root),
   normalize: (path) => joinUris([path]),
   parse(path) {
-    const base = Paths.basename(path);
-    const ext = Paths.extname(path);
-    return { root: '/', dir: Paths.dirname(path), base, ext, name: ext ? base.slice(0, -ext.length) : base };
+    const { root, parts } = splitPath(uriPart(path));
+    const base = parts[parts.length - 1] ?? '';
+    const ext = extensionOf(base);
+    const dir = root || parts.length > 1 ? formatPath(root, parts.slice(0, -1)) : '';
+    return { root, dir, base, ext, name: ext ? base.slice(0, -ext.length) : base };
+  },
+  relative(from, to) {
+    const start = splitPath(uriPart(from));
+    const end = splitPath(uriPart(to));
+    if (start.root !== end.root) return formatPath(end.root, end.parts);
+    let shared = 0;
+    while (shared < start.parts.length && start.parts[shared] === end.parts[shared]) shared++;
+    return [...Array(start.parts.length - shared).fill('..'), ...end.parts.slice(shared)].join('/');
   },
   info: (path) => {
     const uri = uriPart(path);
@@ -74,7 +100,6 @@ export const Paths = {
     }
   },
 };
-Paths.relative = (from, to) => uriPart(to);
 
 function statOrNull(uri) {
   try {
@@ -93,7 +118,7 @@ function assertFileDestination(uri, overwrite) {
 
 function ensureParent(uri) {
   const parent = Paths.dirname(uri);
-  if (parent && parent !== uri && !statOrNull(parent)) {
+  if (parent !== '.' && parent !== uri && !statOrNull(parent)) {
     ensureParent(parent);
     try { fs().mkdirSync(parent, false); } catch { /* exists */ }
   }

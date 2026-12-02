@@ -338,6 +338,26 @@ test('document and cache paths are Directory objects usable in paths and constru
   });
 });
 
+test('file path operations preserve roots and resolve relative segments consistently', () => {
+  for (const root of ['/', 'wxfile://usr', 'http://usr', 'file:///']) {
+    const path = new Directory(root);
+    const prefix = root.endsWith('/') ? root : `${root}/`;
+    assert.equal(path.uri, root);
+    assert.equal(path.parentDirectory.uri, root);
+    assert.equal(Paths.dirname(path), root);
+    assert.equal(Paths.join(path, 'one', '..', 'two'), `${prefix}two`);
+    assert.equal(Paths.normalize(Paths.join(path, '..', 'two')), `${prefix}two`);
+    assert.equal(Paths.basename(path), '');
+  }
+  assert.equal(Paths.dirname('photo.png'), '.');
+  assert.equal(Paths.normalize('../pics//./a/..'), '../pics');
+  assert.equal(Paths.relative(new Directory('wxfile://usr/photos/.'), new File('wxfile://usr/documents/note.txt')), '../documents/note.txt');
+  assert.equal(Paths.relative('wxfile://usr/a', 'wxfile://usr/a/foo/..'), '');
+  assert.equal(Paths.relative('wxfile://usr/a', 'wxfile://tmp/b'), 'wxfile://tmp/b');
+  assert.deepEqual(Paths.parse('pics/photo.png'), { root: '', dir: 'pics', base: 'photo.png', ext: '.png', name: 'photo' });
+  assert.deepEqual(Paths.parse('wxfile://usr/photos/../.keep'), { root: 'wxfile://usr', dir: 'wxfile://usr', base: '.keep', ext: '', name: '.keep' });
+});
+
 test('downloads reject HTTP errors and preserve successful response status', async () => {
   const wx = fileWx();
   wx.files.set('wxfile://tmp/response', { data: 'downloaded', encoding: 'utf8' });
