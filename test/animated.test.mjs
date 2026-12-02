@@ -193,3 +193,72 @@ test('Animated.View commits animated styles and unmount removes subscriptions', 
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(writes.length, commitsBeforeUnmount);
 });
+
+test('composition reports a result on each start, including empty groups', (t) => {
+  const clock = timers(t);
+  for (const create of [
+    () => Animated.delay(2),
+    () => Animated.sequence([Animated.delay(2)]),
+    () => Animated.parallel([Animated.delay(2)]),
+    () => Animated.stagger(2, [Animated.delay(2), Animated.delay(2)]),
+    () => Animated.loop(Animated.sequence([Animated.delay(2)]), { iterations: 2 }),
+    () => Animated.stagger(2, []),
+  ]) {
+    const animation = create();
+    const results = [];
+    for (let run = 0; run < 2; run++) {
+      animation.start(({ finished }) => results.push(finished));
+      advance(clock, 100);
+    }
+    assert.deepEqual(results, [true, true]);
+  }
+});
+
+test('restarting an active delay cancels the old run and its timer', (t) => {
+  const clock = timers(t);
+  const animation = Animated.delay(100);
+  const results = [];
+  animation.start(({ finished }) => results.push(['first', finished]));
+  clock.tick(40);
+  animation.start(({ finished }) => results.push(['second', finished]));
+  clock.tick(60);
+  assert.deepEqual(results, [['first', false]]);
+  clock.tick(40);
+  assert.deepEqual(results, [['first', false], ['second', true]]);
+});
+
+test('parallel cancellation stops started children and skips later children', (t) => {
+  const clock = timers(t);
+  const first = Animated.delay(100);
+  const canceled = { start: (callback) => callback({ finished: false }), stop() {}, reset() {} };
+  const last = Animated.delay(10);
+  t.mock.method(first, 'stop');
+  t.mock.method(last, 'start');
+  const together = [];
+  Animated.parallel([first, canceled, last]).start(({ finished }) => together.push(finished));
+  assert.deepEqual(together, [false]);
+  assert.equal(first.stop.mock.callCount(), 1);
+  assert.equal(last.start.mock.callCount(), 0);
+
+  const independently = [];
+  Animated.parallel([canceled, last], { stopTogether: false }).start(({ finished }) => independently.push(finished));
+  assert.deepEqual(independently, []);
+  clock.tick(10);
+  assert.deepEqual(independently, [false]);
+});
+
+test('an infinite loop can stop when a child completes synchronously', (t) => {
+  const clock = timers(t);
+  const child = Animated.sequence([]);
+  t.mock.method(child, 'start');
+  const animation = Animated.loop(child);
+  const results = [];
+  animation.start(({ finished }) => results.push(finished));
+  assert.equal(child.start.mock.callCount(), 1);
+  clock.tick(16);
+  assert.equal(child.start.mock.callCount(), 2);
+  animation.stop();
+  clock.tick(50);
+  assert.equal(child.start.mock.callCount(), 2);
+  assert.deepEqual(results, [false]);
+});

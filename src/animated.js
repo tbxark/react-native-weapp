@@ -372,140 +372,117 @@ function decay(value, { velocity, deceleration = 0.998 }) {
   });
 }
 
-function finishable() {
-  return { callback: undefined, done: false, finish(finished) {
-    if (this.done) return;
-    this.done = true;
-    this.callback?.({ finished });
-  } };
+function composite(execute) {
+  let current;
+  return {
+    start(callback) {
+      const previous = current;
+      const run = {
+        active: true,
+        cancel: undefined,
+        finish(finished) {
+          if (!run.active) return;
+          run.active = false;
+          if (current === run) current = undefined;
+          if (!finished) run.cancel?.();
+          callback?.({ finished });
+        },
+      };
+      current = run;
+      previous?.finish(false);
+      if (run.active) execute(run);
+    },
+    stop() { current?.finish(false); },
+    reset() { current?.finish(false); },
+  };
 }
 
 function sequence(animations) {
-  const state = finishable();
-  let index = 0;
-  let current;
-  let stopped = false;
-  const run = () => {
-    if (stopped) return;
-    if (index >= animations.length) {
-      state.finish(true);
-      return;
-    }
-    current = animations[index++];
-    current.start(({ finished }) => {
-      if (stopped || state.done) return;
-      if (finished) run();
-      else state.finish(false);
-    });
-  };
-  return {
-    start(callback) { state.callback = callback; stopped = false; index = 0; run(); },
-    stop() { stopped = true; current?.stop(); state.finish(false); },
-    reset() { this.stop(); },
-  };
+  return composite((run) => {
+    let index = 0;
+    const next = ({ finished }) => {
+      if (!run.active) return;
+      run.cancel = undefined;
+      if (!finished || index >= animations.length) {
+        run.finish(finished);
+        return;
+      }
+      const animation = animations[index++];
+      run.cancel = () => animation.stop();
+      animation.start(next);
+    };
+    next({ finished: true });
+  });
 }
 
 function parallel(animations, { stopTogether = true } = {}) {
-  const state = finishable();
-  let remaining = 0;
-  let stopped = false;
-  return {
-    start(callback) {
-      state.callback = callback;
-      stopped = false;
-      remaining = animations.length;
-      if (!remaining) state.finish(true);
-      for (const animation of animations) {
-        animation.start(({ finished }) => {
-          if (state.done) return;
-          if (!finished && stopTogether) {
-            stopped = true;
-            for (const other of animations) other.stop();
-            state.finish(false);
-          } else if (--remaining === 0) {
-            state.finish(!stopped);
-          }
-        });
-      }
-    },
-    stop() {
-      stopped = true;
-      for (const animation of animations) animation.stop();
-      state.finish(false);
-    },
-    reset() { this.stop(); },
-  };
+  return composite((run) => {
+    let remaining = animations.length;
+    if (!remaining) {
+      run.finish(true);
+      return;
+    }
+    let allFinished = true;
+    const pending = new Set();
+    run.cancel = () => {
+      for (const stop of pending) stop();
+    };
+    for (const animation of animations) {
+      if (!run.active) break;
+      const stop = () => animation.stop();
+      pending.add(stop);
+      animation.start(({ finished }) => {
+        if (!run.active || !pending.delete(stop)) return;
+        allFinished &&= finished;
+        remaining--;
+        if (!finished && stopTogether) run.finish(false);
+        else if (!remaining) run.finish(allFinished);
+      });
+    }
+  });
 }
 
 function stagger(time, animations) {
-  const state = finishable();
-  const timers = [];
-  let remaining = 0;
-  let stopped = false;
-  return {
-    start(callback) {
-      state.callback = callback;
-      stopped = false;
-      remaining = animations.length;
-      animations.forEach((animation, index) => {
-        timers.push(setTimeout(() => {
-          if (stopped) return;
-          animation.start(({ finished }) => {
-            if (!finished) state.finish(false);
-            else if (--remaining === 0) state.finish(true);
-          });
-        }, index * time));
-      });
-    },
-    stop() {
-      stopped = true;
-      for (const timer of timers) clearTimeout(timer);
-      for (const animation of animations) animation.stop();
-      state.finish(false);
-    },
-    reset() { this.stop(); },
-  };
+  return parallel(animations.map((animation, index) => sequence([delayAnimation(index * time), animation])));
 }
 
 function delayAnimation(time) {
-  const state = finishable();
-  let timer;
-  return {
-    start(callback) {
-      state.callback = callback;
-      timer = setTimeout(() => state.finish(true), time);
-    },
-    stop() {
-      clearTimeout(timer);
-      state.finish(false);
-    },
-    reset() { this.stop(); },
-  };
+  return composite((run) => {
+    const timeout = setTimeout(() => run.finish(true), time);
+    run.cancel = () => clearTimeout(timeout);
+  });
 }
 
 function loop(animation, { iterations = -1, resetBeforeIteration = true } = {}) {
-  const state = finishable();
-  let count = 0;
-  let stopped = false;
-  const run = () => {
-    if (stopped) return;
-    if (iterations >= 0 && count >= iterations) {
-      state.finish(true);
-      return;
-    }
-    count++;
-    if (resetBeforeIteration) animation.reset?.();
-    animation.start(({ finished }) => {
-      if (stopped || state.done) return;
-      if (finished) run();
-      else state.finish(false);
-    });
-  };
-  return {
-    start(callback) { state.callback = callback; stopped = false; count = 0; run(); },
-    stop() { stopped = true; animation.stop(); state.finish(false); },
-    reset() { this.stop(); },
-  };
+  return composite((run) => {
+    let count = 0;
+    const next = () => {
+      if (iterations >= 0 && count >= iterations) {
+        run.finish(true);
+        return;
+      }
+      count++;
+      if (resetBeforeIteration) animation.reset?.();
+      if (!run.active) return;
+      let starting = true;
+      run.cancel = () => animation.stop();
+      animation.start(({ finished }) => {
+        if (!run.active) return;
+        run.cancel = undefined;
+        if (!finished) {
+          run.finish(false);
+        } else if (starting && (iterations < 0 || count < iterations)) {
+          // An empty group can complete during start. Yield before repeating it.
+          const timeout = setTimeout(next, 16);
+          run.cancel = () => clearTimeout(timeout);
+        } else {
+          next();
+        }
+      });
+      starting = false;
+    };
+    next();
+  });
 }
 
 function setMappedValue(mapping, event) {
