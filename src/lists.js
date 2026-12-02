@@ -360,7 +360,7 @@ export function VirtualizedList({ data, getItem = arrayItem, getItemCount = arra
       items.push(item);
       rowKeys.push(String(keyExtractor(item, index)));
     }
-    const key = rowKeys.join('|');
+    const key = columns === 1 ? rowKeys[0] : JSON.stringify(rowKeys);
     rows.push({
       key,
       kind: 'item',
@@ -396,14 +396,14 @@ export function SectionList({ sections = [], renderItem, renderSectionHeader, re
   const rows = [];
   sections.forEach((section, sectionIndex) => {
     const sectionKey = String(section.key ?? sectionIndex);
-    if (renderSectionHeader) rows.push({ key: `section:${sectionKey}:header`, kind: 'header', section, render: () => renderSectionHeader({ section }) });
+    if (renderSectionHeader) rows.push({ key: JSON.stringify([sectionKey, 'header']), kind: 'header', section, render: () => renderSectionHeader({ section }) });
     const render = section.renderItem ?? renderItem;
     const getKey = section.keyExtractor ?? keyExtractor;
     const separator = section.ItemSeparatorComponent ?? ItemSeparatorComponent;
     section.data.forEach((item, index) => {
       const key = String(getKey(item, index));
       rows.push({
-        key: `section:${sectionKey}:item:${key}`,
+        key: JSON.stringify([sectionKey, 'item', key]),
         kind: 'item',
         itemIndexes: [index],
         itemKeys: [key],
@@ -415,9 +415,9 @@ export function SectionList({ sections = [], renderItem, renderSectionHeader, re
         ],
       });
     });
-    if (renderSectionFooter) rows.push({ key: `section:${sectionKey}:footer`, kind: 'footer', section, render: () => renderSectionFooter({ section }) });
+    if (renderSectionFooter) rows.push({ key: JSON.stringify([sectionKey, 'footer']), kind: 'footer', section, render: () => renderSectionFooter({ section }) });
     if (sectionIndex + 1 < sections.length && SectionSeparatorComponent) {
-      rows.push({ key: `section:${sectionKey}:separator`, kind: 'separator', section, render: () => renderSlot(SectionSeparatorComponent, { section }) });
+      rows.push({ key: JSON.stringify([sectionKey, 'separator']), kind: 'separator', section, render: () => renderSlot(SectionSeparatorComponent, { section }) });
     }
   });
   if (props.getItemLayout) rows.forEach((row, index) => { row.layout = props.getItemLayout(sections, index); });

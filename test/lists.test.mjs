@@ -263,6 +263,26 @@ test('switching list axes uses the viewport and scroll position of the active ax
   assert.equal(scroll().attributes['scroll-left'], 165);
 });
 
+test('multi-column and section rows retain separate measurements for delimiter-containing keys', async (t) => {
+  for (const kind of ['columns', 'sections']) {
+    const ref = { current: null };
+    const props = { ref, keyExtractor: (id) => id, renderItem: renderCell };
+    const element = kind === 'columns'
+      ? createElement(FlatList, { ...props, numColumns: 2, data: ['a|b', 'c', 'a', 'b|c'] })
+      : createElement(SectionList, { ...props, sections: [{ key: 'a:item:b', data: ['c'] }, { key: 'a', data: ['b:item:c'] }] });
+    const { api, nodes } = mountTree(element);
+    t.after(() => api.unmount());
+    const scroll = () => nodes().find(({ type }) => type === 'scroll-view');
+    const [first, second] = scroll().children.slice(1, -1);
+    api.layout.report(first.id, { left: 0, top: 0, width: 100, height: 20 });
+    api.layout.report(second.id, { left: 0, top: 20, width: 100, height: 100 });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    ref.current.scrollToItem({ item: kind === 'columns' ? 'a' : 'b:item:c', animated: false });
+    assert.equal(scroll().attributes['scroll-top'], 20, kind);
+  }
+});
+
 test('FlatList viewability and content-length rearming work', async () => {
   const viewable = [];
   const ends = [];
