@@ -156,7 +156,16 @@ export function mountDom(element, container, { document = globalThis.document, a
       if (attributes['scroll-top'] !== before['scroll-top']) el.scrollTop = Number(attributes['scroll-top'] ?? 0);
       if (attributes['scroll-left'] !== before['scroll-left']) el.scrollLeft = Number(attributes['scroll-left'] ?? 0);
     }
-    if (attributes.focus === true && before.focus !== true) el.focus?.();
+    const focused = attributes.focus === true;
+    if (focused !== (before.focus === true)) {
+      // Focus events can update React state, and a newly created input is not yet attached.
+      queueMicrotask(() => {
+        const current = byId.get(node.id);
+        if (current?.el !== el || (current.node.attributes?.focus === true) !== focused || !container.contains(el)) return;
+        if (focused) el.focus();
+        else el.blur();
+      });
+    }
   }
 
   function update(node, segments) {

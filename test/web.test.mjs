@@ -9,8 +9,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { JSDOM } from 'jsdom';
-import { createElement, Suspense, useState } from 'react';
-import { Pressable, View } from '../src/primitives.js';
+import { createElement, createRef, Suspense, useState } from 'react';
+import { Pressable, TextInput, View } from '../src/primitives.js';
 import { mountDom, renderToHTML } from '../src/web.js';
 
 const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
@@ -65,6 +65,38 @@ test('renderToHTML maps host nodes and escapes output', () => {
   assert.equal(segmented, '<div data-testid="segmented">segment child</div>');
   const pointer = renderToHTML([{ id: 30, type: 'view', testID: 'overlay', text: '', style: 'pointer-events:none', cls: 'rnw-box-none', hidden: false, children: [] }]);
   assert.equal(pointer, '<div style="pointer-events:none" class="rnw-box-none" data-testid="overlay"></div>');
+});
+
+test('Web text inputs apply autofocus and imperative focus after the DOM commit', async (t) => {
+  const dom = new JSDOM('<main></main>');
+  t.after(() => dom.window.close());
+  const { document } = dom.window;
+  const container = document.querySelector('main');
+  for (const multiline of [false, true]) {
+    const ref = createRef();
+    const events = [];
+    const screen = mountDom(createElement(View, null,
+      createElement(TextInput, {
+        ref, multiline, autoFocus: true, defaultValue: 'sample',
+        onFocus: ({ nativeEvent }) => events.push(['focus', nativeEvent.text]),
+        onBlur: ({ nativeEvent }) => events.push(['blur', nativeEvent.text]),
+      }),
+      createElement(Pressable, { testID: 'blur', onPress: () => ref.current.blur() }),
+      createElement(Pressable, { testID: 'focus', onPress: () => ref.current.focus() }),
+    ), container, { document });
+
+    const input = container.querySelector('input, textarea');
+    await Promise.resolve();
+    assert.equal(document.activeElement, input);
+    container.querySelector('[data-testid="blur"]').click();
+    await Promise.resolve();
+    assert.equal(document.activeElement, document.body);
+    container.querySelector('[data-testid="focus"]').click();
+    await Promise.resolve();
+    assert.equal(document.activeElement, input);
+    assert.deepEqual(events, [['focus', 'sample'], ['blur', 'sample'], ['focus', 'sample']]);
+    screen.unmount();
+  }
 });
 
 test('web build runs pages in jsdom with DOM reuse, events, and hash routes', async (t) => {
