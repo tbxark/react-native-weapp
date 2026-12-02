@@ -10,22 +10,6 @@ function clipboardText(text, toast = 'Link copied') {
   return true;
 }
 
-export const Linking = {
-  openURL() {
-    return Promise.reject(new Error('Linking.openURL is not supported on WeChat'));
-  },
-  canOpenURL: () => Promise.resolve(false),
-  getInitialURL() {
-    const path = wxAvailable() ? wx.getLaunchOptionsSync?.().path : undefined;
-    return Promise.resolve(path ? `/${path}` : null);
-  },
-  addEventListener: () => ({ remove() {} }),
-  openSettings() {
-    if (!wxAvailable() || typeof wx.openSetting !== 'function') return Promise.resolve();
-    return new Promise((resolve, reject) => wx.openSetting({ success: resolve, fail: reject }));
-  },
-};
-
 export const Share = {
   sharedAction: 'sharedAction',
   dismissedAction: 'dismissedAction',

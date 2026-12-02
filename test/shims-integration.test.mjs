@@ -67,6 +67,54 @@ function allNodes(tree) {
   return out;
 }
 
+test('compiled Expo Linking hooks observe Mini Program entries with intact query values', { timeout: 10000 }, async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import { Linking, Text } from 'react-native';
+      import { useLinkingURL, parse, parseInitialURLAsync } from 'expo-linking';
+      import { useEffect, useState } from 'react';
+      export default function App() {
+        const url = useLinkingURL();
+        const [launch, setLaunch] = useState('');
+        useEffect(() => {
+          Promise.all([Linking.getInitialURL(), parseInitialURLAsync()]).then(([path, parsed]) =>
+            setLaunch(path + ' → ' + parsed.queryParams.label));
+        }, []);
+        return <Text testID="entry">{JSON.stringify([url, url && parse(url).queryParams, launch])}</Text>;
+      }
+    `,
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" } };');
+  await run(process.execPath, [cli, configFile]);
+  const launch = { path: 'pages/index/index', query: { label: 'hello%20world', symbol: '%2B%26%3D', percent: '%2520' } };
+  let entry = launch;
+  const listeners = new Set();
+  const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index', {
+    getLaunchOptionsSync: () => launch,
+    getEnterOptionsSync: () => entry,
+    onAppShow: (fn) => listeners.add(fn),
+    offAppShow: (fn) => listeners.delete(fn),
+  });
+  const launchPath = '/pages/index/index?label=hello%20world&symbol=%2B%26%3D&percent=%2520';
+  assert.deepEqual(JSON.parse(page.data.tree[0].children[0].text), [
+    `weapp://${launchPath}`, { label: 'hello world', symbol: '+&=', percent: '%20' }, '',
+  ]);
+  const nextPatch = () => new Promise((resolve) => {
+    page.setData = (patch, callback) => { callback?.(); resolve(JSON.parse(patch['tree[0].children[0].text'])); };
+  });
+  const initialUpdate = await nextPatch();
+  assert.equal(initialUpdate[2], `${launchPath} → hello world`);
+  assert.equal(listeners.size, 1);
+  const updated = nextPatch();
+  entry = { path: 'pages/detail/_id_', query: { label: 'warm%3Fentry', malformed: '%zzz' } };
+  for (const listener of listeners) listener(entry);
+  assert.deepEqual(await updated, [
+    'weapp:///pages/detail/_id_?label=warm%3Fentry&malformed=%25zzz',
+    { label: 'warm?entry', malformed: '%zzz' }, `${launchPath} → hello world`,
+  ]);
+  page.onUnload();
+  assert.equal(listeners.size, 0);
+});
+
 const allImportsPage = `
 import { View, Text } from 'react-native';
 import Constants from 'expo-constants';

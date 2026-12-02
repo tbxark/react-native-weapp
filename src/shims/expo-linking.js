@@ -1,4 +1,5 @@
-import { Linking } from '../rn-extra.js';
+import { useSyncExternalStore } from 'react';
+import { getLatestEntryPath, Linking } from '../linking.js';
 
 export function createURL(path = '', { queryParams, scheme = 'weapp' } = {}) {
   const clean = String(path).replace(/^\/+/, '');
@@ -39,28 +40,38 @@ export function parse(url = '') {
     queryParams: Object.fromEntries(query),
   };
 }
-export function useURL() {
-  return null;
+function asURL(path) {
+  return path ? `weapp://${path}` : null;
 }
+
+function subscribe(notify) {
+  const subscription = addEventListener('url', notify);
+  return () => subscription.remove();
+}
+
 export function useLinkingURL() {
-  return null;
+  return useSyncExternalStore(subscribe, getLinkingURL);
 }
-export function getInitialURL() {
-  return Promise.resolve(null);
+export const useURL = useLinkingURL;
+
+export async function getInitialURL() {
+  return asURL(await Linking.getInitialURL());
 }
-export function addEventListener() {
-  return { remove() {} };
+export async function parseInitialURLAsync() {
+  const url = await getInitialURL();
+  return url ? parse(url) : { path: null, hostname: null, scheme: null, queryParams: null };
+}
+export function addEventListener(type, listener) {
+  return Linking.addEventListener(type, ({ url }) => listener({ url: asURL(url) }));
 }
 export function openURL(url) {
   return Linking.openURL(url);
 }
-export function canOpenURL() {
-  return Promise.resolve(false);
-}
+export const canOpenURL = Linking.canOpenURL;
 export function openSettings() {
   return Linking.openSettings();
 }
 export function getLinkingURL() {
-  return null;
+  return asURL(getLatestEntryPath());
 }
-export default { createURL, parse, useURL, useLinkingURL, getInitialURL, addEventListener, openURL, canOpenURL, openSettings };
+export default { createURL, parse, useURL, useLinkingURL, getInitialURL, parseInitialURLAsync, getLinkingURL, addEventListener, openURL, canOpenURL, openSettings };

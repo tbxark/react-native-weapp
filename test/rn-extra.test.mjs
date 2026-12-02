@@ -38,6 +38,37 @@ test('Linking rejects unsupported opens without copying and Share uses the clipb
   assert.deepEqual(calls.at(-2), ['clipboard', 'T\nM U']);
 });
 
+test('RN and Expo Linking report foreground entry paths and remove subscriptions', async (t) => {
+  const listeners = new Set();
+  const previous = globalThis.wx;
+  const api = { ...previous,
+    onAppShow: (listener) => listeners.add(listener),
+    offAppShow: (listener) => listeners.delete(listener),
+  };
+  globalThis.wx = api;
+  t.after(() => { globalThis.wx = previous; });
+  const expo = await import('../src/shims/expo-linking.js');
+  assert.equal(expo.getLinkingURL(), 'weapp:///pages/home/index');
+  const nativeURLs = [];
+  const expoURLs = [];
+  const native = rn.Linking.addEventListener('url', ({ url }) => nativeURLs.push(url));
+  const compat = expo.addEventListener('url', ({ url }) => expoURLs.push(url));
+  const show = (options) => { for (const listener of listeners) listener(options); };
+  show({});
+  show({ path: 'pages/detail/index', query: { id: 'a%26b' } });
+  assert.deepEqual(nativeURLs, ['/pages/detail/index?id=a%26b']);
+  assert.deepEqual(expoURLs, ['weapp:///pages/detail/index?id=a%26b']);
+  native.remove();
+  native.remove();
+  assert.equal(listeners.size, 1);
+  compat.remove();
+  show({ path: 'pages/home/index' });
+  assert.equal(listeners.size, 0);
+  assert.equal(nativeURLs.length, 1);
+  assert.equal(expoURLs.length, 1);
+  assert.equal(await expo.getInitialURL(), 'weapp:///pages/home/index');
+});
+
 test('Image statics resolve assets and use wx image information', async () => {
   assert.deepEqual(rn.Image.resolveAssetSource('https://x'), { uri: 'https://x', width: undefined, height: undefined, scale: 1 });
   assert.deepEqual(rn.Image.resolveAssetSource({ uri: 'u', width: 3, height: 4 }), { uri: 'u', width: 3, height: 4, scale: 1 });

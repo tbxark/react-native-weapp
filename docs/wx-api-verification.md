@@ -94,6 +94,12 @@ back via `wx.getStorageSync`. **Not verified on real devices or Android.**
   and resets the stack to length 1 — an alternative when params must reach a tab page.
 - `redirectTo` replaces the top page, keeping stack length.
 - `wx.setNavigationBarTitle` called in `onLoad` applies correctly (visually verified).
+- A cold launch of the generated `examples/Verify.tsx` page with
+  `label=hello%20world&symbol=%2B%26%3D&percent=%2520` exposed those same encoded
+  values through `wx.getLaunchOptionsSync().query`. The compiled Expo Linking hook
+  rendered the `weapp:///pages/index/index` URL with its query intact and parsed
+  `label` as `hello world`. Foreground entry and subscription cleanup were tested
+  with mocked `wx.onAppShow` and `wx.getEnterOptionsSync` in a compiled bundle.
 
 ## app.json tabBar
 

@@ -410,7 +410,7 @@ export const Linking: {
   openURL(url: string): Promise<void>;
   canOpenURL(url: string): Promise<boolean>;
   getInitialURL(): Promise<string | null>;
-  addEventListener(type: string, listener: (event: { url: string }) => void): { remove(): void };
+  addEventListener(type: 'url', listener: (event: { url: string }) => void): { remove(): void };
   openSettings(): Promise<void>;
 };
 export const Share: {

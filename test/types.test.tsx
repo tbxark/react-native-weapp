@@ -1,5 +1,5 @@
 import { createRef } from 'react';
-import { Animated, FlatList, ScrollView, Text, View, type ListHandle, type ScrollViewHandle } from 'react-native-weapp';
+import { Animated, FlatList, Linking, ScrollView, Text, View, type ListHandle, type ScrollViewHandle } from 'react-native-weapp';
 import { mountDom } from 'react-native-weapp/web';
 
 const listRef = createRef<ListHandle>();
@@ -12,6 +12,7 @@ listRef.current?.scrollToIndex({ index: 0 });
 listRef.current?.scrollToItem({ item: rows[0], viewPosition: 0.5, viewOffset: 10 });
 scrollRef.current?.scrollTo({ y: 10 });
 mountDom(scrollView, document.createElement('div')).unmount();
+Linking.addEventListener('url', ({ url }) => url.startsWith('/')).remove();
 
 // @ts-expect-error ScrollView and FlatList expose different imperative methods.
 <FlatList ref={scrollRef} data={rows} />;

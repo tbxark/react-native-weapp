@@ -1,6 +1,7 @@
 export { StyleSheet } from './styles.js';
+export { Linking } from './linking.js';
 export {
-  Linking, Share, processColor, PlatformColor, AppRegistry, NativeModules, LogBox, UIManager, findNodeHandle,
+  Share, processColor, PlatformColor, AppRegistry, NativeModules, LogBox, UIManager, findNodeHandle,
   I18nManager, AccessibilityInfo, BackHandler, InteractionManager, LayoutAnimation, PermissionsAndroid, ActionSheetIOS,
   DeviceEventEmitter, NativeEventEmitter, TurboModuleRegistry, requireNativeComponent, codegenNativeComponent,
   DevSettings, Settings, unstable_batchedUpdates,
