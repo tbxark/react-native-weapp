@@ -317,6 +317,7 @@ export const ToastAndroid: {
   showWithGravityAndOffset(message: string, duration?: number, gravity?: number, xOffset?: number, yOffset?: number): void;
 };
 export const AppState: {
+  /** App-level foreground or background state, with or without subscriptions. */
   currentState: 'active' | 'background';
   addEventListener(type: 'change', callback: (state: 'active' | 'background') => void): { remove(): void };
 };

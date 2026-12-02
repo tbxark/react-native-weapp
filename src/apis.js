@@ -181,26 +181,53 @@ export const ToastAndroid = {
   },
 };
 
+let lastAppState = 'active';
+const miniProgram = () => typeof getApp === 'function' ? getApp() : undefined;
+const documentAppState = (document) => document.hidden ? 'background' : 'active';
+
 export const AppState = {
-  currentState: 'active',
+  get currentState() {
+    const document = !wxApi() && globalThis.document;
+    return document ? documentAppState(document) : miniProgram()?.rnWeappAppState ?? lastAppState;
+  },
+  set currentState(state) {
+    lastAppState = state;
+    const app = miniProgram();
+    if (app?.rnWeappAppState) app.rnWeappAppState = state;
+  },
   addEventListener(type, callback) {
+    if (type !== 'change') return { remove() {} };
     const api = wxApi();
-    if (type !== 'change' || !api?.onAppShow) return { remove() {} };
-    const show = () => {
-      AppState.currentState = 'active';
-      callback('active');
+    if (api) {
+      let active = true;
+      const notify = (state) => {
+        if (!active) return;
+        AppState.currentState = state;
+        callback(state);
+      };
+      const show = () => notify('active');
+      const hide = () => notify('background');
+      api.onAppShow?.(show);
+      api.onAppHide?.(hide);
+      return {
+        remove() {
+          if (!active) return;
+          active = false;
+          api.offAppShow?.(show);
+          api.offAppHide?.(hide);
+        },
+      };
+    }
+    const document = globalThis.document;
+    if (!document) return { remove() {} };
+    let previous = documentAppState(document);
+    const update = () => {
+      const state = documentAppState(document);
+      if (state === previous) return;
+      previous = state;
+      callback(state);
     };
-    const hide = () => {
-      AppState.currentState = 'background';
-      callback('background');
-    };
-    api.onAppShow(show);
-    api.onAppHide?.(hide);
-    return {
-      remove() {
-        api.offAppShow?.(show);
-        api.offAppHide?.(hide);
-      },
-    };
+    document.addEventListener('visibilitychange', update);
+    return { remove: () => document.removeEventListener('visibilitychange', update) };
   },
 };

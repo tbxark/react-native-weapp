@@ -99,6 +99,14 @@ back via `wx.getStorageSync`. **Not verified on real devices or Android.**
   150 px immediately changed the translation to −30 px. The compiled browser
   showcase checks the same transition. [React Native Animated](https://reactnative.dev/docs/animated#diffclamp)
 
+## Application state
+
+- A compiled page with no `AppState` subscription read `active`, `background`,
+  and `active` from `currentState` while DevTools invoked the generated app's
+  `onHide` and `onShow` methods. Physical background and foreground transitions
+  still need device testing. The compiled browser showcase verifies change events
+  with `visibilitychange`. [WeChat App lifecycle](https://developers.weixin.qq.com/miniprogram/dev/reference/api/App.html)
+
 ## Navigation
 
 - `getCurrentPages()[].route` has **no leading slash** (e.g. `pages/probe/index`);

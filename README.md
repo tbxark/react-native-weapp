@@ -224,7 +224,8 @@ Web 路由使用 `#/pages/index/index?name=x` 形式的 hash。Web 路由切换�
 | `InputAccessoryView`、`StatusBar` | 输入工具栏显示为页内区域。状态栏颜色传给微信导航栏接口。 |
 | `Dimensions`、`useWindowDimensions`、`PixelRatio` | 读取窗口、屏幕和像素比。微信与 Web 预览均监听窗口 resize，`fontScale` 固定为 1。 |
 | `Alert`、`Keyboard`、`Appearance`、`useColorScheme` | 映射微信模态框、键盘高度、深浅色主题及对应监听；多按钮 Alert 使用 ActionSheet 并在提示文案中显示标题和说明。 |
-| `Vibration`、`ToastAndroid`、`AppState` | 映射震动、无图标提示及应用前后台状态。 |
+| `Vibration`、`ToastAndroid` | 映射震动及无图标提示。 |
+| `AppState` | `currentState` 在微信随应用前后台生命周期更新，无需预先订阅。Web 预览根据标签页可见性更新。支持 `active`、`background` 和 `change` 事件。 |
 | `Animated`、`Easing`、`useAnimatedValue` | JS 驱动的数值、插值、派生值、timing/spring/decay、组合动画和动画样式组件。 |
 | `Linking`、`Share` | `Linking.getInitialURL` 返回冷启动的微信页面路径及查询参数，`url` 监听在 `wx.onAppShow` 提供入口路径时收到同样格式的值。`Linking.openURL` 返回不支持错误。`Share.share` 会尝试将分享内容复制到剪贴板并提示。 |
 | `Image` 静态方法 | 支持 `resolveAssetSource`、`getSize`、`getSizeWithHeaders`、`prefetch`、`queryCache`；尺寸读取使用 `wx.getImageInfo`，支持 Promise 或回调。`getSizeWithHeaders` 的 headers 参数会被忽略，不能传递请求头。 |
@@ -238,6 +239,8 @@ Web 路由使用 `#/pages/index/index?name=x` 形式的 hash。Web 路由切换�
 `View`、`Text`、`Image`、`ScrollView`、`TextInput`、`Pressable` 及 Touchable 系列支持 `onLayout`。首次渲染和测量矩形变化（按两位小数去重）时回调；父节点能在同一次微信选择器查询中测量时，`x`、`y` 相对父宿主节点，否则相对页面 viewport。重新测量发生在相关 React 提交完成渲染后以及窗口尺寸变化时。微信端已知限制：仅由兄弟或祖先布局引起、且节点自身子树没有 React 变化的尺寸变化不会触发重新测量。浏览器端使用 `offset*` 几何值、`ResizeObserver` 和窗口 `resize`；因为宿主视图默认 `position:relative`，`offsetLeft/Top` 通常就是父相对坐标。
 
 `useWindowDimensions` 订阅窗口变化，适合响应式布局。`SafeAreaProvider initialMetrics={initialWindowMetrics}` 使用初始快照完成首屏渲染，挂载后使用实时数据。微信端的旋转行为由模拟 API 测试覆盖，尚未在真机验证。浏览器尺寸变化通过已构建的 Web 预览在 jsdom 验证。[React Native useWindowDimensions](https://reactnative.dev/docs/usewindowdimensions)，[Safe Area Provider](https://github.com/AppAndFlow/react-native-safe-area-context/blob/main/src/SafeAreaContext.tsx)
+
+`AppState` 描述应用前后台，Expo Router 的 `useIsFocused` 描述页面焦点。微信由生成的 `App.onShow` 和 `App.onHide` 维护状态，Web 使用 `document.visibilitychange`。原生 `inactive`、`focus`、`blur` 和 `memoryWarning` 暂未映射。[React Native AppState](https://reactnative.dev/docs/appstate)，[微信 App 生命周期](https://developers.weixin.qq.com/miniprogram/dev/reference/api/App.html)
 
 `scrollToIndex` 和 `scrollToItem` 都支持 `viewPosition` 与 `viewOffset`。正 `viewOffset` 会让目标项沿滚动轴远离可视区域起点。`initialScrollIndex` 会等目标项存在后再执行首次滚动。
 

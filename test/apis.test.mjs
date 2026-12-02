@@ -109,11 +109,16 @@ test('Keyboard Appearance Vibration ToastAndroid and AppState use wx listeners',
   assert.deepEqual(calls[3], ['toast', { title: 'Saved', icon: 'none', duration: 3500 }]);
 
   const states = [];
-  const appState = AppState.addEventListener('change', (state) => states.push(state));
-  [...handlers.hide][0]();
+  const appState = AppState.addEventListener('change', (state) => states.push([state, AppState.currentState]));
+  const [hide] = handlers.hide;
+  hide();
   [...handlers.show][0]();
-  assert.deepEqual(states, ['background', 'active']);
+  assert.deepEqual(states, [['background', 'background'], ['active', 'active']]);
   appState.remove();
+  appState.remove();
+  hide();
+  assert.equal(AppState.currentState, 'active');
+  assert.equal(states.length, 2);
   assert.equal(handlers.show.size + handlers.hide.size, 0);
 });
 

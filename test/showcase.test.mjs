@@ -133,8 +133,19 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
 
   await click('tab-platform');
   assert.equal(q('tab-title').textContent, '平台');
+  let hidden = false;
+  Object.defineProperty(document, 'hidden', { get: () => hidden });
   await click('open-api');
   assert.equal(q('detail-title').textContent, '设备与生态');
+  assert.match(q('api-device-result').textContent, /AppState：active/);
+  hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await settle();
+  assert.match(q('api-device-events-result').textContent, /AppState change：background/);
+  hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await settle();
+  assert.match(q('api-device-events-result').textContent, /AppState change：active/);
   await click('api-storage-write', 150);
   await click('api-storage-read', 150);
   assert.match(q('api-storage-result').textContent, /showcase probe/);

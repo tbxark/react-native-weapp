@@ -18,7 +18,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { AppState, Pressable, Text, View } from 'react-native';
 import PlatformDeep from 'react-native/Libraries/Utilities/Platform';
 import { enableScreens, Screen } from 'react-native-screens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -52,6 +52,7 @@ export default function SurfaceHome() {
     PlatformDeep.OS,
     `font:${String(fontsLoaded)}`,
     `inset:${insets.top}`,
+    `state:${AppState.currentState}`,
     `params:${JSON.stringify(params)}`,
     `asset:${asset.name}`,
     `cache:${cacheFile.uri.includes('cache')}`,

@@ -321,6 +321,7 @@ test('pawdays surface: expo-router dependency surface builds, mounts, and naviga
     'weapp',
     'font:true',
     'inset:47',
+    'state:active',
     'asset:',
     'cache:true',
     'format:jpeg',

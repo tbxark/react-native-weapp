@@ -24,7 +24,7 @@ async function fixture(t, files, configSource) {
   return { cwd, configFile };
 }
 
-function executePage(output, route, wx = {}) {
+function executePage(output, route, wx = {}, app) {
   const modules = new Map();
   let definition;
   function load(path) {
@@ -37,6 +37,7 @@ function executePage(output, route, wx = {}) {
       require: (id) => load(resolve(dirname(path), id)),
       Page: (page) => { definition = page; },
       Component() {},
+      getApp: () => app,
       console,
       wx,
       setTimeout,
@@ -66,6 +67,30 @@ function allNodes(tree) {
   for (const node of tree ?? []) walk(node);
   return out;
 }
+
+test('generated app lifecycle keeps AppState current before any Page subscribes', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import { AppState, Text } from 'react-native';
+      export default function App() { return <Text>{AppState.currentState}</Text>; }
+    `,
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" } };');
+  await run(process.execPath, [cli, configFile]);
+  const output = join(cwd, 'dist-weapp');
+  let definition;
+  runInNewContext(await readFile(join(output, 'app.js'), 'utf8'), { App: (app) => { definition = app; } });
+  const readSnapshot = () => {
+    const page = executePage(output, 'pages/index/index', {}, definition);
+    const state = page.data.tree[0].children[0].text;
+    page.onUnload();
+    return state;
+  };
+  assert.equal(readSnapshot(), 'active');
+  definition.onHide();
+  assert.equal(readSnapshot(), 'background');
+  definition.onShow();
+  assert.equal(readSnapshot(), 'active');
+});
 
 test('compiled Expo Linking hooks observe Mini Program entries with intact query values', { timeout: 10000 }, async (t) => {
   const { cwd, configFile } = await fixture(t, {

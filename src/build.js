@@ -47,10 +47,15 @@ function json(file, contents) {
   return writeFile(file, `${JSON.stringify(contents, null, 2)}\n`);
 }
 
-function appScript() {
+function appScript(hideTabBar) {
   return `App({
+  rnWeappAppState: 'active',
   onShow() {
-    if (typeof wx !== 'undefined' && typeof wx.hideTabBar === 'function') wx.hideTabBar({ animation: false, fail() {} });
+    this.rnWeappAppState = 'active';${hideTabBar ? `
+    if (typeof wx !== 'undefined' && typeof wx.hideTabBar === 'function') wx.hideTabBar({ animation: false, fail() {} });` : ''}
+  },
+  onHide() {
+    this.rnWeappAppState = 'background';
   },
 });
 `;
@@ -474,7 +479,7 @@ Component(createSegmentComponent());
 
   await Promise.all([
     writeFile(join(project, 'templates/node.wxml'), templatesSource([...shapes.values()].sort((a, b) => a.id.localeCompare(b.id)))),
-    writeFile(join(project, 'app.js'), manifest?.tabBarHidden ? appScript() : 'App({});\n'),
+    writeFile(join(project, 'app.js'), appScript(manifest?.tabBarHidden)),
     writeFile(join(project, 'app.wxss'), appWxss(window?.backgroundColor)),
     json(join(project, 'app.json'), { pages: pages.map(([route]) => route), window, ...(tabBar ? { tabBar } : {}) }),
     json(join(project, 'project.config.json'), { appid, projectname: projectName, compileType: 'miniprogram' }),
