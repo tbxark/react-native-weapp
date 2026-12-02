@@ -1,5 +1,5 @@
 import { createRef } from 'react';
-import { FlatList, ScrollView, Text, type ListHandle, type ScrollViewHandle } from 'react-native-weapp';
+import { Animated, FlatList, ScrollView, Text, View, type ListHandle, type ScrollViewHandle } from 'react-native-weapp';
 import { mountDom } from 'react-native-weapp/web';
 
 const listRef = createRef<ListHandle>();
@@ -14,3 +14,15 @@ mountDom(scrollView, document.createElement('div')).unmount();
 
 // @ts-expect-error ScrollView and FlatList expose different imperative methods.
 <FlatList ref={scrollRef} data={rows} />;
+
+const opacity = new Animated.Value(0);
+const translation = opacity.interpolate({ inputRange: [0, 1], outputRange: [0, 100] });
+opacity.addListener(({ value }) => value.toFixed(2));
+Animated.timing(opacity, { toValue: 1, useNativeDriver: false }).start();
+<Animated.View style={[false, { opacity, transform: [{ translateX: translation }] }]} />;
+<Animated.ScrollView ref={scrollRef} style={{ opacity }} />;
+const AnimatedView = Animated.createAnimatedComponent(View);
+<AnimatedView testID="animated" style={{ opacity }} />;
+
+// @ts-expect-error Plain views take resolved style values.
+<View style={{ opacity }} />;

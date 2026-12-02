@@ -329,14 +329,14 @@ export const Easing: {
   in(easing: EasingFunction): EasingFunction; out(easing: EasingFunction): EasingFunction; inOut(easing: EasingFunction): EasingFunction;
   step0: EasingFunction; step1: EasingFunction;
 };
-export interface AnimatedNode {
-  addListener(callback: (value: { value: unknown }) => void): string;
+export interface AnimatedNode<T = unknown> {
+  addListener(callback: (value: { value: T }) => void): string;
   removeListener(id: string): void;
   removeAllListeners(): void;
-  getValue(): unknown;
+  getValue(): T;
   interpolate(config: { inputRange: number[]; outputRange: unknown[]; extrapolate?: 'extend' | 'clamp' | 'identity'; extrapolateLeft?: 'extend' | 'clamp' | 'identity'; extrapolateRight?: 'extend' | 'clamp' | 'identity' }): AnimatedNode;
 }
-export interface AnimatedValueNode extends AnimatedNode {
+export interface AnimatedValueNode extends AnimatedNode<number> {
   setValue(value: number): void;
   getValue(): number;
   __getValue(): number;
@@ -352,14 +352,17 @@ export interface AnimatedValueXYNode {
   getTranslateTransform(): [{ translateX: AnimatedValueNode }, { translateY: AnimatedValueNode }];
 }
 export interface CompositeAnimation { start(callback?: (result: { finished: boolean }) => void): void; stop(): void; reset(): void }
-export type TimingConfig = { toValue: number; duration?: number; easing?: EasingFunction; delay?: number };
-export type SpringConfig = { toValue: number; stiffness?: number; damping?: number; mass?: number; tension?: number; friction?: number; bounciness?: number; speed?: number; velocity?: number; overshootClamping?: boolean; restDisplacementThreshold?: number; restSpeedThreshold?: number; delay?: number };
+export type AnimatedStyle = Record<string, Style[string] | AnimatedNode | readonly Record<string, string | number | AnimatedNode>[]>;
+export type AnimatedStyleProp = AnimatedStyle | false | null | undefined | readonly AnimatedStyleProp[];
+type AnimatedProps<P> = { [K in keyof P]: K extends 'style' ? P[K] | AnimatedStyleProp : P[K] };
+export type TimingConfig = { toValue: number; duration?: number; easing?: EasingFunction; delay?: number; useNativeDriver?: false };
+export type SpringConfig = { toValue: number; stiffness?: number; damping?: number; mass?: number; tension?: number; friction?: number; bounciness?: number; speed?: number; velocity?: number; overshootClamping?: boolean; restDisplacementThreshold?: number; restSpeedThreshold?: number; delay?: number; useNativeDriver?: false };
 export const Animated: {
   Value: new (initial: number) => AnimatedValueNode;
   ValueXY: new (initial?: { x?: number; y?: number }) => AnimatedValueXYNode;
   timing(value: AnimatedValueNode, config: TimingConfig): CompositeAnimation;
   spring(value: AnimatedValueNode, config: SpringConfig): CompositeAnimation;
-  decay(value: AnimatedValueNode, config: { velocity: number; deceleration?: number }): CompositeAnimation;
+  decay(value: AnimatedValueNode, config: { velocity: number; deceleration?: number; useNativeDriver?: false }): CompositeAnimation;
   sequence(animations: CompositeAnimation[]): CompositeAnimation;
   parallel(animations: CompositeAnimation[], options?: { stopTogether?: boolean }): CompositeAnimation;
   stagger(time: number, animations: CompositeAnimation[]): CompositeAnimation;
@@ -372,11 +375,11 @@ export const Animated: {
   modulo(a: unknown, b: unknown): AnimatedNode;
   diffClamp(input: unknown, min: number, max: number): AnimatedNode;
   event(mapping: unknown[], config?: { listener?: (...args: unknown[]) => void; useNativeDriver?: boolean }): (...args: unknown[]) => void;
-  createAnimatedComponent<T>(component: T): T;
-  View: ComponentType<ViewProps>;
-  Text: ComponentType<TextProps>;
-  Image: ComponentType<ImageProps>;
-  ScrollView: ComponentType<ScrollViewProps>;
+  createAnimatedComponent<P>(component: ComponentType<P>): ComponentType<AnimatedProps<P>>;
+  View: ComponentType<AnimatedProps<ViewProps>>;
+  Text: ComponentType<AnimatedProps<TextProps>>;
+  Image: ComponentType<AnimatedProps<ImageProps>>;
+  ScrollView: ComponentType<AnimatedProps<ScrollViewProps>>;
   useAnimatedValue(initial: number): AnimatedValueNode;
 };
 export function useAnimatedValue(initial: number): AnimatedValueNode;
