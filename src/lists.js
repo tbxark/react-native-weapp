@@ -227,7 +227,7 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
     if (rowIndex < 0) return;
     const length = geometry.lengths[rowIndex] ?? 0;
     const start = geometry.header + geometry.starts[rowIndex];
-    scrollToOffset({ offset: Math.max(0, start - viewPosition * (viewport - length) + viewOffset), animated });
+    scrollToOffset({ offset: Math.max(0, start - viewPosition * (viewport - length) - viewOffset), animated });
   };
 
   useImperativeHandle(ref, () => ({

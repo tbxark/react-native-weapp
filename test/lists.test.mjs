@@ -126,10 +126,10 @@ test('FlatList supports getItemLayout numColumns horizontal scrolling imperative
   api.dispatch(scroll.id, { type: 'scroll', timeStamp: 3, detail: { scrollTop: 0, scrollLeft: contentWidth - 350, scrollWidth: contentWidth, scrollHeight: 200 } });
   assert.equal(ends.length, 1);
 
-  ref.current.scrollToIndex({ index: 50, animated: false });
+  ref.current.scrollToIndex({ index: 50, animated: false, viewPosition: 0.5, viewOffset: 24 });
   await new Promise((resolve) => setTimeout(resolve, 0));
   const scrolled = nodes().find((node) => node.type === 'scroll-view');
-  assert.ok(Number(scrolled.attributes['scroll-left']) > 0);
+  assert.equal(scrolled.attributes['scroll-left'], 4876);
   api.unmount();
 });
 
