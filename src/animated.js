@@ -91,6 +91,7 @@ class AnimatedNode {
 export class AnimatedValue extends AnimatedNode {
   constructor(initial) {
     super();
+    this.initialValue = initial;
     this.baseValue = initial;
     this.offset = 0;
     this.animation = undefined;
@@ -122,7 +123,8 @@ export class AnimatedValue extends AnimatedNode {
     callback?.(this.getValue());
   }
   resetAnimation(callback) {
-    this.stopAnimation(callback);
+    this.setValue(this.initialValue);
+    callback?.(this.getValue());
   }
 }
 
@@ -163,7 +165,7 @@ function valueAnimation(value, createStep) {
       frames.add(frame);
       requestFrame();
     }
-  });
+  }, () => value.resetAnimation());
 }
 
 function numericInterpolation(input, inputRange, outputRange, config) {
@@ -355,7 +357,7 @@ function decay(value, { velocity, deceleration = 0.998 }) {
   });
 }
 
-function composite(execute) {
+function composite(execute, reset) {
   let current;
   return {
     start(callback) {
@@ -376,7 +378,10 @@ function composite(execute) {
       if (run.active) execute(run);
     },
     stop() { current?.finish(false); },
-    reset() { current?.finish(false); },
+    reset() {
+      current?.finish(false);
+      if (!current) reset?.();
+    },
   };
 }
 
@@ -395,7 +400,7 @@ function sequence(animations) {
       animation.start(next);
     };
     next({ finished: true });
-  });
+  }, () => animations.forEach((animation) => animation.reset?.()));
 }
 
 function parallel(animations, { stopTogether = true } = {}) {
@@ -422,7 +427,7 @@ function parallel(animations, { stopTogether = true } = {}) {
         else if (!remaining) run.finish(allFinished);
       });
     }
-  });
+  }, () => animations.forEach((animation) => animation.reset?.()));
 }
 
 function stagger(time, animations) {
@@ -465,7 +470,7 @@ function loop(animation, { iterations = -1, resetBeforeIteration = true } = {}) 
       starting = false;
     };
     next();
-  });
+  }, () => animation.reset?.());
 }
 
 function setMappedValue(mapping, event) {

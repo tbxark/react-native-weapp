@@ -102,6 +102,23 @@ test('a value listener can restart its animation on the completing frame', (t) =
   assert.deepEqual(results, [['first', false], ['second', true]]);
 });
 
+test('resetAnimation restores the initial base value and keeps the offset', (t) => {
+  const clock = timers(t);
+  const value = new Animated.Value(2);
+  value.setOffset(3);
+  let completion;
+  Animated.timing(value, { toValue: 20, duration: 50, easing: Easing.linear }).start((result) => { completion = result; });
+  advance(clock, 32);
+  assert.ok(value.getValue() > 5);
+
+  let restored;
+  value.resetAnimation((current) => { restored = current; });
+  advance(clock, 100);
+  assert.deepEqual(completion, { finished: false });
+  assert.equal(restored, 5);
+  assert.equal(value.getValue(), 5);
+});
+
 test('interpolate supports numbers strings clamping and multiple segments', () => {
   const value = new Animated.Value(0);
   assert.equal(value.interpolate({ inputRange: [0, 10], outputRange: [0, 100] }).getValue(), 0);
@@ -308,4 +325,26 @@ test('an infinite loop can stop when a child completes synchronously', (t) => {
   clock.tick(50);
   assert.equal(child.start.mock.callCount(), 2);
   assert.deepEqual(results, [false]);
+});
+
+test('loop resets nested animations before each iteration by default', (t) => {
+  const clock = timers(t);
+  for (const resetBeforeIteration of [true, false]) {
+    const value = new Animated.Value(3);
+    const child = Animated.timing(value, { toValue: 10, duration: 16, easing: Easing.linear });
+    const starts = [];
+    const start = child.start;
+    t.mock.method(child, 'start', (callback) => {
+      starts.push(value.getValue());
+      start(callback);
+    });
+    const group = Animated.parallel([Animated.sequence([child])]);
+    const animation = Animated.loop(group, { iterations: 2, resetBeforeIteration });
+    animation.start();
+    advance(clock, 100);
+    assert.deepEqual(starts, resetBeforeIteration ? [3, 3] : [3, 10]);
+    assert.equal(value.getValue(), 10);
+    animation.reset();
+    assert.equal(value.getValue(), 3);
+  }
 });
