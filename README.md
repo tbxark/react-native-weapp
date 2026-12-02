@@ -7,9 +7,10 @@
 在仓库根目录执行以下命令。构建需要 Node 20.19+ 或 22.12+，运行时使用 React 19.3.0。
 
 ```sh
-npm install
+npm ci
 npm run build:example
 npm test
+npm run test:types
 ```
 
 在微信开发者工具导入 `dist-weapp/`。仓库自带的 [构建配置](weapp.config.mjs) 使用 [看板源码](examples/Dashboard.tsx)。测试会生成双页工程，并执行编译后的页面代码来验证周期切换、订单筛选和页面卸载。

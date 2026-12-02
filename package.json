@@ -26,7 +26,8 @@
     "build:example": "node bin/react-native-weapp.mjs weapp.config.mjs",
     "build:components": "node bin/react-native-weapp.mjs weapp.components.config.mjs",
     "build:showcase": "node bin/react-native-weapp.mjs weapp.showcase.config.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "test:types": "tsc --noEmit --strict --module NodeNext --lib ES2022,DOM --jsx react-jsx test/types.test.tsx"
   },
   "peerDependencies": {
     "react": "19.3.0"
@@ -36,7 +37,9 @@
     "rolldown": "1.2.19"
   },
   "devDependencies": {
+    "@types/react": "19.3.3",
     "jsdom": "27.2.0",
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "typescript": "6.0.3"
   }
 }

@@ -187,7 +187,7 @@ export interface ListHandle {
   flashScrollIndicators(): void;
   getScrollableNode(): null;
 }
-export interface ListProps extends Omit<ScrollViewProps, 'children'> {
+export interface ListProps extends Omit<ScrollViewProps, 'children' | 'ref'> {
   ListEmptyComponent?: ReactElement | ComponentType;
   ListHeaderComponent?: ReactElement | ComponentType;
   ListFooterComponent?: ReactElement | ComponentType;
