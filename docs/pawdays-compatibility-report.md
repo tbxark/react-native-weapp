@@ -1,5 +1,7 @@
 # PawDays × react-native-weapp 兼容性报告
 
+本文记录下列旧版本的基线。当前兼容范围见 [README](../README.md)，持续回归见 [PawDays 依赖面用例](../test/pawdays-surface.test.mjs)。该用例覆盖提取的页面和依赖，完整 PawDays 应用的结果仍需单独验证。
+
 - 日期：2026-12-01
 - 被测应用：[PawDays](/Users/tbxark/Repos/jiuchongyuan/pawdays)（Expo SDK 58 / React Native 0.88.1 / React 19.3.0，commit `cbb146e`）
 - 被测工具：[react-native-weapp](/Users/tbxark/Repos/tbxark/react-native-weapp) 0.1.0（commit `4490414`）

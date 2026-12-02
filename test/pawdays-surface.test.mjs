@@ -311,6 +311,7 @@ test('pawdays surface: expo-router dependency surface builds, mounts, and naviga
   assert.ok(home.findTestID('surface-gradient'), 'expo-linear-gradient rendered');
   assert.ok(home.findTestID('surface-image'), 'expo-image rendered');
   assert.ok(home.findTestID('surface-icon'), 'lucide-style forwardRef svg icon rendered');
+  assert.equal(home.findTestID('surface-date')?.attributes.value, '2025-05-10', 'date picker rendered');
   const summary = home.findTestID('surface-summary');
   assert.ok(summary, 'dependency-surface summary rendered');
   const text = home.text();

@@ -1,7 +1,7 @@
 import { hosts } from './host.js';
 import { mount } from './renderer.js';
 
-const tags = { view: 'div', text: 'span', image: 'img', input: 'input', textarea: 'textarea', switch: 'input', button: 'button', progress: 'progress', 'scroll-view': 'div' };
+const tags = { view: 'div', text: 'span', image: 'img', input: 'input', textarea: 'textarea', switch: 'input', picker: 'input', button: 'button', progress: 'progress', 'scroll-view': 'div' };
 const objectFit = { aspectFill: 'cover', aspectFit: 'contain', scaleToFill: 'fill', center: 'none' };
 const voidTags = new Set(['img', 'input']);
 const pressTypes = new Set(['tap', 'longpress', 'touchstart', 'touchend', 'touchcancel']);
@@ -55,6 +55,12 @@ function describe(node, assetBase) {
     if (attributes.checked) attrs.checked = true;
     if (attributes.disabled) attrs.disabled = true;
     if (attributes.color) style = css(style, `accent-color:${attributes.color}`);
+  } else if (node.type === 'picker') {
+    attrs.type = attributes.mode;
+    attrs.value = attributes.value;
+    attrs.min = attributes.start;
+    attrs.max = attributes.end;
+    attrs.disabled = attributes.disabled;
   } else if (node.type === 'button') {
     if (attributes.disabled) attrs.disabled = true;
   } else if (node.type === 'progress') {
@@ -147,7 +153,7 @@ export function mountDom(element, container, { document = globalThis.document, a
 
     const attributes = node.attributes ?? {};
     const before = previous?.attributes ?? {};
-    if ((node.type === 'input' || node.type === 'textarea') && attributes.value != null) {
+    if ((node.type === 'input' || node.type === 'textarea' || node.type === 'picker') && attributes.value != null) {
       const value = String(attributes.value);
       if (el.value !== value) el.value = value;
     }
@@ -349,11 +355,14 @@ export function mountDom(element, container, { document = globalThis.document, a
   on('change', (event) => {
     const el = event.target;
     const id = el?.__rnWeappId;
-    if (byId.get(id)?.node.type !== 'switch') return;
-    send(el, 'change', event, { value: el.checked }, false);
-    // The DOM toggles first. The callback may commit a new value or leave the current one in place.
+    const type = byId.get(id)?.node.type;
+    if (type !== 'switch' && type !== 'picker') return;
+    send(el, 'change', event, { value: type === 'switch' ? el.checked : el.value }, false);
+    // The DOM changes first. Restore the value React has committed.
     const current = byId.get(id);
-    if (current?.el === el) el.checked = Boolean(current.node.attributes?.checked);
+    if (current?.el !== el) return;
+    if (type === 'switch') el.checked = Boolean(current.node.attributes?.checked);
+    else el.value = current.node.attributes?.value ?? '';
   });
   const nearEnd = new Set();
   on('scroll', (event) => {

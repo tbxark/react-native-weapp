@@ -116,6 +116,7 @@ test('compiled Expo Linking hooks observe Mini Program entries with intact query
 });
 
 const allImportsPage = `
+import { useState } from 'react';
 import { View, Text } from 'react-native';
 import Constants from 'expo-constants';
 import { useFonts } from 'expo-font';
@@ -145,6 +146,7 @@ enableScreens();
 SplashScreen.hideAsync();
 export default function App() {
   const [fontsLoaded] = useFonts({ Nunito: fontUrl });
+  const [date, setDate] = useState(() => new Date(2025, 4, 10, 9, 8));
   return <GestureHandlerRootView><SafeAreaProvider><SafeAreaView>
     <StatusBar style="dark" />
     <LinearGradient testID="grad" colors={['#000000', '#ffffff']} style={{ width: 10, height: 10 }} />
@@ -153,7 +155,7 @@ export default function App() {
     <GlassView><Screen><View>
       <Text testID="info">{Constants.expoConfig?.name ?? 'none'}:{String(fontsLoaded)}:{ExpoLinking.createURL('/a')}</Text>
     </View></Screen></GlassView>
-    <DateTimePicker />
+    <DateTimePicker testID="date" value={date} minimumDate={new Date(2025, 0, 1)} maximumDate={new Date(2025, 11, 31)} onValueChange={(_, next) => setDate(next)} />
   </SafeAreaView></SafeAreaProvider></GestureHandlerRootView>;
 }
 `;
@@ -200,6 +202,21 @@ test('a page importing every shimmed package builds and executes with font asset
   assert.equal(image.attributes.mode, 'aspectFit');
   const icon = nodes.find((node) => node.testID === 'icon');
   assert.match(icon.style, /data:image\/svg\+xml;base64,/);
+  const picker = nodes.find((node) => node.testID === 'date');
+  assert.equal(picker.type, 'picker');
+  assert.equal(picker.attributes.value, '2025-05-10');
+  assert.equal(picker.attributes.start, '2025-01-01');
+  assert.equal(picker.attributes.end, '2025-12-31');
+  const template = await readFile(join(output, 'templates/node.wxml'), 'utf8');
+  assert.match(template, /<picker [^>]+bindchange="onWeappEvent" bindcancel="onWeappEvent"><view>\{\{node\.attributes\.value\}\}<\/view><\/picker>/);
+  const patches = [];
+  page.setData = (patch, callback) => { patches.push(patch); callback?.(); };
+  const chooseDate = (value) => page.onWeappEvent({ type: 'change', currentTarget: { dataset: { nodeId: String(picker.id) } }, detail: { value } });
+  chooseDate('2025-02-30');
+  chooseDate('2026-01-01');
+  assert.equal(patches.length, 0);
+  chooseDate('2025-07-21');
+  assert.ok(Object.values(patches[0]).some((attributes) => attributes.value === '2025-07-21'));
 });
 
 test('a lucide-react-native style package renders svg paths through the shim', async (t) => {

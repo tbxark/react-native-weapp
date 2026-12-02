@@ -14,6 +14,7 @@ export const hosts = {
     events: ['input', 'focus', 'blur', 'confirm', 'keyboardheightchange'],
   },
   switch: { attributes: ['checked', 'disabled', 'color'], events: ['change'] },
+  picker: { attributes: ['mode', 'value', 'start', 'end', 'disabled'], events: ['change', 'cancel'] },
   button: { attributes: ['disabled', 'hover-class'], events: ['tap'] },
   progress: { attributes: ['percent', 'stroke-width', 'activeColor', 'backgroundColor', 'show-info'] },
   'scroll-view': {

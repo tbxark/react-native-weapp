@@ -31,6 +31,7 @@ export function templatesSource(shapes = []) {
       const handlers = events.map((event) => ` bind${event}="onWeappEvent"`).join('');
       const dataset = events.length ? ' data-node-id="{{node.id}}"' : '';
       let content = ['view', 'text', 'button', 'scroll-view'].includes(tag) ? children : '';
+      if (tag === 'picker') content = '<view>{{node.attributes.value}}</view>';
       if (depth + 1 === templateDepth && ['view', 'button', 'scroll-view'].includes(tag)) {
         content = '<rn-segment wx:if="{{node.segment}}" segment="{{node.id}}" />';
       } else if (depth + 1 === templateDepth && tag === 'text') {

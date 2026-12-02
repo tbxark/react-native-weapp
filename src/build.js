@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { rolldown } from 'rolldown';
 import { stubModuleCode } from './stub.js';
+import { hosts } from './host.js';
 import { defaultExcludes, shimMap } from './shims/index.js';
 import { entrySource, segmentEntrySource, templatesSource } from './template.js';
 import { scanAppDir } from './router/scan.js';
@@ -26,7 +27,7 @@ const namePattern = /^[\w-]+$/;
 const pagePattern = /^pages\/[\w-]+(?:\/[\w-]+)+$/;
 const imagePattern = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 const fontPattern = /\.(ttf|otf|woff2?)$/i;
-const hostTags = ['view', 'text', 'image', 'input', 'textarea', 'button', 'switch', 'progress', 'scroll-view'];
+const hostTags = Object.keys(hosts);
 
 function appWxss(backgroundColor) {
   return [
@@ -168,7 +169,7 @@ const shimLimitations = {
   'expo-secure-store': 'is unavailable; storage operations fail rather than use unencrypted storage',
   'expo-image-picker': 'permission checks are placeholders',
   'react-native-gesture-handler': 'gestures do not fire',
-  '@react-native-community/datetimepicker': 'renders nothing',
+  '@react-native-community/datetimepicker': 'supports declarative date and time modes; Android dialogs are unavailable',
 };
 
 function stubId(name) {

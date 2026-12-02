@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { parse, useLinkingURL } from 'expo-linking';
+import DateTimePicker from '@react-native-community/datetimepicker';
 
 const Nest = ({ depth, children }: { depth: number; children: ReactNode }) =>
   depth === 0 ? <>{children}</> : <View><Nest depth={depth - 1}>{children}</Nest></View>;
@@ -22,6 +23,8 @@ export default function Verify() {
   const [viewable, setViewable] = useState('none');
   const [mountedCount, setMountedCount] = useState(0);
   const [anim, setAnim] = useState('0');
+  const [date, setDate] = useState(() => new Date(2025, 4, 10));
+  const [dateEvent, setDateEvent] = useState('waiting');
   const entryURL = useLinkingURL();
   const entryLabel = entryURL ? parse(entryURL).queryParams?.label : undefined;
   const mounted = useRef(new Set<string>()).current;
@@ -37,6 +40,15 @@ export default function Verify() {
   return (
     <ScrollView style={{ flex: 1 }} testID="root-scroll">
       <Text testID="status-entry">{`entry:${entryURL ?? 'none'} label:${entryLabel ?? 'none'}`}</Text>
+      <DateTimePicker testID="verify-date" value={date} mode="date" style={styles.button}
+        minimumDate={new Date(2024, 0, 1)} maximumDate={new Date(2026, 11, 31)}
+        onValueChange={(_, next) => {
+          setDate(next);
+          setDateEvent(`selected:${next.getFullYear()}-${next.getMonth() + 1}-${next.getDate()}`);
+        }}
+        onDismiss={() => setDateEvent('dismissed')}
+      />
+      <Text testID="status-date">{dateEvent}</Text>
       <Text testID="status-deep">{`deep:${deep}`}</Text>
       <Nest depth={20}>
         <Pressable testID="deep-press" onPress={() => setDeep((n) => n + 1)} style={styles.button}><Text testID="deep-label">{`tap deep (20 levels) x${deep}`}</Text></Pressable>

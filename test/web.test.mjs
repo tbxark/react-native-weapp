@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { JSDOM } from 'jsdom';
 import { createElement, createRef, Suspense, useState } from 'react';
 import { Pressable, Switch, TextInput, View } from '../src/primitives.js';
+import DateTimePicker from '../src/shims/datetimepicker.js';
 import { mountDom, renderToHTML } from '../src/web.js';
 
 const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
@@ -119,6 +120,48 @@ test('renderToHTML maps host nodes and escapes output', () => {
   assert.equal(segmented, '<div data-testid="segmented">segment child</div>');
   const pointer = renderToHTML([{ id: 30, type: 'view', testID: 'overlay', text: '', style: 'pointer-events:none', cls: 'rnw-box-none', hidden: false, children: [] }]);
   assert.equal(pointer, '<div style="pointer-events:none" class="rnw-box-none" data-testid="overlay"></div>');
+});
+
+test('web DateTimePicker uses bounded native inputs and restores controlled values', (t) => {
+  const dom = new JSDOM('<main></main>');
+  t.after(() => dom.window.close());
+  const { document, Event } = dom.window;
+  const selections = [];
+  function Probe() {
+    const [value, setValue] = useState(() => new Date(2025, 4, 10, 9, 8));
+    return createElement(View, null,
+      createElement(DateTimePicker, {
+        value, minimumDate: new Date(2025, 0, 1), maximumDate: new Date(2025, 11, 31),
+        onValueChange: (event, next) => { selections.push([event.nativeEvent.timestamp, next]); setValue(next); },
+        onChange: () => assert.fail('onValueChange takes precedence over onChange'),
+      }),
+      createElement(DateTimePicker, { mode: 'time', value }),
+      createElement(DateTimePicker, { value, disabled: true }),
+    );
+  }
+  const screen = mountDom(createElement(Probe), document.querySelector('main'), { document });
+  t.after(() => screen.unmount());
+  const [date, time, disabled] = document.querySelectorAll('input');
+  assert.equal(date.type, 'date');
+  assert.equal(date.value, '2025-05-10');
+  assert.equal(date.min, '2025-01-01');
+  assert.equal(date.max, '2025-12-31');
+  assert.equal(time.type, 'time');
+  assert.equal(time.value, '09:08');
+  assert.equal(disabled.disabled, true);
+  const choose = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  choose(date, '2025-07-21');
+  const next = new Date(2025, 6, 21, 9, 8);
+  assert.deepEqual(selections, [[next.getTime(), next]]);
+  assert.equal(date.value, '2025-07-21');
+  choose(date, '2026-01-01');
+  assert.equal(date.value, '2025-07-21');
+  assert.equal(selections.length, 1);
+  choose(time, '23:45');
+  assert.equal(time.value, '09:08');
 });
 
 test('Web text inputs apply autofocus and imperative focus after the DOM commit', async (t) => {

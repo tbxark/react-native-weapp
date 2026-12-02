@@ -853,7 +853,7 @@ test('expo-linking preserves query delimiters and fragment placement', async () 
   });
 });
 
-test('gesture-handler screens datetimepicker linking surfaces are inert but shaped', async () => {
+test('gesture-handler, screens and linking expose their compatibility surfaces', async () => {
   const gh = await import('../src/shims/gesture-handler.js');
   const screens = await import('../src/shims/screens.js');
   const linking = await import('../src/shims/expo-linking.js');
@@ -865,15 +865,29 @@ test('gesture-handler screens datetimepicker linking surfaces are inert but shap
   assert.equal(linking.createURL('/pets/1', { queryParams: { a: 'b c' } }), 'weapp:///pets/1?a=b%20c');
   assert.deepEqual(linking.parse('weapp:///pets/1?a=b%20c'), { scheme: 'weapp', hostname: null, path: 'pets/1', queryParams: { a: 'b c' } });
   assert.equal(await linking.getInitialURL(), null);
-  const dt = (await import('../src/shims/datetimepicker.js')).default;
-  const warnings = [];
-  const originalWarn = console.warn;
-  console.warn = (message) => warnings.push(String(message));
+});
+
+test('DateTimePicker translates local time selection and cancellation', async () => {
+  const { default: DateTimePicker } = await import('../src/shims/datetimepicker.js');
+  const value = new Date(2025, 4, 10, 9, 8, 7);
+  const calls = [];
+  let tree;
+  const root = mount(createElement(DateTimePicker, { value, mode: 'time', onChange: (...args) => calls.push(args) }), (next) => { tree = next; });
   try {
-    dt();
-    dt();
+    const [picker] = tree;
+    assert.equal(picker.attributes.mode, 'time');
+    assert.equal(picker.attributes.value, '09:08');
+    root.dispatch(picker.id, { type: 'change', detail: { value: '24:30' } });
+    root.dispatch(picker.id, { type: 'change', detail: { value: '23:45' } });
+    root.dispatch(picker.id, { type: 'cancel' });
+    const picked = new Date(2025, 4, 10, 23, 45);
+    assert.deepEqual(calls, [
+      [{ type: 'set', nativeEvent: { timestamp: picked.getTime(), utcOffset: -picked.getTimezoneOffset() || 0 } }, picked],
+      [{ type: 'dismissed', nativeEvent: { timestamp: value.getTime(), utcOffset: -value.getTimezoneOffset() || 0 } }, value],
+    ]);
   } finally {
-    console.warn = originalWarn;
+    root.unmount();
   }
-  assert.equal(warnings.length, 1);
+  assert.deepEqual(mountTree(createElement(DateTimePicker, { value, mode: 'datetime' })), []);
+  assert.deepEqual(mountTree(createElement(DateTimePicker, { value: new Date(NaN) })), []);
 });

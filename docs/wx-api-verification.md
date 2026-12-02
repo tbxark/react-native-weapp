@@ -68,6 +68,15 @@ back via `wx.getStorageSync`. **Not verified on real devices or Android.**
   Field semantics **unverified** — currently implemented per official docs. `wx.chooseImage`
   also exists as a fallback.
 
+## Date and time picker (`picker`)
+
+- The generated `examples/Verify.tsx` page rendered the date picker and its
+  initial value. DevTools automator dispatched `change` with `2026-01-23` and
+  `cancel` on the WXML picker. The page displayed the new date and reported both
+  callbacks. Native wheel selection and cancellation by touch remain unverified.
+- The time-mode event mapping and browser date/time inputs were exercised in
+  automated renderer tests. [WeChat picker reference](https://developers.weixin.qq.com/miniprogram/dev/component/picker.html)
+
 ## Offscreen canvas (`wx.createOffscreenCanvas({ type: '2d', width, height })`)
 
 - Has `width`/`height` props, `getContext('2d')` (with `ctx.canvas` back-ref),

@@ -68,7 +68,7 @@ export default function SurfaceHome() {
         <GlassView>
           <Image testID="surface-image" source={{ uri: 'https://example.invalid/a.png' }} contentFit="contain" style={{ width: 20, height: 20 }} />
           <SurfaceIcon testID="surface-icon" color="#123456" size={24} />
-          <DateTimePicker />
+          <DateTimePicker testID="surface-date" mode="date" value={new Date(2025, 4, 10)} />
           <Text testID="surface-summary">{summary}</Text>
           <Pressable
             testID="push-object"
