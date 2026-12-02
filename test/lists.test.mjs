@@ -232,6 +232,37 @@ test('VirtualizedList uses one item lookup for the key and the rendered row', (t
   assert.deepEqual(nodes().filter(({ type }) => type === '#text').map(({ text }) => text), ['a:1:1', 'b:2:2', 'c:3:3']);
 });
 
+test('switching list axes uses the viewport and scroll position of the active axis', async (t) => {
+  const ref = { current: null };
+  function Probe() {
+    const [horizontal, setHorizontal] = useState(false);
+    return createElement(View, null,
+      createElement(Pressable, { testID: 'rotate', onPress: () => setHorizontal(true) }),
+      createElement(FlatList, {
+        ref, horizontal, data: data(50), renderItem: renderCell,
+        initialNumToRender: 1, windowSize: 1, updateCellsBatchingPeriod: 10_000,
+      }),
+    );
+  }
+  const { api, nodes, tree } = mountTree(createElement(Probe));
+  t.after(() => api.unmount());
+  const scroll = () => nodes().find(({ type }) => type === 'scroll-view');
+  api.layout.report(scroll().id, { left: 0, top: 0, width: 120, height: 60 });
+  const cell = nodes().find(({ testID }) => testID === 'cell-0');
+  api.layout.report(parentMap(tree()).get(cell).id, { left: 0, top: 0, width: 120, height: 30 });
+  await new Promise((resolve) => setImmediate(resolve));
+  api.dispatch(scroll().id, { type: 'scroll', timeStamp: 1, detail: { scrollLeft: 0, scrollTop: 900 } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(nodes().some(({ testID }) => testID === 'cell-30'));
+
+  api.dispatch(nodes().find(({ testID }) => testID === 'rotate').id, { type: 'tap', timeStamp: 2 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(scroll().attributes['scroll-x'], true);
+  assert.ok(nodes().some(({ testID }) => testID === 'cell-0'));
+  ref.current.scrollToIndex({ index: 4, viewPosition: 0.5, animated: false });
+  assert.equal(scroll().attributes['scroll-left'], 165);
+});
+
 test('FlatList viewability and content-length rearming work', async () => {
   const viewable = [];
   const ends = [];

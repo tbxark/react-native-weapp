@@ -76,11 +76,15 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   const firstInitial = Math.max(0, initialRow - Math.floor(initialNumToRender / 2));
   const initialRange = () => clampRange({ first: firstInitial, last: firstInitial + initialNumToRender - 1 }, count);
   const [range, setRange] = useState(initialRange);
-  const [offset, setOffset] = useState(0);
-  const fallbackViewport = horizontal ? Dimensions.get('window').width : Dimensions.get('window').height;
-  const [viewport, setViewport] = useState(fallbackViewport);
+  const [scrollPosition, setScrollPosition] = useState({ x: 0, y: 0 });
+  const [viewportLayout, setViewportLayout] = useState({});
+  const axis = horizontal ? 'x' : 'y';
+  const size = horizontal ? 'width' : 'height';
+  const offset = scrollPosition[axis];
+  const viewportMeasured = viewportLayout[size] > 0;
+  const viewport = viewportMeasured ? viewportLayout[size] : Dimensions.get('window')[size];
   const [measureVersion, setMeasureVersion] = useState(0);
-  const measuredRef = useRef(new Map());
+  const measured = useMemo(() => new Map(), [horizontal]);
   const scrollRef = useRef(null);
   const timerRef = useRef(null);
   const endRef = useRef({ length: null, fired: false });
@@ -88,18 +92,15 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   const defaultViewabilityKeyRef = useRef({});
   const didInitialScroll = useRef(false);
   const interactedRef = useRef(false);
-  const viewportMeasuredRef = useRef(false);
 
   const keys = useMemo(() => new Set(rows.map((row) => row.key)), [rows]);
   useEffect(() => {
-    const measured = measuredRef.current;
     for (const key of measured.keys()) {
       if (typeof key === 'string' && !keys.has(key)) measured.delete(key);
     }
-  }, [keys]);
+  }, [keys, measured]);
 
   const geometry = useMemo(() => {
-    const measured = measuredRef.current;
     let sum = 0;
     let measuredCount = 0;
     for (const [key, value] of measured) {
@@ -124,7 +125,7 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
       header: measured.get(headerMeasurement) ?? 0,
       footer: measured.get(footerMeasurement) ?? 0,
     };
-  }, [rows, keys, measureVersion]);
+  }, [rows, keys, measured, measureVersion]);
 
   const locate = (position) => {
     if (!count) return 0;
@@ -162,12 +163,12 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   const targetKey = `${target.first}:${target.last}:${target.visibleFirst}:${target.visibleLast}`;
 
   useEffect(() => {
-    if (!interactedRef.current && !viewportMeasuredRef.current) return;
+    if (!interactedRef.current && !viewportMeasured) return;
     setRange((current) => {
       const merged = clampRange(mergeVisible(current, target), count);
       return sameRange(current, merged) ? current : merged;
     });
-  }, [targetKey, count]);
+  }, [targetKey, count, viewportMeasured]);
 
   useLayoutEffect(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -200,8 +201,9 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
 
   const handleScroll = (event) => {
     interactedRef.current = true;
-    const next = horizontal ? event.nativeEvent?.contentOffset?.x ?? 0 : event.nativeEvent?.contentOffset?.y ?? 0;
-    setOffset((current) => current === next ? current : next);
+    const { x = 0, y = 0 } = event.nativeEvent?.contentOffset ?? {};
+    const next = horizontal ? x : y;
+    setScrollPosition((current) => current.x === x && current.y === y ? current : { x, y });
     const immediate = targetFor(next, viewport);
     setRange((current) => {
       const merged = clampRange(mergeVisible(current, immediate), count);
@@ -212,21 +214,16 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   };
 
   const measureKey = useCallback((key) => (event) => {
-    const layout = event.nativeEvent?.layout ?? {};
-    const length = horizontal ? layout.width ?? 0 : layout.height ?? 0;
-    if (validLength(length) && measuredRef.current.get(key) !== length) {
-      measuredRef.current.set(key, length);
+    const length = event.nativeEvent?.layout?.[size];
+    if (validLength(length) && measured.get(key) !== length) {
+      measured.set(key, length);
       setMeasureVersion((version) => version + 1);
     }
-  }, [horizontal]);
+  }, [measured, size]);
 
   const handleListLayout = (event) => {
-    const layout = event.nativeEvent?.layout ?? {};
-    const length = horizontal ? layout.width ?? 0 : layout.height ?? 0;
-    if (length > 0) {
-      viewportMeasuredRef.current = true;
-      setViewport((current) => current === length ? current : length);
-    }
+    const { width, height } = event.nativeEvent?.layout ?? {};
+    setViewportLayout((current) => current.width === width && current.height === height ? current : { width, height });
     onLayout?.(event);
   };
 
@@ -258,7 +255,7 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
     if (didInitialScroll.current || initialRow < 0) return;
     didInitialScroll.current = true;
     const start = geometry.header + geometry.starts[initialRow];
-    setOffset(start);
+    setScrollPosition((current) => ({ ...current, [axis]: start }));
     setRange(initialRange());
     scrollToOffset({ offset: start, animated: false });
   }, [initialRow]);
