@@ -3,7 +3,7 @@ import { createElement, useState } from 'react';
 import { test } from 'node:test';
 import { FlatList, SectionList, VirtualizedList } from '../src/lists.js';
 import { Pressable, Text, View } from '../src/primitives.js';
-import { mount } from '../src/renderer.js';
+import { mount, runDiscreteWork } from '../src/renderer.js';
 
 function flatten(node, out = []) {
   out.push(node);
@@ -134,6 +134,7 @@ test('FlatList supports getItemLayout numColumns horizontal scrolling imperative
 });
 
 test('getItemLayout offsets govern list spacers, visibility and scroll targets', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const ref = { current: null };
   const seen = [];
   const { api, nodes, tree } = mountTree(createElement(FlatList, {
@@ -148,8 +149,10 @@ test('getItemLayout offsets govern list spacers, visibility and scroll targets',
   const cellIds = () => nodes().filter(({ testID }) => /^cell-/.test(testID)).map(({ testID }) => testID);
   assert.equal(heightOf(scroll().children[1]), 10, 'reserve the first row offset');
   const header = parentMap(tree()).get(nodes().find(({ testID }) => testID === 'header'));
-  api.layout.report(header.id, { left: 0, top: 0, width: 100, height: 20 });
-  reportMeasurements(api, tree(), { viewport: 35 });
+  runDiscreteWork(() => {
+    api.layout.report(header.id, { left: 0, top: 0, width: 100, height: 20 });
+    reportMeasurements(api, tree(), { viewport: 35 });
+  });
 
   api.dispatch(scroll().id, { type: 'scroll', timeStamp: 1, detail: { scrollTop: 210 } });
   await new Promise((resolve) => setImmediate(resolve));
