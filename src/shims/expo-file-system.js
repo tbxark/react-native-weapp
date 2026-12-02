@@ -118,9 +118,21 @@ function assertFileDestination(uri, overwrite) {
 
 function ensureParent(uri) {
   const parent = Paths.dirname(uri);
-  if (parent !== '.' && parent !== uri && !statOrNull(parent)) {
-    ensureParent(parent);
-    try { fs().mkdirSync(parent, false); } catch { /* exists */ }
+  if (parent === '.' || parent === uri) return;
+
+  const stat = statOrNull(parent);
+  if (stat) {
+    if (!stat.isDirectory?.()) {
+      throw fsError('ERR_FILESYSTEM_INVALID_DESTINATION', `Parent path is not a directory: ${parent}`);
+    }
+    return;
+  }
+
+  ensureParent(parent);
+  try {
+    fs().mkdirSync(parent, false);
+  } catch (error) {
+    if (!statOrNull(parent)?.isDirectory?.()) throw error;
   }
 }
 

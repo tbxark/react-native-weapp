@@ -416,6 +416,38 @@ test('file relocation validates both paths and keeps the source URI on rename fa
   });
 });
 
+test('creating file parents stops on a parent file or a genuine mkdir failure', async () => {
+  const wx = fileWx();
+  const manager = wx.getFileSystemManager();
+  const mkdir = manager.mkdirSync;
+  const attempted = [];
+  const denied = new Error('permission denied');
+  manager.mkdirSync = (uri) => {
+    attempted.push(uri);
+    if (uri === 'wxfile://usr/denied') throw denied;
+    mkdir(uri);
+    if (uri === 'wxfile://usr/concurrent') throw new Error('already exists');
+  };
+
+  await withWx(wx, async () => {
+    const occupied = new File(Paths.document, 'occupied');
+    occupied.writeSync('original');
+    const child = new File(occupied, 'subdirectory', 'child.txt');
+    assert.throws(() => child.writeSync('unwanted'), { code: 'ERR_FILESYSTEM_INVALID_DESTINATION' });
+    assert.deepEqual(attempted, []);
+    assert.equal(occupied.textSync(), 'original');
+
+    const missing = new File(Paths.document, 'denied', 'subdirectory', 'child.txt');
+    assert.throws(() => missing.create({ intermediates: true }), (error) => error === denied);
+    assert.deepEqual(attempted, ['wxfile://usr/denied']);
+    assert.equal(wx.writes.length, 1);
+
+    const concurrent = new File(Paths.document, 'concurrent', 'subdirectory', 'child.txt');
+    concurrent.writeSync('ok');
+    assert.equal(concurrent.textSync(), 'ok');
+  });
+});
+
 test('downloads reject HTTP errors and preserve successful response status', async () => {
   const wx = fileWx();
   wx.files.set('wxfile://tmp/response', { data: 'downloaded', encoding: 'utf8' });
