@@ -1,27 +1,9 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { sourceExtensions } from '../source-extensions.js';
 
-const sourcePattern = /\.(tsx|ts|jsx|js)$/;
-// Keep this order in sync with the build resolver's source extensions.
-const sourceExtensions = [
-  '.weapp.tsx', '.weapp.ts', '.weapp.jsx', '.weapp.js',
-  '.native.tsx', '.native.ts', '.native.jsx', '.native.js',
-  '.tsx', '.ts', '.jsx', '.js',
-];
-const ignoredFile = (name) => name.endsWith('.d.ts')
-  || /\.(test|spec)\.[tj]sx?$/.test(name)
-  || /^(html|api|middleware|native-intent)\./.test(name.replace(/^\+/, ''));
-
-function stripMarkers(base) {
-  return base.replace(/\.(weapp|native)$/, '');
-}
-function isPlatformVariant(base) {
-  return /\.(web|ios|android)$/.test(base);
-}
-function compareSources(a, b) {
-  const priority = (name) => sourceExtensions.findIndex((extension) => name.endsWith(extension));
-  return priority(a) - priority(b) || (a < b ? -1 : a > b ? 1 : 0);
-}
+const ignoredSuffix = /\.(test|spec|web|ios|android)$/;
+const ignoredFile = /^(html|api|middleware|native-intent)\./;
 
 function segmentsOf(pattern) {
   if (pattern === '/') return [];
@@ -33,9 +15,9 @@ function segmentsOf(pattern) {
 }
 
 export function patternOf(name) {
-  const parts = name.split('/').filter((part) => part && !/^\(.*\)$/.test(part) && part !== 'index');
-  if (!parts.length) return '/';
-  return `/${parts.join('/')}`;
+  const parts = name.split('/').filter(Boolean);
+  if (parts.at(-1) === 'index') parts.pop();
+  return `/${parts.filter((part) => !/^\(.*\)$/.test(part)).join('/')}`;
 }
 
 export function pagePathOf(pattern) {
@@ -59,27 +41,24 @@ async function walk(dir, prefix = '') {
     return output;
   }
   for (const entry of entries) {
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      if (entry.name === '__tests__' || entry.name.startsWith('_')) continue;
-      const nested = await walk(join(dir, entry.name), rel);
+      if (entry.name.startsWith('_')) continue;
+      const nested = await walk(join(dir, entry.name), prefix ? `${prefix}/${entry.name}` : entry.name);
       output.files.push(...nested.files);
       output.layouts.push(...nested.layouts);
       continue;
     }
-    if (!sourcePattern.test(entry.name)) continue;
-    const base = entry.name.replace(sourcePattern, '');
-    if (entry.name.endsWith('.d.ts') || /\.(test|spec)\.[tj]sx?$/.test(entry.name)) continue;
-    if (isPlatformVariant(stripMarkers(base))) continue;
-    if (base.startsWith('+') && !base.startsWith('+not-found')) continue;
-    if (/^\+(html|api|middleware|native-intent)/.test(base)) continue;
-    if (base === '_layout' || base.startsWith('_layout.')) {
-      output.layouts.push({ rel, abs: join(dir, entry.name), dir: prefix });
+    const priority = sourceExtensions.findIndex((extension) => entry.name.endsWith(extension));
+    if (priority < 0 || entry.name.endsWith('.d.ts')) continue;
+    const base = entry.name.slice(0, -sourceExtensions[priority].length);
+    if (ignoredSuffix.test(base)) continue;
+    const file = join(dir, entry.name);
+    if (base === '_layout') {
+      output.layouts.push({ file, dir: prefix, priority });
       continue;
     }
-    if (base.startsWith('_')) continue;
-    if (ignoredFile(entry.name)) continue;
-    output.files.push({ rel, abs: join(dir, entry.name), base: stripMarkers(base) });
+    if (base.startsWith('_') || (base.startsWith('+') && base !== '+not-found') || ignoredFile.test(entry.name)) continue;
+    output.files.push({ name: prefix ? `${prefix}/${base}` : base, file, priority });
   }
   return output;
 }
@@ -88,34 +67,23 @@ export async function scanAppDir(appDir, { initialRoute = '/' } = {}) {
   const { files, layouts } = await walk(appDir);
   const byName = new Map();
   for (const file of files) {
-    const relNoExt = file.rel.replace(sourcePattern, '').replace(/\.(weapp|native)$/, '');
-    const dirParts = relNoExt.split('/').slice(0, -1);
-    const base = relNoExt.split('/').pop();
-    const nameParts = [...dirParts];
-    nameParts.push(base);
-    const name = nameParts.join('/') || 'index';
-    const previous = byName.get(name);
-    if (!previous || compareSources(file.abs, previous.file) < 0) {
-      byName.set(name, { name, file: file.abs, rel: relNoExt });
-    }
+    const previous = byName.get(file.name);
+    if (!previous || file.priority < previous.priority) byName.set(file.name, file);
   }
   const layoutsByDir = new Map();
   for (const layout of layouts) {
     const previous = layoutsByDir.get(layout.dir);
-    if (!previous || compareSources(layout.abs, previous.abs) < 0) layoutsByDir.set(layout.dir, layout);
+    if (!previous || layout.priority < previous.priority) layoutsByDir.set(layout.dir, layout);
   }
-  const selectedLayouts = [...layoutsByDir.values()].sort((a, b) => a.rel.localeCompare(b.rel));
   const routes = [];
   for (const item of byName.values()) {
-    const pattern = item.name.startsWith('+not-found') ? '/+not-found' : patternOf(item.name);
-    const dirParts = item.rel.split('/').slice(0, -1);
+    const pattern = patternOf(item.name);
+    const parts = item.name.split('/');
     const layoutFiles = [];
-    for (const layout of selectedLayouts) {
-      const layoutDir = layout.dir;
-      const depth = layoutDir ? layoutDir.split('/').length : 0;
-      if (dirParts.slice(0, depth).join('/') === layoutDir) layoutFiles.push(layout.abs);
+    for (let depth = 0; depth < parts.length; depth++) {
+      const layout = layoutsByDir.get(parts.slice(0, depth).join('/'));
+      if (layout) layoutFiles.push(layout.file);
     }
-    layoutFiles.sort((a, b) => a.split('/').length - b.split('/').length);
     routes.push({
       name: item.name,
       file: item.file,
@@ -123,7 +91,7 @@ export async function scanAppDir(appDir, { initialRoute = '/' } = {}) {
       pattern,
       segments: segmentsOf(pattern),
       page: pagePathOf(pattern),
-      notFound: item.name.startsWith('+not-found'),
+      notFound: item.name === '+not-found',
     });
   }
   const collisions = new Map();

@@ -130,6 +130,8 @@ test('scanAppDir ignores unsupported platform variants and retains native fallba
     'webinar.tsx': '',
     'ignored.d.ts': '',
     'ignored.test.tsx': '',
+    'ignored.test.weapp.tsx': '',
+    'ignored.spec.native.js': '',
     '_layout.tsx': '',
     '_layout.native.tsx': '',
     '_layout.weapp.js': '',
@@ -139,6 +141,7 @@ test('scanAppDir ignores unsupported platform variants and retains native fallba
     '(group)/_layout.web.tsx': '',
     '(group)/_layout.ios.weapp.tsx': '',
     '(group)/_layout.android.native.tsx': '',
+    '(group)/_layout.helper.weapp.tsx': '',
     '(group)/nested.tsx': '',
   });
   const { routes } = await scanAppDir(appDir);
@@ -147,6 +150,21 @@ test('scanAppDir ignores unsupported platform variants and retains native fallba
   assert.equal(byName.index.file, join(appDir, 'index.weapp.js'));
   assert.equal(byName.fallback.file, join(appDir, 'fallback.native.js'));
   assert.deepEqual(byName['(group)/nested'].layouts, [join(appDir, '_layout.weapp.js')]);
+});
+
+test('scanAppDir treats index as a directory name within a route', async (t) => {
+  const appDir = await appFixture(t, {
+    'index.tsx': '',
+    'index/_layout.tsx': '',
+    'index/help.tsx': '',
+    'docs/index/index.tsx': '',
+  });
+  const { routes } = await scanAppDir(appDir);
+  const byName = Object.fromEntries(routes.map((route) => [route.name, route]));
+  assert.equal(byName.index.pattern, '/');
+  assert.equal(byName['index/help'].pattern, '/index/help');
+  assert.equal(byName['docs/index/index'].pattern, '/docs/index');
+  assert.deepEqual(byName['index/help'].layouts, [join(appDir, 'index', '_layout.tsx')]);
 });
 
 test('scanAppDir preserves explicit and fallback initial route selection', async (t) => {

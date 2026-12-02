@@ -8,6 +8,7 @@ import { stubModuleCode } from './stub.js';
 import { defaultExcludes, shimMap } from './shims/index.js';
 import { entrySource, segmentEntrySource, templatesSource } from './template.js';
 import { scanAppDir } from './router/scan.js';
+import { sourceExtensions } from './source-extensions.js';
 import { createStaticIslandsPlugin } from './static-islands-compiler.js';
 
 const require = createRequire(import.meta.url);
@@ -358,7 +359,7 @@ function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, a
     transform: { jsx: 'react-jsx', target: 'es2018', define: { 'process.env.NODE_ENV': '"production"', ...constants } },
     resolve: {
       mainFields: ['module', 'main'],
-      extensions: ['.weapp.tsx', '.weapp.ts', '.weapp.jsx', '.weapp.js', '.native.tsx', '.native.ts', '.native.jsx', '.native.js', '.tsx', '.ts', '.jsx', '.js', '.json'],
+      extensions: [...sourceExtensions, '.json'],
       alias: {
         'react-native': components,
         'react/jsx-dev-runtime': require.resolve('react/jsx-dev-runtime'),
