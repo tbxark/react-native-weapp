@@ -281,20 +281,20 @@ async function environmentDefines(cwd, enabled) {
 
 const fontMimes = { '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff': 'font/woff', '.woff2': 'font/woff2' };
 
-let sharpLoader;
-function loadSharp(cwd) {
-  sharpLoader ??= (async () => {
-    try {
-      return createRequire(resolve(cwd, 'package.json'))('sharp');
-    } catch {
-      try {
-        return (await import('sharp')).default;
-      } catch {
-        throw new Error('optimizeImages requires the optional sharp dependency. Install it in your project with: npm install -D sharp');
-      }
-    }
-  })();
-  return sharpLoader;
+async function loadSharp(cwd) {
+  const requireFromProject = createRequire(resolve(cwd, 'package.json'));
+  let localSharp;
+  try {
+    localSharp = requireFromProject.resolve('sharp');
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+  }
+  if (localSharp) return requireFromProject(localSharp);
+  try {
+    return (await import('sharp')).default;
+  } catch (error) {
+    throw new Error('optimizeImages requires the optional sharp dependency. Install it in your project with: npm install -D sharp', { cause: error });
+  }
 }
 
 const optimizablePattern = /\.(png|jpe?g)$/i;

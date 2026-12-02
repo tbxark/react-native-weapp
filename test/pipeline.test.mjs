@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
+import { buildWeapp } from '../src/build.js';
 import { stubModuleCode } from '../src/stub.js';
 
 const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
@@ -482,4 +483,24 @@ test('optimizeImages validates its configuration', async (t) => {
     'App.tsx': 'export default function App(){ return null }',
   }, { pages: { 'pages/index/index': './App.tsx' }, optimizeImages: { quality: 500 } });
   await assert.rejects(run(process.execPath, [cli, bad.configFile]), /quality must be between 1 and 100/);
+});
+
+test('image optimization resolves sharp independently for each project', async (t) => {
+  const config = { pages: { 'pages/index/index': './App.tsx' }, web: true, optimizeImages: { format: 'webp' } };
+  for (const marker of ['first encoder', 'second encoder']) {
+    const { cwd } = await fixture(t, {
+      'App.tsx': 'import { Image } from "react-native"; import image from "./picture.png"; export default function App() { return <Image source={image} />; }',
+      'picture.png': 'fixture bytes read by the mock encoder',
+      'node_modules/sharp/package.json': '{"name":"sharp","main":"index.cjs"}',
+      'node_modules/sharp/index.cjs': `module.exports = () => ({ webp: () => ({ toBuffer: async () => Buffer.from(${JSON.stringify(marker)}) }) });`,
+    }, config);
+
+    await buildWeapp(config, cwd);
+    for (const target of ['dist-weapp', 'dist-web']) {
+      const assets = join(cwd, target, 'assets');
+      const [filename] = await readdir(assets);
+      assert.match(filename, /picture\.webp$/);
+      assert.equal(await readFile(join(assets, filename), 'utf8'), marker);
+    }
+  }
 });
