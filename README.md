@@ -146,7 +146,7 @@ npm run web              # Expo Web 开发服务器
 | `react-native-screens` | 全部为 View 透传/空实现，`screensEnabled()` 为 false。 |
 | `react-native-svg` | 把 SVG 子树序列化为 XML，以 data-URI 背景图渲染（`lucide-react-native` 一类图标库可用）；滤镜/动画/事件不支持，`SvgUri` 退化为普通 Image。 |
 | `@react-native-community/datetimepicker` | 渲染 null 并警告一次；`onChange` 不会触发。 |
-| `expo-linking` | `createURL`/`parse` 为纯 JS 实现；`openURL` 不受支持并返回错误，不会复制链接；`getInitialURL` 为 null。 |
+| `expo-linking` | `createURL` 将参数追加到现有查询中并保留 URL 片段。`parse` 保留查询值中的分隔符。`openURL` 不受支持并返回错误，不会复制链接；`getInitialURL` 为 null。 |
 
 默认排除（用户 `alias` 同名片优先）：`expo-widgets`、`@expo/ui`、`expo-build-properties`、`expo-dev-client`、`expo-dev-launcher`、`expo-dev-menu`、`expo-updates` 及 `expo/` 子路径，这些导入替换为「调用时才抛错」的桩模块。图片资产复制到 `assets/` 并以 URL 字符串导出；`.ttf/.otf/.woff/.woff2` 字体文件内联为 base64 data URI（大字体注意包体积，超过 200KB 会有构建警告）。
 

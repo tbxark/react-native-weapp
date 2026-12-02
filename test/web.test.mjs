@@ -187,8 +187,8 @@ test('web build runs pages in jsdom with DOM reuse, events, and hash routes', as
   click(q('close-modal'));
   assert.doesNotMatch(document.body.textContent, /弹层内容/);
 
-  dom.window.__RN_WEAPP__.navigate('pages/probe/index?name=Alice');
-  assert.equal(q('query').textContent, 'Alice');
+  dom.window.__RN_WEAPP__.navigate('pages/probe/index?name=Alice?source=email&other=ignored');
+  assert.equal(q('query').textContent, 'Alice?source=email');
   const innerText = q('inner').querySelector('span');
   click(innerText);
   assert.equal(q('hits').textContent, 'inner');

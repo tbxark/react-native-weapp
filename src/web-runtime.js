@@ -3,10 +3,11 @@ import { mountDom } from './web.js';
 
 function readHash(pages, fallback) {
   const hash = globalThis.location.hash.replace(/^#/, '').replace(/^\//, '');
-  const [path, search = ''] = hash.split('?');
+  const separator = hash.indexOf('?');
+  const path = separator < 0 ? hash : hash.slice(0, separator);
+  const search = separator < 0 ? '' : hash.slice(separator + 1);
   const route = Object.prototype.hasOwnProperty.call(pages, path) ? path : fallback;
-  const query = {};
-  for (const [key, value] of new URLSearchParams(search)) query[key] = value;
+  const query = Object.fromEntries(new URLSearchParams(search));
   return { route, query };
 }
 

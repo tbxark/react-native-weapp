@@ -765,6 +765,18 @@ test('react-native-svg serializes elements to a data uri', async () => {
   assert.match(decodeDataUri(xmlNode.style), /fill="#00ff00"/);
 });
 
+test('expo-linking preserves query delimiters and fragment placement', async () => {
+  const { createURL, parse } = await import('../src/shims/expo-linking.js');
+  const url = createURL('/pets/1?source=a=b#details', { queryParams: { next: 'x?y=z', skip: null } });
+  assert.equal(url, 'weapp:///pets/1?source=a=b&next=x%3Fy%3Dz#details');
+  assert.deepEqual(parse(url), {
+    scheme: 'weapp', hostname: null, path: 'pets/1', queryParams: { source: 'a=b', next: 'x?y=z' },
+  });
+  assert.deepEqual(parse('weapp:///pets/1?name=hello+world&m=m=n?q&broken=%zz&empty').queryParams, {
+    name: 'hello world', m: 'm=n?q', broken: '%zz', empty: '',
+  });
+});
+
 test('gesture-handler screens datetimepicker linking surfaces are inert but shaped', async () => {
   const gh = await import('../src/shims/gesture-handler.js');
   const screens = await import('../src/shims/screens.js');
