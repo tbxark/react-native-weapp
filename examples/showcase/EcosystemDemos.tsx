@@ -63,11 +63,16 @@ export default function EcosystemDemos() {
   };
 
   return <View style={styles.stack}>
-    <Case title="Expo Asset 与 Expo Image" badge="视觉检查" description="预期：本地图片可见并收到 onLoad；资源 API 返回本地路径，但不代表真实缓存或下载。">
+    <Case title="Expo Asset 与 Expo Image" badge="视觉检查" description="预期：本地图片可见并收到 onLoad，Asset.loadAsync 返回已打包资源的本地路径。">
       <View style={styles.row}><ExpoImage testID="expo-image" source={image} contentFit="contain" style={{ width: 74, height: 54, backgroundColor: '#e6eef8' }} onLoad={() => setImageEvent('已收到 Expo Image onLoad')} onError={() => setImageEvent('已收到 Expo Image onError')} /><Text style={styles.muted}>{imageEvent}</Text></View>
-      <Action id="expo-asset-load" label="读取本地 Asset" secondary onPress={() => { const item = Asset.fromModule(image); setAsset(`uri：${item.uri || '空'} · downloaded：${String(item.downloaded)}`); }} />
+      <Action id="expo-asset-load" label="读取本地 Asset" secondary onPress={async () => {
+        try {
+          const [item] = await Asset.loadAsync(image);
+          setAsset(`localUri：${item.localUri || '空'} · downloaded：${String(item.downloaded)}`);
+        } catch (error) { setAsset(`读取失败：${errorText(error)}`); }
+      }} />
       <Result id="expo-asset-result">{asset}</Result>
-      <Note>Asset.downloadAsync 和 Image 缓存接口是占位实现，不应仅凭返回值认定文件已下载或缓存。</Note>
+      <Note>已打包资源直接可用。微信网络资源下载后得到临时路径，Expo Image 的缓存接口仍是占位实现。</Note>
     </Case>
     <Case title="Expo File System 隔离文件" badge="会写文件" description="创建随机命名的测试文件，再分别读取和删除；不会清空目录或访问其他文件。">
       <View style={styles.row}><Action id="file-write" label="创建并写入" disabled={!filesystem} onPress={writeFile} /><Action id="file-read" label="读取" secondary disabled={!filesystem} onPress={readFile} /><Action id="file-remove" label="删除测试文件" secondary disabled={!filesystem} onPress={removeFile} /></View>

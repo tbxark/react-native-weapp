@@ -77,6 +77,15 @@ back via `wx.getStorageSync`. **Not verified on real devices or Android.**
 - The time-mode event mapping and browser date/time inputs were exercised in
   automated renderer tests. [WeChat picker reference](https://developers.weixin.qq.com/miniprogram/dev/component/picker.html)
 
+## Asset downloads (`wx.downloadFile`)
+
+- A compiled page using `useAssets` displayed the domain-list failure returned by
+  DevTools with domain checking enabled. With `setting.urlCheck` disabled in a
+  disposable local project's private config, it downloaded an HTTPS URL and
+  verified that the returned `http://tmp` file was readable with `accessSync`.
+  Production requests depend on the Mini Program's configured download domains.
+  [WeChat downloadFile reference](https://developers.weixin.qq.com/miniprogram/dev/api/network/download/wx.downloadFile.html)
+
 ## Offscreen canvas (`wx.createOffscreenCanvas({ type: '2d', width, height })`)
 
 - Has `width`/`height` props, `getContext('2d')` (with `ctx.canvas` back-ref),

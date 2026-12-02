@@ -115,6 +115,35 @@ test('compiled Expo Linking hooks observe Mini Program entries with intact query
   assert.equal(listeners.size, 0);
 });
 
+test('compiled expo-asset hook exposes temporary downloads and failures', { timeout: 10000 }, async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import { Text } from 'react-native';
+      import { useAssets } from 'expo-asset';
+      export default function App() {
+        const [assets, error] = useAssets(['/assets/bundled.png', 'https://example.test/a.png']);
+        return <Text>{error?.message ?? assets?.map((asset) => asset.localUri).join(',') ?? 'loading'}</Text>;
+      }
+    `,
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" } };');
+  await run(process.execPath, [cli, configFile]);
+  for (const failure of [false, true]) {
+    let receive;
+    const request = new Promise((resolve) => { receive = resolve; });
+    const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index', { downloadFile: receive });
+    assert.equal(page.data.tree[0].children[0].text, 'loading');
+    const rendered = new Promise((resolve) => {
+      page.setData = (patch, callback) => { callback?.(); resolve(patch['tree[0].children[0].text']); };
+    });
+    const transfer = await request;
+    assert.equal(transfer.url, 'https://example.test/a.png');
+    if (failure) transfer.fail({ errMsg: 'download denied' });
+    else transfer.success({ statusCode: 200, tempFilePath: 'wxfile://tmp/a.png' });
+    assert.equal(await rendered, failure ? 'download denied' : '/assets/bundled.png,wxfile://tmp/a.png');
+    page.onUnload();
+  }
+});
+
 const allImportsPage = `
 import { useState } from 'react';
 import { View, Text } from 'react-native';

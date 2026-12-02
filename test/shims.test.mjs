@@ -77,12 +77,57 @@ test('expo-asset resolves module shapes and useAssets', async () => {
   const { Asset, useAssets } = await import('../src/shims/expo-asset.js');
   assert.equal(Asset.fromModule('https://x/a.png').uri, 'https://x/a.png');
   assert.equal(Asset.fromModule({ uri: 'u' }).localUri, 'u');
+  assert.equal(Asset.fromModule({ uri: 'u.png', width: 20, height: 10 }).width, 20);
   assert.equal(Asset.fromModule(5).uri, '');
   assert.equal(Asset.fromURI('u2').downloaded, true);
-  const [assets, error] = useAssets(['a.png']);
-  assert.equal(error, undefined);
-  assert.equal(assets[0].name, 'a.png');
+  function Probe() {
+    const [assets, error] = useAssets(['a.png']);
+    assert.equal(error, undefined);
+    return createElement('text', null, assets?.[0].name);
+  }
+  assert.equal(mountTree(createElement(Probe))[0].children[0].text, 'a.png');
   await Asset.loadAsync(['x.png']);
+});
+
+test('expo-asset shares pending downloads and retries after HTTP and platform failures', async () => {
+  const { Asset } = await import('../src/shims/expo-asset.js');
+  const requests = [];
+  const uri = 'https://example.test/a.png?variant=small';
+  await withWx({ downloadFile: (request) => requests.push(request) }, async () => {
+    for (const path of ['/assets/bundled.png', 'http://usr/logo.png', 'http://tmp/logo.png', 'wxfile://tmp/logo.png']) {
+      const [asset] = await Asset.loadAsync(path);
+      assert.equal(asset.localUri, path);
+    }
+    assert.equal(requests.length, 0);
+    const first = Asset.fromURI(uri);
+    const second = Asset.fromModule(uri);
+    assert.equal(first.localUri, null);
+    assert.equal(second.downloaded, false);
+    assert.equal(second.type, 'png');
+    const pending = [first.downloadAsync(), second.downloadAsync()];
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url, uri);
+    requests[0].success({ statusCode: 404, tempFilePath: 'wxfile://tmp/error' });
+    await Promise.all(pending.map((promise) => assert.rejects(promise, /HTTP status 404/)));
+    assert.equal(first.localUri, null);
+    assert.equal(second.downloaded, false);
+
+    const failed = first.downloadAsync();
+    requests[1].fail({ errMsg: 'domain denied' });
+    await assert.rejects(failed, /domain denied/);
+    const missing = first.downloadAsync();
+    requests[2].success({ statusCode: 200 });
+    await assert.rejects(missing, /temporary file/);
+
+    const retried = [first.downloadAsync(), second.downloadAsync()];
+    requests[3].success({ statusCode: 200, tempFilePath: 'wxfile://tmp/logo' });
+    assert.deepEqual(await Promise.all(retried), [first, second]);
+    assert.equal(first.localUri, 'wxfile://tmp/logo');
+    assert.equal(second.localUri, first.localUri);
+    assert.equal(second.downloaded, true);
+    assert.equal(await first.downloadAsync(), first);
+    assert.equal(requests.length, 4);
+  });
 });
 
 test('expo-font shares pending loads and retries a failed WeChat font', async () => {
