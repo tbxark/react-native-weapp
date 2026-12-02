@@ -42,6 +42,19 @@ test('spring settles near its target', (t) => {
   assert.deepEqual(completion, { finished: true });
 });
 
+test('starting an animation from a completion callback keeps one update per frame', (t) => {
+  const clock = timers(t);
+  const first = Animated.timing(new Animated.Value(0), { toValue: 1, duration: 0 });
+  const value = new Animated.Value(0);
+  const second = Animated.timing(value, { toValue: 1, duration: 32, easing: Easing.linear });
+  const updates = [];
+  value.addListener(({ value: current }) => updates.push(current));
+
+  first.start(() => second.start());
+  advance(clock, 64);
+  assert.deepEqual(updates, [0, 0.5, 1]);
+});
+
 test('interpolate supports numbers strings clamping and multiple segments', () => {
   const value = new Animated.Value(0);
   assert.equal(value.interpolate({ inputRange: [0, 10], outputRange: [0, 100] }).getValue(), 0);

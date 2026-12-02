@@ -123,32 +123,29 @@ export class AnimatedValue extends AnimatedNode {
 }
 
 const running = new Set();
-let scheduled = false;
 let timer;
 function tick() {
   timer = undefined;
-  scheduled = false;
   const now = Date.now();
-  for (const animation of [...running]) {
-    if (animation.step(now) && animation.settled !== false) running.delete(animation);
-  }
-  if (running.size) {
-    scheduled = true;
-    timer = setTimeout(tick, 16);
+  try {
+    for (const animation of [...running]) animation.step(now);
+  } finally {
+    requestFrame();
   }
 }
+
+function requestFrame() {
+  if (running.size && timer === undefined) timer = setTimeout(tick, 16);
+}
+
 function schedule(animation) {
   running.add(animation);
-  if (!scheduled) {
-    scheduled = true;
-    timer = setTimeout(tick, 16);
-  }
+  requestFrame();
 }
 function unschedule() {
-  if (running.size) return;
-  if (timer) clearTimeout(timer);
+  if (running.size || timer === undefined) return;
+  clearTimeout(timer);
   timer = undefined;
-  scheduled = false;
 }
 
 class SingleAnimation {
@@ -175,12 +172,7 @@ class SingleAnimation {
     this.callback?.({ finished });
   }
   step(now) {
-    if (!this.started || this.settled) return true;
-    if (this.stepper(now)) {
-      this.finish(true);
-      return true;
-    }
-    return false;
+    if (!this.settled && this.stepper(now)) this.finish(true);
   }
   stop() {
     if (!this.started) return;
