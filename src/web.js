@@ -347,7 +347,13 @@ export function mountDom(element, container, { document = globalThis.document, a
     if (event.key === 'Enter' && node?.type === 'input') send(event.target, 'confirm', event, { value: event.target?.value ?? '' }, false);
   });
   on('change', (event) => {
-    if (event.target?.type === 'checkbox') send(event.target, 'change', event, { value: Boolean(event.target.checked) }, false);
+    const el = event.target;
+    const id = el?.__rnWeappId;
+    if (byId.get(id)?.node.type !== 'switch') return;
+    send(el, 'change', event, { value: el.checked }, false);
+    // The DOM toggles first. The callback may commit a new value or leave the current one in place.
+    const current = byId.get(id);
+    if (current?.el === el) el.checked = Boolean(current.node.attributes?.checked);
   });
   const nearEnd = new Set();
   on('scroll', (event) => {

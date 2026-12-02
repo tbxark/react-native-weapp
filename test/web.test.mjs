@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { JSDOM } from 'jsdom';
 import { createElement, createRef, Suspense, useState } from 'react';
-import { Pressable, TextInput, View } from '../src/primitives.js';
+import { Pressable, Switch, TextInput, View } from '../src/primitives.js';
 import { mountDom, renderToHTML } from '../src/web.js';
 
 const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
@@ -97,6 +97,30 @@ test('Web text inputs apply autofocus and imperative focus after the DOM commit'
     assert.deepEqual(events, [['focus', 'sample'], ['blur', 'sample'], ['focus', 'sample']]);
     screen.unmount();
   }
+});
+
+test('Web switches restore the controlled value unless the app updates it', (t) => {
+  const dom = new JSDOM('<main></main>');
+  const { document } = dom.window;
+  const container = document.querySelector('main');
+  const requests = [];
+  function Probe() {
+    const [accepted, setAccepted] = useState(false);
+    return createElement(View, null,
+      createElement(Switch, { testID: 'rejected', value: false, onValueChange: (value) => requests.push(value) }),
+      createElement(Switch, { testID: 'accepted', value: accepted, onValueChange: setAccepted }),
+    );
+  }
+  const screen = mountDom(createElement(Probe), container, { document });
+  t.after(() => { screen.unmount(); dom.window.close(); });
+  const [rejected, accepted] = container.querySelectorAll('input');
+  rejected.click();
+  assert.deepEqual(requests, [true]);
+  assert.equal(rejected.checked, false);
+  accepted.click();
+  assert.equal(accepted.checked, true);
+  accepted.click();
+  assert.equal(accepted.checked, false);
 });
 
 test('web build runs pages in jsdom with DOM reuse, events, and hash routes', async (t) => {
