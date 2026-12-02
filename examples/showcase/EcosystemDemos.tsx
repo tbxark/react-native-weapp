@@ -83,7 +83,7 @@ export default function EcosystemDemos() {
     <Case title="Expo Font 注册状态" badge="能力边界" description="读取已注册字体名称；测试不下载或加载外部字体。">
       <Action id="font-read" label="读取已注册字体" secondary onPress={() => setFonts(`已注册：${Font.getLoadedFonts().join('、') || '无'}`)} />
       <Result id="font-result">{fonts}</Result>
-      <Note>注册列表不证明字体成功显示。请使用实际字体文件和真机视觉对照验证；加载失败也可能被 shim 标记为完成。</Note>
+      <Note>列表记录已成功加载的字体。请使用实际字体文件和真机视觉对照验证显示效果。</Note>
     </Case>
   </View>;
 }

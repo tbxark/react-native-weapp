@@ -85,17 +85,98 @@ test('expo-asset resolves module shapes and useAssets', async () => {
   await Asset.loadAsync(['x.png']);
 });
 
-test('expo-font loads via wx.loadFontFace and never rejects', async () => {
+test('expo-font shares pending loads and retries a failed WeChat font', async () => {
   const font = await import('../src/shims/expo-font.js');
-  const wx = fakeWx({
-    loadFontFace(options) { this.calls.push(['loadFontFace', options.family, options.source, options.global, JSON.stringify(options.scopes)]); options.fail?.(); },
-  });
+  const wx = fakeWx({ loadFontFace(options) { this.calls.push(options); } });
   await withWx(wx, async () => {
-    await font.loadAsync({ Nunito: 'https://fonts/x.ttf' });
+    const first = font.loadAsync({ Nunito: 'https://fonts/x.ttf' });
+    const second = font.loadAsync('Nunito', 'https://fonts/x.ttf');
+    assert.equal(font.isLoading('Nunito'), true);
+    assert.equal(font.isLoaded('Nunito'), false);
+    await Promise.resolve();
+    assert.equal(wx.calls.length, 1);
+    const { family, source, global, scopes, fail } = wx.calls[0];
+    assert.deepEqual([family, source, global, scopes], ['Nunito', 'url("https://fonts/x.ttf")', true, ['webview', 'native']]);
+    fail({ errMsg: 'font download failed' });
+    await Promise.all([first, second].map((result) => assert.rejects(result, /Nunito.*font download failed/)));
+    assert.equal(font.isLoading('Nunito'), false);
+    assert.equal(font.isLoaded('Nunito'), false);
+    assert.deepEqual(font.getLoadedFonts(), []);
+
+    const retry = font.loadAsync({ Nunito: { uri: 'https://fonts/x.ttf' } });
+    await Promise.resolve();
+    assert.equal(wx.calls.length, 2);
+    wx.calls[1].success();
+    await retry;
+    assert.equal(font.isLoading('Nunito'), false);
+    assert.equal(font.isLoaded('Nunito'), true);
+    assert.deepEqual(font.getLoadedFonts(), ['Nunito']);
+    await font.loadAsync('Nunito', 'https://fonts/x.ttf');
+    assert.equal(wx.calls.length, 2);
+    await font.unloadAsync('Nunito');
+    assert.equal(font.isLoaded('Nunito'), false);
   });
-  assert.deepEqual(wx.calls[0], ['loadFontFace', 'Nunito', 'url("https://fonts/x.ttf")', true, '["webview","native"]']);
-  assert.equal(font.isLoaded('Nunito'), true);
-  assert.deepEqual(font.getLoadedFonts().includes('Nunito'), true);
+});
+
+test('expo-font useFonts reports a host error without marking the font loaded', async (t) => {
+  const { useFonts, isLoaded } = await import('../src/shims/expo-font.js');
+  const fontMap = { HookFont: 'https://fonts/x.ttf' };
+  const wx = fakeWx({ loadFontFace({ fail }) { fail({ errMsg: 'invalid font' }); } });
+  let state;
+  function Probe() {
+    state = useFonts(fontMap);
+    return null;
+  }
+
+  await withWx(wx, async () => {
+    const root = mount(createElement(Probe), () => {});
+    t.after(() => root.unmount());
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(state[0], false);
+    assert.match(state[1]?.message ?? '', /HookFont.*invalid font/);
+    assert.equal(isLoaded('HookFont'), false);
+  });
+});
+
+test('expo-font adds successful browser font faces and unloads its own registrations', async (t) => {
+  const font = await import('../src/shims/expo-font.js');
+  const external = { family: 'External' };
+  const fonts = new Set([external]);
+  const previousDocument = globalThis.document;
+  const previousFontFace = globalThis.FontFace;
+  class FontFace {
+    constructor(family, source) {
+      this.family = family;
+      this.source = source;
+    }
+    async load() {
+      if (this.family === 'Broken') throw new Error('unsupported font data');
+      return this;
+    }
+  }
+  globalThis.document = { fonts };
+  globalThis.FontFace = FontFace;
+  t.after(() => {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    if (previousFontFace === undefined) delete globalThis.FontFace;
+    else globalThis.FontFace = previousFontFace;
+  });
+
+  await withWx(undefined, async () => {
+    const url = 'https://fonts/x.woff2';
+    await assert.rejects(font.loadAsync('Broken', url), /Broken.*unsupported font data/);
+    assert.deepEqual([...fonts], [external]);
+    assert.equal(font.isLoaded('Broken'), false);
+    await font.loadAsync('BrowserFont', url);
+    assert.deepEqual([...fonts].map((face) => face.family), ['External', 'BrowserFont']);
+    assert.equal([...fonts][1].source, 'url("https://fonts/x.woff2")');
+    assert.deepEqual(font.getLoadedFonts(), ['BrowserFont']);
+    await font.unloadAllAsync();
+    assert.deepEqual([...fonts], [external]);
+    assert.deepEqual(font.getLoadedFonts(), []);
+  });
 });
 
 test('expo-haptics maps feedback to wx vibration calls', async () => {
