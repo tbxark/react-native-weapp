@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { FlipType, ImageManipulator, manipulateAsync, SaveFormat } from '../src/shims/expo-image-manipulator.js';
-import { Directory, File, FileMode, Paths, downloadAsync } from '../src/shims/expo-file-system.js';
+import { Directory, File, FileMode, Paths, downloadAsync, writeAsStringAsync } from '../src/shims/expo-file-system.js';
 
 async function withWx(wx, callback) {
   const previous = globalThis.wx;
@@ -550,6 +550,22 @@ test('File.write preserves ArrayBuffer and Uint8Array bytes across realms and of
     file.writeSync('SGk=', { encoding: 'base64' });
     assert.equal(wx.writes.at(-1).encoding, 'base64');
     assert.equal(wx.writes.at(-1).data, 'SGk=');
+  });
+});
+
+test('legacy writeAsStringAsync appends without replacing existing contents', async () => {
+  const wx = fileWx();
+  await withWx(wx, async () => {
+    const file = new File(Paths.cache, 'legacy.txt');
+    await writeAsStringAsync(file.uri, 'original');
+    await writeAsStringAsync(file.uri, ' suffix', { append: true });
+    assert.equal(file.textSync(), 'original suffix');
+
+    await writeAsStringAsync(file.uri, 'replacement');
+    assert.equal(file.textSync(), 'replacement');
+
+    await writeAsStringAsync(file.uri, 'SGk=', { append: true, encoding: 'base64' });
+    assert.deepEqual(wx.writes.at(-1), { path: file.uri, data: 'SGk=', append: true, encoding: 'base64' });
   });
 });
 

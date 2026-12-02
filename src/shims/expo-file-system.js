@@ -431,8 +431,10 @@ export async function readAsStringAsync(uri, { encoding } = {}) {
     throw fsError('ERR_FILESYSTEM_FILE_NOT_FOUND', `File does not exist: ${uri}`);
   }
 }
-export async function writeAsStringAsync(uri, contents, { encoding } = {}) {
-  fs().writeFileSync(uri, contents, encoding === EncodingType.Base64 ? 'base64' : 'utf8');
+export async function writeAsStringAsync(uri, contents, { encoding, append = false } = {}) {
+  const manager = fs();
+  const write = append ? manager.appendFileSync : manager.writeFileSync;
+  write.call(manager, uri, contents, encoding === EncodingType.Base64 ? 'base64' : 'utf8');
 }
 export async function deleteAsync(uri) {
   const stat = statOrNull(uri);

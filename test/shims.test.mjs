@@ -502,6 +502,7 @@ test('expo-file-system async APIs reject filesystem errors without throwing sync
     ['readFileSync', () => new mod.File('wxfile://usr/file').base64()],
     ['readFileSync', () => new mod.File('wxfile://usr/file').bytes()],
     ['writeFileSync', () => mod.writeAsStringAsync('wxfile://usr/file', 'text')],
+    ['appendFileSync', () => mod.writeAsStringAsync('wxfile://usr/file', 'text', { append: true })],
     ['unlinkSync', () => mod.deleteAsync('wxfile://usr/file')],
     ['mkdirSync', () => mod.makeDirectoryAsync('wxfile://usr/new')],
     ['copyFileSync', () => mod.copyAsync({ from: 'a', to: 'b' })],
