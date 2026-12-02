@@ -271,9 +271,9 @@ test('env defines dotenv values safely and platform extension order wins', async
       import { Text } from 'react-native';
       import { a } from './both';
       import { b } from './nativeOnly';
-      export default function App(){ return <Text testID="env">{process.env.EXPO_PUBLIC_A}|{process.env.EXPO_PUBLIC_B}|{String(process.env.SECRET)}|{String(__DEV__)}|{MY_CONST}|{a}|{b}|{process.env.EXPO_PUBLIC_C}|{Object.keys(process.env).length}</Text> }
+      export default function App(){ return <Text testID="env">{process.env.EXPO_PUBLIC_A}|{process.env.EXPO_PUBLIC_B}|{String(process.env.SECRET)}|{String(__DEV__)}|{MY_CONST}|{a}|{b}|{process.env.EXPO_PUBLIC_C}|{Object.keys(process.env).length}|{process.env.EXPO_PUBLIC_MULTILINE}</Text> }
     `,
-    '.env': 'EXPO_PUBLIC_A=env-a\nEXPO_PUBLIC_B="env b"\nSECRET=nope\n',
+    '.env': 'EXPO_PUBLIC_A=env-a\nexport EXPO_PUBLIC_B="env b # kept" # comment\nEXPO_PUBLIC_MULTILINE="first\nsecond"\nSECRET=nope\n',
     '.env.local': 'EXPO_PUBLIC_A=local-a\nEXPO_PUBLIC_C=local-c',
     'both.ts': 'export const a="plain"',
     'both.native.ts': 'export const a="native"',
@@ -287,7 +287,7 @@ test('env defines dotenv values safely and platform extension order wins', async
   await run(process.execPath, [cli, configFile], { env: { ...process.env, EXPO_PUBLIC_A: 'process-a' } });
   const output = join(cwd, 'dist-weapp');
   const page = executePage(output, 'pages/index/index');
-  assert.equal(textOf(findTestId(page, 'env')), 'process-a|env b|undefined|false|42|weapp|native-b|local-c|0');
+  assert.equal(textOf(findTestId(page, 'env')), 'process-a|env b # kept|undefined|false|42|weapp|native-b|local-c|0|first\nsecond');
   const js = await readFile(join(output, 'pages/index/index.js'), 'utf8');
   assert.equal(js.includes('process.env.EXPO_PUBLIC_'), false);
   assert.equal(js.includes('nope'), false);
@@ -298,6 +298,14 @@ test('env defines dotenv values safely and platform extension order wins', async
   }, { pages: { 'pages/index/index': './App.tsx' }, env: false });
   await run(process.execPath, [cli, disabled.configFile]);
   executePage(join(disabled.cwd, 'dist-weapp'), 'pages/index/index');
+});
+
+test('dotenv files that cannot be read fail the build', async (t) => {
+  const { configFile } = await fixture(t, {
+    'App.tsx': 'export default function App() { return null; }',
+    '.env/placeholder': '',
+  }, { pages: { 'pages/index/index': './App.tsx' } });
+  await assert.rejects(run(process.execPath, [cli, configFile]), /EISDIR/);
 });
 
 test('deep React Native imports use explicit implementations and warn once for unknown paths', async (t) => {

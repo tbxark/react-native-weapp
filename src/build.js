@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { rolldown } from 'rolldown';
 import { stubModuleCode } from './stub.js';
 import { defaultExcludes, shimMap } from './shims/index.js';
@@ -246,19 +247,6 @@ function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAl
   };
 }
 
-function parseDotenv(text) {
-  const values = {};
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*(?:export\s+)?([\w.]+)\s*=\s*(.*)\s*$/.exec(line);
-    if (!match || match[1].startsWith('#')) continue;
-    let value = match[2];
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-    else value = value.replace(/\s+#.*$/, '');
-    values[match[1]] = value;
-  }
-  return values;
-}
-
 async function environmentDefines(cwd, enabled) {
   const defines = { 'process.env.NODE_ENV': '"production"' };
   if (!enabled) return defines;
@@ -267,8 +255,11 @@ async function environmentDefines(cwd, enabled) {
   const files = ['.env', '.env.local'];
   const values = {};
   for (const file of files) {
-    const text = await readFile(join(cwd, file), 'utf8').catch(() => '');
-    Object.assign(values, parseDotenv(text));
+    const text = await readFile(join(cwd, file), 'utf8').catch((error) => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    Object.assign(values, parseEnv(text));
   }
   for (const [key, value] of Object.entries(values)) {
     if (key.startsWith('EXPO_PUBLIC_') && process.env[key] === undefined) defines[`process.env.${key}`] = JSON.stringify(String(value));
