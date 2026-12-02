@@ -14,7 +14,7 @@ import { View } from '../src/primitives.js';
 import { mountDom, renderToHTML } from '../src/web.js';
 
 const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
-const dashboard = fileURLToPath(new URL('../expo-weapp-research/experiments/04-rn-adapter/expo/src/LayoutLab.tsx', import.meta.url));
+const dashboard = fileURLToPath(new URL('./fixtures/dashboard.tsx', import.meta.url));
 const components = fileURLToPath(new URL('../examples/Components.tsx', import.meta.url));
 const run = promisify(execFile);
 

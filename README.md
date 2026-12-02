@@ -12,7 +12,7 @@ npm run build:example
 npm test
 ```
 
-在微信开发者工具导入 `dist-weapp/`。仓库自带的 [构建配置](weapp.config.mjs) 直接使用 [Expo 看板源码](expo-weapp-research/experiments/04-rn-adapter/expo/src/LayoutLab.tsx)。测试会生成双页工程，并执行编译后的页面代码来验证周期切换、订单筛选和页面卸载。
+在微信开发者工具导入 `dist-weapp/`。仓库自带的 [构建配置](weapp.config.mjs) 使用 [看板源码](examples/Dashboard.tsx)。测试会生成双页工程，并执行编译后的页面代码来验证周期切换、订单筛选和页面卸载。
 
 用 `npm run build:components` 构建 [组件示例](examples/Components.tsx)，在开发者工具导入 `dist-weapp-components/`。示例覆盖本地图片、受控输入、开关、下拉刷新、列表、弹层和抽屉。`npm test` 还会执行该产物并核对这些组件的事件和状态更新。
 
@@ -78,7 +78,7 @@ npx --no-install react-native-weapp
 
 在微信开发者工具导入生成的 `dist-weapp/`。本地模拟器可以先用默认的 `touristappid`，也可以在 `weapp.config.mjs` 中通过 `appid` 指定项目的 AppID。`outDir` 可以改为其他目录名，路径仍相对于配置文件。重建会替换上次生成的目录，业务源码放在目录外。默认长度单位是 `px`；配置 `unit: 'rpx'` 后数值长度按 `rpxRatio`（默认 2，对应 375dp 设计宽度）换算为 rpx，浏览器预览始终使用 px。
 
-仓库里的「北岛咖啡」用的是同一份 Expo 页面。[页面源码](expo-weapp-research/experiments/04-rn-adapter/expo/src/LayoutLab.tsx) · [微信构建配置](weapp.config.mjs)
+仓库里的「北岛咖啡」使用 [Dashboard 示例](examples/Dashboard.tsx)。[微信构建配置](weapp.config.mjs)
 
 ## Expo 生态包 shim
 

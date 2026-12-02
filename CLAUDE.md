@@ -16,6 +16,7 @@ node --test test/styles.test.mjs                  # single test file
 node --test --test-name-pattern="regex" test/pipeline.test.mjs   # single test by name
 npm run build:example                             # builds weapp.config.mjs -> dist-weapp/
 npm run build:components                          # builds examples/Components.tsx -> dist-weapp-components/
+npm run build:showcase                            # builds the component/feature showcase -> dist-weapp-showcase/ and dist-web-showcase/
 node bin/react-native-weapp.mjs <config.mjs>      # build any config (CLI takes exactly one config path)
 ```
 
