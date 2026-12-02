@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import test from 'node:test';
-import { mount } from '../src/renderer.js';
+import { mount, runDiscreteWork } from '../src/renderer.js';
 import { base64ToBytes } from '../src/shims/base64.js';
 
 function fakeWx(overrides = {}) {
@@ -781,6 +781,43 @@ test('safe-area-context applies insets as padding and exposes hooks', async () =
     assert.match(safe.style, /padding-bottom:34px/);
     assert.match(safe.style, /padding-top:0px/);
     assert.equal(typeof sac.initialWindowMetrics.insets.bottom, 'number');
+  });
+});
+
+test('SafeAreaProvider seeds its first render then reports live Mini Program metrics', { timeout: 5000 }, async () => {
+  const { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } = await import('../src/shims/safe-area-context.js');
+  const seed = { frame: { x: 0, y: 0, width: 100, height: 200 }, insets: { top: 0, right: 0, bottom: 8, left: 0 } };
+  let info = { windowWidth: 390, windowHeight: 800, screenHeight: 844, safeArea: { right: 390, bottom: 810, left: 0 } };
+  const subscriptions = new Set();
+  const wx = fakeWx({
+    getWindowInfo: () => info,
+    onWindowResize: (callback) => subscriptions.add(callback),
+    offWindowResize: (callback) => subscriptions.delete(callback),
+  });
+  await withWx(wx, async () => {
+    const updates = [];
+    let nextLive;
+    const live = new Promise((resolve) => { nextLive = resolve; });
+    function Probe() {
+      const frame = useSafeAreaFrame();
+      const insets = useSafeAreaInsets();
+      return createElement('text', null, `${frame.width}x${frame.height} bottom:${insets.bottom}`);
+    }
+    const root = mount(createElement(SafeAreaProvider, { initialMetrics: seed }, createElement(Probe)), (tree) => {
+      const value = tree[0]?.children[0].children[0].text;
+      if (value) updates.push(value);
+      if (value === '390x800 bottom:34') nextLive();
+    });
+    try {
+      await live;
+      assert.deepEqual(updates, ['100x200 bottom:8', '390x800 bottom:34']);
+      info = { windowWidth: 844, windowHeight: 350, screenHeight: 390, safeArea: { right: 800, bottom: 369, left: 44 } };
+      runDiscreteWork(() => { for (const update of subscriptions) update(); });
+      assert.equal(updates.at(-1), '844x350 bottom:21');
+    } finally {
+      root.unmount();
+    }
+    assert.equal(subscriptions.size, 0);
   });
 });
 

@@ -40,6 +40,60 @@ test('web preview receives the same Expo configuration as the WeChat build', asy
   assert.equal(dom.window.document.querySelector('[data-testid="config"]').textContent, 'Expo example:1.2.3:shared');
 });
 
+test('compiled web window dimensions and safe-area frame follow resize events', { timeout: 15000 }, async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-web-resize-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'App.tsx'), `
+    import { Dimensions, Text, useWindowDimensions } from 'react-native';
+    import { SafeAreaProvider, useSafeAreaFrame } from 'react-native-safe-area-context';
+    function Probe() {
+      const { width, height, scale } = useWindowDimensions();
+      const frame = useSafeAreaFrame();
+      const screen = Dimensions.get('screen');
+      return <Text testID="metrics">{[width, height, scale, frame.width, frame.height, screen.width].join(',')}</Text>;
+    }
+    export default function App() { return <SafeAreaProvider><Probe /></SafeAreaProvider>; }
+  `);
+  const config = join(cwd, 'weapp.config.mjs');
+  await writeFile(config, 'export default { pages: { "pages/index/index": "./App.tsx", "pages/other/index": "./Other.tsx" }, web: true };');
+  await writeFile(join(cwd, 'Other.tsx'), 'export default function Other() { return null; }');
+  await run(process.execPath, [cli, config]);
+
+  const dom = new JSDOM('<div id="root"></div>', { runScripts: 'outside-only', url: 'http://localhost/' });
+  t.after(() => dom.window.close());
+  const { window } = dom;
+  const resize = new Set();
+  const add = window.addEventListener.bind(window);
+  const remove = window.removeEventListener.bind(window);
+  window.addEventListener = (type, listener, options) => {
+    if (type === 'resize') resize.add(listener);
+    add(type, listener, options);
+  };
+  window.removeEventListener = (type, listener, options) => {
+    if (type === 'resize') resize.delete(listener);
+    remove(type, listener, options);
+  };
+  Object.defineProperty(window.screen, 'width', { value: 1440 });
+  Object.assign(window, { innerWidth: 390, innerHeight: 700, devicePixelRatio: 2 });
+  window.eval(await readFile(join(cwd, 'dist-web/app.js'), 'utf8'));
+  const metrics = window.document.querySelector('[data-testid="metrics"]');
+  assert.equal(metrics.textContent, '390,700,2,390,700,1440');
+  const updated = new Promise((resolve) => {
+    const observer = new window.MutationObserver(() => {
+      if (metrics.textContent !== '800,400,3,800,400,1440') return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(metrics, { childList: true, characterData: true, subtree: true });
+  });
+  Object.assign(window, { innerWidth: 800, innerHeight: 400, devicePixelRatio: 3 });
+  window.dispatchEvent(new window.Event('resize'));
+  await updated;
+  window.__RN_WEAPP__.navigate('pages/other/index');
+  // The other page still owns its renderer's layout resize listener.
+  assert.equal(resize.size, 1);
+});
+
 test('renderToHTML maps host nodes and escapes output', () => {
   const text = (id, value) => ({ id, type: '#text', testID: '', text: value, style: '', hidden: false, children: [] });
   const html = renderToHTML([{ id: 1, type: 'view', testID: 'root', text: '', style: 'display:flex', hidden: false, children: [

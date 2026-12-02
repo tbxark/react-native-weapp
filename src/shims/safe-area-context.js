@@ -1,54 +1,61 @@
 import { createContext, createElement, useContext, useEffect, useState } from 'react';
+import { Dimensions } from '../apis.js';
 import { View } from '../primitives.js';
 
 const customNav = typeof __RN_WEAPP_CUSTOM_NAV__ === 'undefined' ? false : __RN_WEAPP_CUSTOM_NAV__;
+const zeroInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+const zeroFrame = { x: 0, y: 0, width: 0, height: 0 };
+const emptyMetrics = { insets: zeroInsets, frame: zeroFrame };
 
-function computeInsets() {
-  if (typeof wx === 'undefined' || typeof wx.getWindowInfo !== 'function') {
-    return { top: 0, right: 0, bottom: 0, left: 0 };
+function readMetrics() {
+  const info = typeof wx === 'undefined' ? undefined : wx.getWindowInfo?.();
+  if (!info) {
+    if (!globalThis.window) return null;
+    const { width, height } = Dimensions.get('window');
+    return { frame: { x: 0, y: 0, width, height }, insets: zeroInsets };
   }
-  const info = wx.getWindowInfo() ?? {};
-  const safe = info.safeArea ?? { top: 0, right: info.windowWidth ?? 0, bottom: info.screenHeight ?? 0, left: 0 };
+  const width = info.windowWidth ?? 0;
+  const screenHeight = info.screenHeight ?? 0;
+  const safe = info.safeArea;
   return {
-    top: customNav ? (safe.top ?? 0) : 0,
-    right: Math.max(0, (info.windowWidth ?? 0) - (safe.right ?? info.windowWidth ?? 0)),
-    bottom: Math.max(0, (info.screenHeight ?? 0) - (safe.bottom ?? info.screenHeight ?? 0)),
-    left: safe.left ?? 0,
+    frame: { x: 0, y: 0, width, height: info.windowHeight ?? 0 },
+    insets: {
+      top: customNav ? (safe?.top ?? 0) : 0,
+      right: Math.max(0, width - (safe?.right ?? width)),
+      bottom: Math.max(0, screenHeight - (safe?.bottom ?? screenHeight)),
+      left: safe?.left ?? 0,
+    },
   };
-}
-function computeFrame() {
-  if (typeof wx === 'undefined' || typeof wx.getWindowInfo !== 'function') return { x: 0, y: 0, width: 0, height: 0 };
-  const info = wx.getWindowInfo() ?? {};
-  return { x: 0, y: 0, width: info.windowWidth ?? 0, height: info.windowHeight ?? 0 };
 }
 
 export const SafeAreaInsetsContext = createContext(null);
 export const SafeAreaFrameContext = createContext(null);
-export const initialWindowMetrics = { frame: computeFrame(), insets: computeInsets() };
-
-function useMetrics() {
-  const [metrics, setMetrics] = useState({ insets: computeInsets(), frame: computeFrame() });
-  useEffect(() => {
-    if (typeof wx === 'undefined' || typeof wx.onWindowResize !== 'function') return undefined;
-    const update = () => setMetrics({ insets: computeInsets(), frame: computeFrame() });
-    wx.onWindowResize(update);
-    return () => wx.offWindowResize?.(update);
-  }, []);
-  return metrics;
-}
+export const initialWindowMetrics = readMetrics() ?? emptyMetrics;
 
 export function SafeAreaProvider({ children, initialMetrics, ...rest }) {
-  const live = useMetrics();
-  const metrics = initialMetrics ?? live;
+  const [metrics, setMetrics] = useState(() => initialMetrics ?? readMetrics() ?? emptyMetrics);
+  useEffect(() => {
+    const update = () => {
+      const next = readMetrics();
+      if (!next) return;
+      setMetrics((current) => (
+        Object.keys(next.frame).every((key) => current.frame[key] === next.frame[key]) &&
+        Object.keys(next.insets).every((key) => current.insets[key] === next.insets[key]) ? current : next
+      ));
+    };
+    const subscription = Dimensions.addEventListener('change', update);
+    update();
+    return () => subscription.remove();
+  }, []);
   return createElement(SafeAreaInsetsContext.Provider, { value: metrics.insets },
     createElement(SafeAreaFrameContext.Provider, { value: metrics.frame },
       createElement(View, { style: { flex: 1 }, ...rest }, children)));
 }
 export function useSafeAreaInsets() {
-  return useContext(SafeAreaInsetsContext) ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  return useContext(SafeAreaInsetsContext) ?? zeroInsets;
 }
 export function useSafeAreaFrame() {
-  return useContext(SafeAreaFrameContext) ?? { x: 0, y: 0, width: 0, height: 0 };
+  return useContext(SafeAreaFrameContext) ?? zeroFrame;
 }
 const edgeKeys = { top: 'Top', right: 'Right', bottom: 'Bottom', left: 'Left' };
 export function SafeAreaView({ children, edges = ['top', 'right', 'bottom', 'left'], mode = 'padding', style, ...rest }) {

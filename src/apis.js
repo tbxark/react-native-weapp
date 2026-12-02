@@ -5,38 +5,56 @@ const wxApi = () => typeof wx === 'undefined' ? undefined : wx;
 function windowInfo() {
   const api = wxApi();
   if (api?.getWindowInfo) return api.getWindowInfo();
+  const browser = globalThis.window ?? globalThis;
+  const width = browser.innerWidth ?? 375;
+  const height = browser.innerHeight ?? 667;
   return {
-    windowWidth: globalThis.innerWidth ?? 375,
-    windowHeight: globalThis.innerHeight ?? 667,
-    screenWidth: globalThis.innerWidth ?? 375,
-    screenHeight: globalThis.innerHeight ?? 667,
-    pixelRatio: globalThis.devicePixelRatio ?? 2,
+    windowWidth: width,
+    windowHeight: height,
+    screenWidth: browser.screen?.width || width,
+    screenHeight: browser.screen?.height || height,
+    pixelRatio: browser.devicePixelRatio ?? 2,
+  };
+}
+
+function dimensions(info, kind) {
+  return {
+    width: kind === 'screen' ? info.screenWidth : info.windowWidth,
+    height: kind === 'screen' ? info.screenHeight : info.windowHeight,
+    scale: info.pixelRatio ?? 2,
+    fontScale: 1,
   };
 }
 
 export const Dimensions = {
   get(kind) {
-    const info = windowInfo();
-    return {
-      width: kind === 'screen' ? info.screenWidth : info.windowWidth,
-      height: kind === 'screen' ? info.screenHeight : info.windowHeight,
-      scale: info.pixelRatio ?? 2,
-      fontScale: 1,
-    };
+    return dimensions(windowInfo(), kind);
   },
   addEventListener(type, callback) {
+    if (type !== 'change') return { remove() {} };
     const api = wxApi();
-    if (type !== 'change' || !api?.onWindowResize) return { remove() {} };
-    const handler = () => callback({ window: Dimensions.get('window'), screen: Dimensions.get('screen') });
-    api.onWindowResize(handler);
-    return { remove: () => api.offWindowResize?.(handler) };
+    const handler = () => {
+      const info = windowInfo();
+      callback({ window: dimensions(info, 'window'), screen: dimensions(info, 'screen') });
+    };
+    if (api?.onWindowResize) {
+      api.onWindowResize(handler);
+      return { remove: () => api.offWindowResize?.(handler) };
+    }
+    const browser = globalThis.window;
+    browser?.addEventListener?.('resize', handler);
+    return { remove: () => browser?.removeEventListener?.('resize', handler) };
   },
 };
 
 export function useWindowDimensions() {
   const [dimensions, setDimensions] = useState(() => Dimensions.get('window'));
   useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => setDimensions(window));
+    const update = (next) => setDimensions((current) => (
+      current.width === next.width && current.height === next.height && current.scale === next.scale ? current : next
+    ));
+    const subscription = Dimensions.addEventListener('change', ({ window }) => update(window));
+    update(Dimensions.get('window'));
     return () => subscription.remove();
   }, []);
   return dimensions;

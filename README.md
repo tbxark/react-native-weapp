@@ -141,7 +141,7 @@ npm run web              # Expo Web 开发服务器
 | `expo-image-manipulator` | 按顺序使用 `wx.createOffscreenCanvas` 绘制；多步变换会产生中间 PNG 文件并尽力删除，清理失败时可能残留图片。提供假 canvas 回归测试，真机格式及几何行为尚未验证。 |
 | `expo-secure-store` | 微信端没有等价的安全存储。`isAvailableAsync()` 返回 `false`，读写和删除操作会报错；不会访问或删除旧版存入普通存储的 `rnw-secure:` 数据。 |
 | `@react-native-async-storage/async-storage` | 使用 `rnw-async:` 命名空间包装 wx storage；`mergeItem` 递归合并 JSON 对象并替换数组，存储失败会拒绝 Promise 并通知回调。`clear()` 只清理该前缀，不删除其他微信存储键。旧版无前缀键不会自动迁移；无 wx 环境退化为内存 Map（用于 web/测试）。 |
-| `react-native-safe-area-context` | inset 来自 `wx.getWindowInfo().safeArea`；非自定义导航栏时 top 为 0；监听 `wx.onWindowResize`。 |
+| `react-native-safe-area-context` | `initialMetrics` 为首屏种子。挂载后及窗口变化时读取实时尺寸。微信 inset 来自 `wx.getWindowInfo().safeArea`，使用系统导航栏时 top 为 0。Web 预览使用窗口尺寸，inset 为 0。嵌套 Provider 也使用应用窗口坐标。 |
 | `react-native-gesture-handler` | 组件透传、Gesture 链式构建器可用，但手势永远不会触发。 |
 | `react-native-screens` | 全部为 View 透传/空实现，`screensEnabled()` 为 false。 |
 | `react-native-svg` | 把 SVG 子树序列化为 XML，以 data-URI 背景图渲染（`lucide-react-native` 一类图标库可用）；滤镜/动画/事件不支持，`SvgUri` 退化为普通 Image。 |
@@ -218,7 +218,7 @@ Web 路由使用 `#/pages/index/index?name=x` 形式的 hash。Web 路由切换�
 | `Modal`、`DrawerLayoutAndroid` | 页内遮罩弹层及可通过引用打开和关闭的抽屉。系统返回键、原生弹窗层级和抽屉滑动手势待适配。 |
 | `SafeAreaView`、`KeyboardAvoidingView` | 底部安全区 CSS 和键盘高度事件适配。 |
 | `InputAccessoryView`、`StatusBar` | 输入工具栏显示为页内区域。状态栏颜色传给微信导航栏接口。 |
-| `Dimensions`、`useWindowDimensions`、`PixelRatio` | 读取微信窗口信息和像素比，支持窗口尺寸变化监听。 |
+| `Dimensions`、`useWindowDimensions`、`PixelRatio` | 读取窗口、屏幕和像素比。微信与 Web 预览均监听窗口 resize，`fontScale` 固定为 1。 |
 | `Alert`、`Keyboard`、`Appearance`、`useColorScheme` | 映射微信模态框、键盘高度、深浅色主题及对应监听；多按钮 Alert 使用 ActionSheet 并在提示文案中显示标题和说明。 |
 | `Vibration`、`ToastAndroid`、`AppState` | 映射震动、无图标提示及应用前后台状态。 |
 | `Animated`、`Easing`、`useAnimatedValue` | JS 驱动的数值、插值、派生值、timing/spring/decay、组合动画和动画样式组件。 |
@@ -232,6 +232,8 @@ Web 路由使用 `#/pages/index/index?name=x` 形式的 hash。Web 路由切换�
 构建按 `.weapp.*`、`.native.*`、普通扩展名的顺序解析模块。`react-native/Libraries/...` 和 `react-native/src/...` 深导入不会加载 RN 的 Flow 源码：常用内部模块（如 `codegenNativeComponent`、`TextInputState`、`AppContainer`、`PressabilityDebug`、`Platform` 等）显式映射到兼容实现，未知深路径替换为调用时抛错的空实现，并在构建输出一行警告。使用了尚未提供的 `react-native` 顶层导出时构建仍会完成，输出一行缺失导出摘要；缺失绑定在运行时为 `undefined`。深层树按 16 层为边界拆成由 `virtualHost` 自定义组件递归渲染的分段，因此不再限制宿主节点层数；该组件需要基础库 2.11.2 或更高版本。位于分段边界的 `Text` 不能把自定义组件放进 `text`，其更深子孙会合并成纯文本。模板节点定义只生成一次到 `templates/node.wxml`，各页面和分段组件通过 `<import>` 共享。页面首次提交节点树，后续通过 `setData` 更新变化字段，子节点成员或顺序变化时替换对应子列表。同一轮内的多次提交（例如一次选择器查询回调里多个 `onLayout` 各自触发的更新）合并为一次 `setData`：事件分发结束时立即发送，定时器和 Promise 触发的提交在微任务中发送，页面卸载后丢弃。每次 React 提交仍会遍历节点树。分段、`onLayout` 和列表窗口化已在微信开发者工具 2.02.2609250（基础库 3.18.1，iOS 模拟器）用 [`examples/Verify.tsx`](examples/Verify.tsx) 验证：20 层嵌套、跨分段测量、嵌套 `Pressable` 只触发最内层、2000 行 `FlatList` 滚动与 `onEndReached`。自动化工具无法选中 `virtualHost` 分段内部的节点，分段内的点击经组件实例的 `onWeappEvent` 验证，未用真实触摸；真机和 Android 尚未测试。`scroll-view` 默认带 `enable-flex`，且 `View` 默认 `min-width/min-height: 0`，与 React Native 的 Yoga 布局一致。
 
 `View`、`Text`、`Image`、`ScrollView`、`TextInput`、`Pressable` 及 Touchable 系列支持 `onLayout`。首次渲染和测量矩形变化（按两位小数去重）时回调；父节点能在同一次微信选择器查询中测量时，`x`、`y` 相对父宿主节点，否则相对页面 viewport。重新测量发生在相关 React 提交完成渲染后以及窗口尺寸变化时。微信端已知限制：仅由兄弟或祖先布局引起、且节点自身子树没有 React 变化的尺寸变化不会触发重新测量。浏览器端使用 `offset*` 几何值、`ResizeObserver` 和窗口 `resize`；因为宿主视图默认 `position:relative`，`offsetLeft/Top` 通常就是父相对坐标。
+
+`useWindowDimensions` 订阅窗口变化，适合响应式布局。`SafeAreaProvider initialMetrics={initialWindowMetrics}` 使用初始快照完成首屏渲染，挂载后使用实时数据。微信端的旋转行为由模拟 API 测试覆盖，尚未在真机验证。浏览器尺寸变化通过已构建的 Web 预览在 jsdom 验证。[React Native useWindowDimensions](https://reactnative.dev/docs/usewindowdimensions)，[Safe Area Provider](https://github.com/AppAndFlow/react-native-safe-area-context/blob/main/src/SafeAreaContext.tsx)
 
 `scrollToIndex` 和 `scrollToItem` 都支持 `viewPosition` 与 `viewOffset`。正 `viewOffset` 会让目标项沿滚动轴远离可视区域起点。`initialScrollIndex` 会等目标项存在后再执行首次滚动。
 

@@ -287,6 +287,7 @@ export const StyleSheet: {
 export interface DimensionValue { width: number; height: number; scale: number; fontScale: number }
 export const Dimensions: {
   get(kind: 'window' | 'screen'): DimensionValue;
+  /** Subscribes to Mini Program and browser window resize events. */
   addEventListener(type: 'change', callback: (value: { window: DimensionValue; screen: DimensionValue }) => void): { remove(): void };
 };
 export function useWindowDimensions(): DimensionValue;

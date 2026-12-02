@@ -78,7 +78,7 @@ function DeviceCase() {
     <Result id="api-device-result">{`环境：${wxApi() ? 'wx 存在' : '无 wx（Web 预览或其他环境）'}\nuseWindowDimensions：${window.width} × ${window.height}，scale ${window.scale}，fontScale ${window.fontScale}\nDimensions.window：${currentWindow.width} × ${currentWindow.height}；screen：${screen.width} × ${screen.height}\nPixelRatio：${PixelRatio.get()}；fontScale：${PixelRatio.getFontScale()}；10 布局单位 → ${PixelRatio.getPixelSizeForLayoutSize(10)} 像素；10.3 取整 → ${PixelRatio.roundToNearestPixel(10.3)}\n主题 hook：${scheme ?? '未知'}；Appearance 快照：${Appearance.getColorScheme() ?? '未知'}\nAppState：${appState}\n安全区来源：${insetsContext ? 'Provider' : initialWindowMetrics ? 'initialWindowMetrics（初始快照）' : '不可用'}\ninsets：${insets ? `上 ${insets.top} / 右 ${insets.right} / 下 ${insets.bottom} / 左 ${insets.left}` : '不可用'}\nframe：${frame ? `${frame.x}, ${frame.y}, ${frame.width} × ${frame.height}` : '不可用'}`}</Result>
     <Result id="api-device-events-result">{`${resizeEvent}\n${themeEvent}\n${appEvent}`}</Result>
     <Action id="api-device-refresh" label="刷新设备快照" onPress={() => refresh((value) => value + 1)} secondary />
-    <Note>无 Provider 时安全区为初始快照，不随旋转更新；Web 的尺寸监听为 no-op，刷新按钮只能重新读取 Dimensions，不能证明事件已触发。Web 的 AppState 也是初始值，前后台监听为 no-op；小程序默认导航栏下顶部 inset 可能为 0。</Note>
+    <Note>Provider 会随窗口更新尺寸；无 Provider 时安全区为初始快照。Web 预览会响应窗口 resize，安全区 inset 为 0，AppState 保留初始值。小程序默认导航栏下顶部 inset 为 0。</Note>
   </Case>;
 }
 
