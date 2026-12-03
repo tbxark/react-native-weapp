@@ -50,3 +50,42 @@
 `useNativeDriver: true` 当前仍走同一 JS 驱动，包括 transform/opacity；不是 `wx.createAnimation` 或浏览器原生驱动，也不会减少每帧 `setData`。自定义 easing、共享值、非 transform/opacity 样式、监听、停止读值及重启动画保持现有行为。原生/CSS 路径的评估与未满足的语义门槛见[渲染性能基线](rendering-baseline.md#p1-5原生动画评估与-js-回退)。
 
 `Animated.diffClamp` 累加相邻输入的差值并限制输出，适合滚动标题栏。输入远超上限时，滚动反向仍会立即改变输出。`Animated.event` 按位置读取每个参数，并在更新动画值后调用 `listener`。Showcase 的「动画」页面包含可滚动的折叠标题栏。[React Native Animated](https://reactnative.dev/docs/animated#diffclamp)
+
+## 微信原生组件与逃生口边界
+
+### 当前可用范围
+
+`requireNativeComponent(name)` 和 `codegenNativeComponent(name)` 目前都返回普通 `View` 包装，不读取名称，也不会注册或渲染对应的微信组件；不能把构建成功当作第三方原生组件已适配。实现见 [`src/native-component.ts`](../src/native-component.ts)。
+
+| 微信组件 | 当前实现 | Web 预览 |
+| --- | --- | --- |
+| `video` | 已有固定宿主及 `expo-video` / `expo-av` 适配，只开放 [shim 表](shims.md)列出的属性、事件和控制方法；不是任意属性逃生口。 | HTML `<video>`，不是微信原生播放器或同层渲染验证。 |
+| `camera` | 已有固定宿主和 `expo-camera` 适配，不代表任意相机原生能力都可用。 | 不请求浏览器相机，显示不可用提示。 |
+| `map`、`web-view` | 尚未注册宿主，没有可用的公共组件包装。 | 尚无专用适配，不能依赖未知标签回退。 |
+| `canvas`、`live-player`、`live-pusher`、用户自定义组件 | 尚未提供原生逃生口。 | 不模拟原生能力成功。 |
+
+统一 `WeappNative` 与逐个组件的公共形式尚未确定；以下是接入约束与源码可行性评估，不是新接口或已完成实现的声明。
+
+### 同层渲染与层级
+
+微信[原生组件说明](https://developers.weixin.qq.com/miniprogram/dev/component/native-component.html)区分旧原生层和同层渲染。旧原生层高于普通 WXML 元素，增大普通 `View` 的 `z-index` 不能覆盖；原生组件间的 `z-index` 也不等于普通节点与原生层之间可以任意叠放。`cover-view` / `cover-image` 仅能覆盖部分原生组件，当前库没有开放这两个宿主。
+
+同层渲染解除的是对应组件的旧层级、布局及部分样式限制，不保证内部原生内容响应所有 CSS，也不解除官方列出的事件绑定限制：使用 `bind事件名`，不能依赖 `bind:事件名`、`catch` 或 capture 形式。旧路径还可能不支持 CSS 动画、父级 `overflow` 裁剪或 `position: fixed`；不能仅凭 RN 样式字符串已输出断言效果一致。接入还应处理原生组件的 `bindrendererror`；目前相机已登记该事件，视频尚未登记，不能宣称所有原生组件都有同层失败回调。
+
+[地图文档](https://developers.weixin.qq.com/miniprogram/dev/component/map.html)的组件描述与 Tip 分别写同层渲染从 2.7.0、2.8.0 起支持，两处不一致，不能据此声明一个已验证的统一最低版本。地图坐标采用 GCJ-02；显示地图或声明 `show-location` 不等于获取定位权限，定位与隐私声明仍遵守 [定位 shim 边界](shims.md)。地图服务 key、准入及付费能力也不由构建器自动配置。
+
+[`web-view` 文档](https://developers.weixin.qq.com/miniprogram/dev/component/web-view.html)要求页面仅有一个、自动铺满页面并覆盖其他组件，不适合作为任意 `View` 内的局部嵌入。组件只支持 WebView 渲染框架，个人类型账号不支持；业务域名及嵌套 iframe 域名需按微信规则配置，不能绕过后台校验。`bindmessage` 在后退、销毁、分享及指定版本的复制链接等时机触发，`detail.data` 是多次 `postMessage` 参数组成的数组，不是实时消息流；`bindload` 为 `{ src }`，`binderror` 为 `{ url, fullUrl }`，不能擅自统一为另一种事件对象。
+
+微信开发者工具用 Web 模拟原生组件，不能可靠复现真实原生层和同层失败。以上规则来自 2026-12-03 的官方文档及源码核对；本库新增地图、网页逃生口和真机层级行为均**未验证**，未导入新项目、配置业务域名、申请地图服务或上传发布。
+
+### 构建期 `usingComponents` 的可行性
+
+源码评估结论：**构建期声明有限名称并生成静态模板可行；仅修改 JSON、运行时拼任意标签不可行。** 当前没有 `usingComponents` 配置项或对应公共组件，不能直接把下述前提作为已有功能使用。
+
+- [`src/runtime/host.ts`](../src/runtime/host.ts)决定可挂载类型及模板消费的属性、事件；[`src/build/template.ts`](../src/build/template.ts)在全部 16 个深度生成字面标签。新增名称必须进入这两者共同使用的构建期清单，运行时只能引用已声明名称，不能根据字符串动态生成任意 WXML。
+- [`src/build/project.ts`](../src/build/project.ts)目前只给每个页面和 `rn-segment` 注册递归 segment。所有消费共享模板的页面及 segment 都必须能解析新增组件注册，不能只验证页面 JSON 而跳过深层子树；采用逐个注册或微信的全局组件配置，都需要检查递归 segment 的实际解析。第三方组件内部依赖仍由它自己的组件 JSON 管理。
+- 本地组件需要完整的 JS、WXML、WXSS、WXS、资产和组件依赖。构建接入必须限定获准的本地根目录并检查真实路径、越界、符号链接、名称与输出碰撞，不能直接递归复制任意路径；组件代码在小程序中执行，不是安全沙箱。npm 组件、插件及远程下载不能默认视为同一种本地接入。
+- 名称、属性和事件清单须在构建边界验证，并保留既有内置宿主及 `rn-segment`。当前 renderer 会序列化传入的 `attributes` 对象，模板清单并不会自动清理其中未消费的值；未来包装必须过滤可传输的属性，不能把回调放进 `setData`。属性、事件和宿主声明还需与 Web 同步，Web 的地图、网页及自定义组件应使用明确占位，不自动请求 URL 或伪造原生消息。
+- 子节点、slot、generics、externalClasses 与命令式 ref 是独立契约，不能从“叶子组件可声明”推导出全面支持。新增宿主不得自动扩入静态岛，也不能改变已有相机、视频的 PageContext、节点身份或 segment 所有权。
+
+验收需要覆盖全部模板深度、Page/segment JSON、组件依赖复制、重建隔离、非法输入、属性更新、类型切换重挂载、卸载后的旧事件，以及真实 Web 预览。fake `wx` 和 Node VM 只能验证生成及运行时协议，不能证明真实微信组件注册、slot、网页账号准入或原生层级已经工作。

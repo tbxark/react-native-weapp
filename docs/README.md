@@ -14,7 +14,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [组件兼容范围](components.md) | 页面布局语义、`react-native` 组件与 API 的微信端行为、`onLayout`、列表窗口化、`Animated`。 |
+| [组件兼容范围](components.md) | 页面布局、组件与 API、`onLayout`、列表窗口化、`Animated`，原生组件同层限制与 `usingComponents` 接入边界。 |
 | [Expo 生态包 shim](shims.md) | 各 Expo / RN 生态包在微信端的映射与已知差距，默认排除列表。 |
 
 ## 性能与体积
