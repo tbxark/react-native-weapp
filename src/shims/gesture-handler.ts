@@ -1,7 +1,8 @@
 import { createElement } from 'react';
+import { FlatList } from '../components/lists.js';
 import {
-  FlatList, Pressable, ScrollView, Switch, TextInput, TouchableHighlight, TouchableNativeFeedback, TouchableOpacity, TouchableWithoutFeedback, View,
-} from '../index.js';
+  Pressable, ScrollView, Switch, TextInput, TouchableHighlight, TouchableNativeFeedback, TouchableOpacity, TouchableWithoutFeedback, View,
+} from '../components/primitives.js';
 export { FlatList, ScrollView, Switch, TextInput, TouchableOpacity, TouchableHighlight, TouchableWithoutFeedback, TouchableNativeFeedback };
 
 export function GestureHandlerRootView({ children, style, ...rest }: any) {

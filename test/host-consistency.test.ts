@@ -64,9 +64,9 @@ test('all runtime value exports have public declarations', () => {
   }
 });
 
-test('API and component layers do not import the React Native facade', () => {
+test('API, component and shim layers do not import the React Native facade', () => {
   const facade = fileURLToPath(new URL('../src/index.ts', import.meta.url));
-  for (const directory of ['apis', 'components']) {
+  for (const directory of ['apis', 'components', 'shims']) {
     const base = new URL(`../src/${directory}/`, import.meta.url);
     for (const filename of readdirSync(base).filter(name => name.endsWith('.ts'))) {
       const url = new URL(filename, base);

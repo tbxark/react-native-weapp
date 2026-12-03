@@ -2893,6 +2893,10 @@ test('gesture-handler, screens and linking expose their compatibility surfaces',
   const gh: any = await import('../src/shims/gesture-handler.js');
   const screens: any = await import('../src/shims/screens.js');
   const linking: any = await import('../src/shims/expo-linking.js');
+  const rn = await import('../src/index.js');
+  for (const name of ['FlatList', 'ScrollView', 'Switch', 'TextInput', 'TouchableHighlight', 'TouchableNativeFeedback', 'TouchableOpacity', 'TouchableWithoutFeedback'] as const) {
+    assert.equal(gh[name], rn[name], `${name} retains facade identity`);
+  }
   assert.equal(typeof gh.Gesture.Pan().onBegin, 'function');
   assert.equal(typeof gh.GestureHandlerRootView, 'function');
   assert.equal(gh.State.END, 5);
