@@ -343,7 +343,11 @@ test('deep React Native imports use explicit implementations and warn once for u
       import AppContainer from 'react-native/Libraries/ReactNative/AppContainer';
       import { isEnabled } from 'react-native/Libraries/Pressability/PressabilityDebug';
       import unknown from 'react-native/Libraries/Unknown/Thing';
+      import PlatformDeep from 'react-native/Libraries/Utilities/Platform';
+      import { Platform } from 'react-native';
       import { requiredFocus } from './cjs.cjs';
+      export const platformIdentity = () => Platform === PlatformDeep && Platform.constants === PlatformDeep.constants;
+      export const platformVersion = () => PlatformDeep.Version;
       export const NativeThing = codegen('NativeThing');
       export const focused = () => TextInputState.currentlyFocusedInput();
       export const debug = () => isEnabled();
@@ -354,17 +358,20 @@ test('deep React Native imports use explicit implementations and warn once for u
     'node_modules/fake-lib/cjs.cjs': 'module.exports.requiredFocus = () => require("react-native/Libraries/Components/TextInput/TextInputState").currentlyFocusedInput();',
     'App.tsx': `
       import { Text } from 'react-native';
-      import { NativeThing, focused, debug, Container, requiredFocus } from 'fake-lib';
-      export default function App(){ return <Container><NativeThing testID="native"><Text testID="deep">{String(focused())}:{String(debug())}:{String(requiredFocus())}</Text></NativeThing></Container> }
+      import { NativeThing, focused, debug, Container, requiredFocus, platformIdentity, platformVersion } from 'fake-lib';
+      export default function App(){ return <Container><NativeThing testID="native"><Text testID="deep">{String(focused())}:{String(debug())}:{String(requiredFocus())}:{String(platformIdentity())}:{platformVersion()}</Text></NativeThing></Container> }
     `,
   }, { pages: { 'pages/index/index': './App.tsx' } });
   const result = await run(process.execPath, [cli, configFile]);
   const warnings = `${result.stdout}${result.stderr}`.match(/stubbed React Native internal import/g) ?? [];
   assert.equal(warnings.length, 1);
   assert.match(`${result.stdout}${result.stderr}`, /react-native\/Libraries\/Unknown\/Thing/);
-  const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index');
-  assert.ok(findTestId(page, 'native'));
-  assert.equal(textOf(findTestId(page, 'deep')), 'null:false:null');
+  for (const [api, version] of [[{}, '0'], [{ getAppBaseInfo: () => ({ SDKVersion: '3.9.0' }) }, '3.9.0']] as const) {
+    const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index', api);
+    assert.ok(findTestId(page, 'native'));
+    assert.equal(textOf(findTestId(page, 'deep')), `null:false:null:true:${version}`);
+    page.onUnload();
+  }
 });
 
 test('missing React Native exports produce one summary and parse errors carry the Flow hint', async (t) => {

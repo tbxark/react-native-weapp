@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -59,6 +59,24 @@ test('all runtime value exports have public declarations', () => {
       return Boolean(value.flags & ts.SymbolFlags.Value);
     }).map((symbol) => symbol.name));
     assert.deepEqual(Object.keys(exports).filter((name) => !declared.has(name)), [], filename);
+  }
+});
+
+test('API and component layers do not import the React Native facade', () => {
+  const facade = fileURLToPath(new URL('../src/index.ts', import.meta.url));
+  for (const directory of ['apis', 'components']) {
+    const base = new URL(`../src/${directory}/`, import.meta.url);
+    for (const filename of readdirSync(base).filter(name => name.endsWith('.ts'))) {
+      const url = new URL(filename, base);
+      const source = ts.createSourceFile(fileURLToPath(url), readFileSync(url, 'utf8'), ts.ScriptTarget.Latest, true);
+      for (const statement of source.statements) {
+        if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+        const specifier = statement.moduleSpecifier;
+        if (!specifier || !ts.isStringLiteral(specifier) || !specifier.text.startsWith('.')) continue;
+        const target = fileURLToPath(new URL(specifier.text, url)).replace(/\.js$/, '.ts');
+        assert.notEqual(target, facade, `${directory}/${filename} imports the facade`);
+      }
+    }
   }
 });
 

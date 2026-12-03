@@ -16,7 +16,11 @@ globalThis.wx = {
 // @ts-expect-error query-suffixed specifier is a Node cache-busting trick that TS cannot resolve
 const rn: any = await import('../src/index.js?rn-extra-test');
 
-test('Platform select order and metadata match the WeChat surface', () => {
+test('Platform select order and metadata match the WeChat surface', async () => {
+  const apis = await import('../src/apis/apis.js');
+  const internals = await import('../src/apis/rn-internals.js');
+  assert.equal(rn.Platform, apis.Platform);
+  assert.equal(internals.Platform, apis.Platform);
   assert.equal(rn.Platform.OS, 'weapp');
   assert.equal(rn.Platform.select({ weapp: 1, native: 2, default: 3 }), 1);
   assert.equal(rn.Platform.select({ native: 2, default: 3 }), 2);

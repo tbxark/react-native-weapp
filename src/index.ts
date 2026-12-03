@@ -6,7 +6,7 @@ export {
   DeviceEventEmitter, NativeEventEmitter, TurboModuleRegistry, requireNativeComponent, codegenNativeComponent,
   DevSettings, Settings, unstable_batchedUpdates,
 } from './apis/rn-extra.js';
-export { Dimensions, useWindowDimensions, PixelRatio, Alert, Keyboard, Appearance, useColorScheme, Vibration, ToastAndroid, AppState } from './apis/apis.js';
+export { Platform, Dimensions, useWindowDimensions, PixelRatio, Alert, Keyboard, Appearance, useColorScheme, Vibration, ToastAndroid, AppState } from './apis/apis.js';
 export { Animated, Easing, useAnimatedValue } from './components/animated.js';
 export {
   View, Text, Pressable, ScrollView, Image, ImageBackground, TextInput, Button, Switch,
@@ -22,18 +22,3 @@ export {
   createVirtualCollectionView as unstable_createVirtualCollectionView,
 } from './components/experimental-components.js';
 export { View as unstable_VirtualView } from './components/primitives.js';
-
-export const Platform = {
-  OS: 'weapp',
-  select(options: any) {
-    if (Object.prototype.hasOwnProperty.call(options, 'weapp')) return options.weapp;
-    if (Object.prototype.hasOwnProperty.call(options, 'native')) return options.native;
-    return options.default;
-  },
-  Version: typeof wx === 'undefined' ? '0' : wx.getAppBaseInfo?.().SDKVersion ?? '0',
-  isPad: false,
-  isTV: false,
-  isTesting: false,
-  isDisableAnimations: false,
-  constants: { reactNativeVersion: { major: 0, minor: 88, patch: 0 }, systemName: 'weapp' },
-};

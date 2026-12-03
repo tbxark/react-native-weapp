@@ -1,7 +1,6 @@
 import { Animated, Easing } from '../components/animated.js';
-import { Appearance, Dimensions, Keyboard, PixelRatio, useColorScheme } from './apis.js';
+import { Appearance, Dimensions, Keyboard, PixelRatio, Platform, useColorScheme } from './apis.js';
 import { createNativeComponent } from '../native-component.js';
-import { Platform } from '../index.js';
 import { Image, Text, TextInput, View } from '../components/primitives.js';
 import { StyleSheet } from '../components/styles.js';
 

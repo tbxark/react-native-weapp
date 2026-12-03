@@ -2,6 +2,21 @@ import { useEffect, useState } from 'react';
 
 const wxApi = () => typeof wx === 'undefined' ? undefined : wx;
 
+export const Platform = {
+  OS: 'weapp',
+  select(options: any) {
+    if (Object.prototype.hasOwnProperty.call(options, 'weapp')) return options.weapp;
+    if (Object.prototype.hasOwnProperty.call(options, 'native')) return options.native;
+    return options.default;
+  },
+  Version: typeof wx === 'undefined' ? '0' : wx.getAppBaseInfo?.().SDKVersion ?? '0',
+  isPad: false,
+  isTV: false,
+  isTesting: false,
+  isDisableAnimations: false,
+  constants: { reactNativeVersion: { major: 0, minor: 88, patch: 0 }, systemName: 'weapp' },
+};
+
 function windowInfo() {
   const api = wxApi();
   if (api?.getWindowInfo) return api.getWindowInfo();
