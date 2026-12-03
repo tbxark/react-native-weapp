@@ -17,6 +17,7 @@ export interface WeappBuildConfig {
   window?: Record<string, unknown>;
   requiredPrivateInfos?: string[];
   permission?: Record<string, { desc: string }>;
+  share?: { message?: boolean; timeline?: boolean };
   web?: boolean | { outDir?: string; title?: string };
   unit?: 'px' | 'rpx';
   rpxRatio?: number;

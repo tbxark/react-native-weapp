@@ -39,7 +39,7 @@ function appScript(hideTabBar: any) {
 `;
 }
 
-export async function writeProject({ project, staging, cwd, pages, projectName, appid, window, requiredPrivateInfos, permission, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, tabBar, optimizeImages, renderOptimization, excludePaths }: any) {
+export async function writeProject({ project, staging, cwd, pages, projectName, appid, window, requiredPrivateInfos, permission, share, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, tabBar, optimizeImages, renderOptimization, excludePaths }: any) {
   await mkdir(project);
   const entryFiles: Record<string, any> = {};
   const template = entrySource();
@@ -66,9 +66,9 @@ Component(createSegmentComponent());
       const record = JSON.stringify({ name: data.record.name, pattern: data.record.pattern, segments: data.record.segments, page: data.record.page, notFound: !!data.record.notFound });
       const layoutImports = data.record.layouts.map((layout: any, index: any) => `import Layout${index} from ${JSON.stringify(layout)};`).join('\n');
       const layoutList = data.record.layouts.map((layout: any, index: any) => `Layout${index}`).join(',');
-      entryCode = `import Screen from ${JSON.stringify(data.record.file)};\n${layoutImports}\nimport 'react-native-weapp:router-manifest';\nimport { createRoutePage } from ${JSON.stringify(routerPageRuntime)};\nPage(createRoutePage({ route: ${record}, layouts: [${layoutList}], Screen }));\n`;
+      entryCode = `import Screen from ${JSON.stringify(data.record.file)};\n${layoutImports}\nimport 'react-native-weapp:router-manifest';\nimport { createRoutePage } from ${JSON.stringify(routerPageRuntime)};\nPage(createRoutePage({ route: ${record}, layouts: [${layoutList}], Screen, share: ${JSON.stringify(share)} }));\n`;
     } else {
-      entryCode = `import Screen from ${JSON.stringify(resolve(cwd, entry))};\nimport { createPage } from ${JSON.stringify(pageRuntime)};\nPage(createPage(Screen));\n`;
+      entryCode = `import Screen from ${JSON.stringify(resolve(cwd, entry))};\nimport { createPage } from ${JSON.stringify(pageRuntime)};\nPage(createPage(Screen, { share: ${JSON.stringify(share)} }));\n`;
     }
     await Promise.all([
       writeFile(entryFile, entryCode),

@@ -7,6 +7,8 @@ import { emitMetric, metricBytes, metricObserver, metricTime } from './metrics.j
 
 export function createPage(Screen: any, options: any = {}): any {
   return {
+    ...(options.share?.message && { onShareAppMessage(this: any, event: any) { return [...(this.weappShareHandlers?.message?.values() ?? [])].at(-1)?.(event) ?? {}; } }),
+    ...(options.share?.timeline && { onShareTimeline(this: any) { return [...(this.weappShareHandlers?.timeline?.values() ?? [])].at(-1)?.() ?? {}; } }),
     data: { tree: [] },
     onLoad(this: any, query: any = {}) {
       let previous: any = [];
@@ -55,6 +57,8 @@ export function createPage(Screen: any, options: any = {}): any {
         }
       };
       this.weappHolder = holder;
+      this.weappShareOptions = options.share ?? {};
+      this.weappShareHandlers = { message: new Map(), timeline: new Map() };
       this.weappOwnedSegments = owned;
       this.weappRoot = mount(createElement(PageContext.Provider, { value: this },
         createElement(Screen, { query, ...(options.extraProps ? options.extraProps(this) : {}) })), (next: any, segments: any) => {
@@ -83,6 +87,8 @@ export function createPage(Screen: any, options: any = {}): any {
       if (typeof wx !== 'undefined' && this.weappResizeHandler) wx.offWindowResize?.(this.weappResizeHandler);
       for (const id of this.weappOwnedSegments ?? []) registry.delete(id);
       this.weappOwnedSegments?.clear();
+      this.weappShareHandlers?.message.clear();
+      this.weappShareHandlers?.timeline.clear();
       this.weappRoot?.unmount();
       delete this.weappRoot;
     },

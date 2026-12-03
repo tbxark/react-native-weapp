@@ -8,6 +8,7 @@
 | [在 Expo 项目中集成](expo-integration.md) | 安装、`weapp.config.mjs` 配置项、构建输出、Expo 配置与示例工程。 |
 | [Expo Router](expo-router.md) | 文件路由扫描、页面路径映射、导航语义和限制。 |
 | [浏览器预览构建](web-preview.md) | `web` 配置、Web 路由及与微信端的差异。 |
+| [微信页面分享与原生业务能力](weapp-native-capabilities.md) | 分享配置与 hooks、订阅消息、服务端支付边界、更新订阅、启动场景及云开发调研。 |
 
 ## 兼容性参考
 

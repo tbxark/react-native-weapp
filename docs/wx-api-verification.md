@@ -87,7 +87,7 @@ export function AccountActions({ submitLoginCode, submitPhoneCode, reportFailure
 | `launchApp`（错误） | 1.9.5 | `onError` → `error` | 1.9.5 |
 
 `error` 在官方文档中仅适用于 `launchApp`，不是所有授权失败的统一入口；
-应在各能力回调的 `nativeEvent` 中判断结果。`share` 仅提供按钮入口，不增加分享 hook 或页面分享配置。
+应在各能力回调的 `nativeEvent` 中判断结果。`share` 提供按钮入口，页面内容由显式配置开启的 `useShareMessage` / `useShareTimeline` 提供，见[分享与业务能力指南](weapp-native-capabilities.md)；普通 tap 不代表分享成功。
 
 另外仅支持官方[隐私授权文档](https://developers.weixin.qq.com/miniprogram/dev/framework/user-privacy/PrivacyAuthorize.md)
 明确列出的 `getPhoneNumber|agreePrivacyAuthorization` 和

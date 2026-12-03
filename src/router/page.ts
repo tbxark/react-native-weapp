@@ -156,6 +156,7 @@ export function createRouteScreen({ route, layouts = [], Screen }: any) {
 export function createRoutePage(definition: any) {
   const RouteRoot = createRouteScreen(definition);
   const base = createPage(RouteRoot, {
+    share: definition.share,
     extraProps(instance: any) {
       instance.weappFocusStore = createFocusStore();
       instance.weappVisible = true;

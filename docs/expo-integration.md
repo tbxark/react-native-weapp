@@ -33,6 +33,8 @@ export default {
 
 微信隐私接口声明需在此配置显式提供：`requiredPrivateInfos: ['getLocation']` 与 `permission: { 'scope.userLocation': { desc: '用于显示附近门店' } }` 会写入生成的微信 `app.json`，不会由 Expo 原生配置插件或 shim 自动开启。请替换为应用真实用途，仅声明实际使用的接口，并在微信后台完成对应的隐私保护指引与接口准入；生成 JSON 不等于用户授权。
 
+页面分享需显式配置 `share: { message: true, timeline: true }`（默认关闭），适用于普通页面和 Expo Router，在 `Page()` 定义时生成对应回调；随后在页面使用 `useShareMessage` / `useShareTimeline`。开关只接受这两个可选布尔字段，不自动开启订阅消息、支付或云开发；Web 不模拟微信菜单和业务成功，见[微信原生能力指南](weapp-native-capabilities.md)。
+
 普通 Expo 项目可以直接配置 `./App.tsx`，前提是它默认导出兼容的页面组件。若项目有自定义启动文件，页面路径指向组件文件，Expo 的启动注册留在原入口。
 
 使用 Expo Router 的项目可直接扫描现有路由目录，无需把 `expo-router/entry` 当作页面入口：

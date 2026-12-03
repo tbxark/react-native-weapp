@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { WeappButton, login, checkSession } from 'react-native-weapp/wx';
+import { WeappButton, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, getUpdateManager, LaunchScene } from 'react-native-weapp/wx';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const run = promisify(execFile);
@@ -128,7 +128,13 @@ test('wx public subpath resolves built code and a published declaration', async 
   assert.equal(import.meta.resolve('react-native-weapp/wx'), new URL('../dist/wx.js', import.meta.url).href);
   await access(new URL(`../${pkg.exports['./wx'].types}`, import.meta.url));
   assert.ok(pkg.files.includes('dist') && pkg.files.includes('types'));
-  for (const exported of [WeappButton, login, checkSession]) assert.equal(typeof exported, 'function');
+  const declaration = await readFile(new URL(`../${pkg.exports['./wx'].types}`, import.meta.url), 'utf8');
+  for (const [name, exported] of Object.entries({ WeappButton, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, getUpdateManager })) {
+    assert.equal(typeof exported, 'function');
+    assert.match(declaration, new RegExp(`export function ${name}\\b`));
+  }
+  assert.equal(LaunchScene.CHAT, 1007);
+  assert.match(declaration, /export const LaunchScene:/);
 });
 
 test('external CLI wx fixture preserves native behavior and fails closed on Web', { timeout: 20000 }, async (t) => {

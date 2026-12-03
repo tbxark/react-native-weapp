@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WeappButton, login, checkSession } from '../src/wx.js';
+import { createElement, useState } from 'react';
+import { createPage } from '../src/runtime/page.js';
+import { WeappButton, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, LaunchScene, getUpdateManager } from '../src/wx.js';
 
 function provideWx(t, api, web = false) {
   for (const [name, value] of Object.entries({ wx: api, __RN_WEAPP_WEB__: web })) {
@@ -63,6 +65,157 @@ test('missing wx, missing methods and Web reject instead of fabricating credenti
     await assert.rejects(login(), /unavailable/);
     await assert.rejects(checkSession(), /unavailable/);
   });
+});
+
+test('subscriptions preserve every native per-template status, unknown values and global errors', async (t) => {
+  let pending: any;
+  provideWx(t, { requestSubscribeMessage(options) { pending = options; } });
+  const tmplIds = ['first', 'second'];
+  const request = requestSubscribeMessage({ tmplIds });
+  assert.strictEqual(pending.tmplIds, tmplIds);
+  const success = { errMsg: 'requestSubscribeMessage:ok', first: 'accept', second: 'reject', third: 'ban', fourth: 'filter', audio: 'acceptWithAudio', alert: 'acceptWithAlert', future: 'future-native-status' };
+  pending.success(success);
+  assert.strictEqual(await request, success);
+  for (const failure of [{ errMsg: 'requestSubscribeMessage:fail global subscription switch off', errCode: 20004 }, { errMsg: 'requestSubscribeMessage:fail invalid template', errCode: 20001 }]) {
+    const request = requestSubscribeMessage({ tmplIds });
+    pending.fail(failure);
+    await assert.rejects(request, error => error === failure);
+  }
+});
+
+test('payment forwards only server-provided native parameters and settles only from native callbacks', async (t) => {
+  let pending: any;
+  provideWx(t, { requestPayment(options) { pending = options; } });
+  const parameters = { timeStamp: '1', nonceStr: 'fixture-nonce', package: 'prepay_id=fixture-only', paySign: 'fixture-signature', signType: 'RSA' as const };
+  const paid = requestPayment(parameters);
+  assert.deepEqual(Object.fromEntries(Object.entries(pending).filter(([key]) => key !== 'success' && key !== 'fail')), parameters);
+  const nativeResult = { errMsg: 'requestPayment:ok' };
+  pending.success(nativeResult);
+  assert.strictEqual(await paid, nativeResult);
+  for (const failure of [{ errMsg: 'requestPayment:fail cancel' }, { errMsg: 'requestPayment:fail invalid signature' }]) {
+    const payment = requestPayment(parameters);
+    pending.fail(failure);
+    await assert.rejects(payment, error => error === failure);
+  }
+  const legacy = requestPayment({ timeStamp: '1', nonceStr: 'fixture-nonce', package: 'prepay_id=fixture-only', paySign: 'fixture-signature' });
+  assert.equal('signType' in pending, false, 'do not invent a signing algorithm or generate client signatures');
+  pending.success(nativeResult); await legacy;
+});
+
+test('subscription and payment fail closed without wx or with a Web-injected SDK', async (t) => {
+  for (const [api, web] of [[undefined, false], [{}, false], [{ requestSubscribeMessage() { assert.fail('Web subscription'); }, requestPayment() { assert.fail('Web payment'); } }, true]] as const) {
+    await t.test(`web=${web} sdk=${!!api}`, async t => {
+      provideWx(t, api, web);
+      await assert.rejects(requestSubscribeMessage({ tmplIds: ['fixture'] }), /unavailable/);
+      await assert.rejects(requestPayment({ timeStamp: '1', nonceStr: 'fixture', package: 'prepay_id=fixture', paySign: 'fixture' }), /unavailable/);
+    });
+  }
+});
+
+test('launch options retain native object identity, extra fields and unknown numeric scenes', (t) => {
+  const result = { path: 'pages/index/index', query: { item: 'first' }, scene: 9999, shareTicket: 'ticket', referrerInfo: { appId: 'referrer' }, extraNativeField: true };
+  provideWx(t, { getLaunchOptionsSync: () => result });
+  assert.strictEqual(getLaunchOptionsSync(), result);
+  assert.equal(getLaunchOptionsSync().scene, 9999);
+  assert.deepEqual(LaunchScene, { OTHER: 1000, CHAT: 1007, GROUP_CHAT: 1008, QR_CODE: 1011, MINI_PROGRAM_CODE: 1047, TIMELINE_SINGLE_PAGE: 1154 });
+});
+
+test('global update manager registers native listeners once, cleans up local subscriptions and never applies automatically', (t) => {
+  const events: any = {};
+  const registrations: string[] = [];
+  let applies = 0;
+  const native = {
+    onCheckForUpdate(callback) { registrations.push('check'); events.check = callback; },
+    onUpdateReady(callback) { registrations.push('ready'); events.ready = callback; },
+    onUpdateFailed(callback) { registrations.push('failed'); events.failed = callback; },
+    applyUpdate() { assert.strictEqual(this, native); applies++; },
+  };
+  provideWx(t, { getUpdateManager: () => native });
+  const manager = getUpdateManager();
+  assert.strictEqual(getUpdateManager(), manager);
+  assert.deepEqual(registrations, ['check', 'ready', 'failed']);
+  const results: any[] = [];
+  const callback = (result) => results.push(result);
+  const first = manager.onCheckForUpdate(callback);
+  const second = manager.onCheckForUpdate(callback);
+  const result = { hasUpdate: false };
+  events.check(result); assert.deepEqual(results, [result, result]);
+  first.remove(); first.remove();
+  const update = { hasUpdate: true };
+  events.check(update); assert.strictEqual(results.at(-1), update); assert.equal(results.length, 3);
+  second.remove(); events.check(update); assert.equal(results.length, 3);
+  let ready = 0;
+  let failed = 0;
+  const readySubscription = manager.onUpdateReady(() => ready++);
+  const failedSubscription = manager.onUpdateFailed(() => failed++);
+  events.ready(); events.failed(); assert.equal(ready, 1); assert.equal(failed, 1); assert.equal(applies, 0);
+  readySubscription.remove(); failedSubscription.remove();
+  events.ready(); events.failed(); assert.equal(ready, 1); assert.equal(failed, 1);
+  manager.applyUpdate(); assert.equal(applies, 1);
+  assert.equal('offUpdateReady' in manager, false);
+  assert.equal('destroy' in manager, false);
+  assert.deepEqual(registrations, ['check', 'ready', 'failed']);
+});
+
+test('launch and update APIs fail closed on Web, missing SDK and incomplete native managers', async (t) => {
+  for (const [api, web] of [[undefined, false], [{}, false], [{ getLaunchOptionsSync() { assert.fail('Web launch'); }, getUpdateManager() { assert.fail('Web update'); } }, true]] as const) {
+    await t.test(`web=${web} sdk=${!!api}`, t => {
+      provideWx(t, api, web);
+      assert.throws(getLaunchOptionsSync, /unavailable/);
+      assert.throws(getUpdateManager, /unavailable/);
+    });
+  }
+  await t.test('incomplete native manager', t => {
+    provideWx(t, { getUpdateManager: () => ({ onUpdateReady() { assert.fail('do not partially register native observers'); } }) });
+    assert.throws(getUpdateManager, /required native methods/);
+  });
+});
+
+test('share callbacks exist at Page definition time only when configured and keep live hook state, promises and cleanup', (t) => {
+  provideWx(t, {});
+  const empty = () => null;
+  const disabled = createPage(empty);
+  assert.equal('onShareAppMessage' in disabled, false);
+  assert.equal('onShareTimeline' in disabled, false);
+  assert.equal('onShareTimeline' in createPage(empty, { share: { message: true } }), false);
+  let received: any;
+  const promise = Promise.resolve({ title: 'async title' });
+  function Override() { useShareMessage({ title: 'override' }); return null; }
+  function App() {
+    const [count, setCount] = useState(0);
+    const [override, setOverride] = useState(false);
+    useShareMessage(event => { received = event; return { title: `message-${count}`, path: '/pages/index/index', promise }; });
+    useShareTimeline(() => ({ title: `timeline-${count}`, query: `count=${count}`, promise }));
+    return createElement('view', {},
+      createElement(WeappButton, { title: 'increment', testID: 'increment', onPress: () => setCount(count + 1) }),
+      createElement(WeappButton, { title: 'toggle', testID: 'toggle', onPress: () => setOverride(!override) }),
+      override && createElement(Override));
+  }
+  const page = { ...createPage(App, { share: { message: true, timeline: true } }), setData(change, callback) { Object.assign(this.data, change); callback?.(); } };
+  assert.equal(typeof page.onShareAppMessage, 'function');
+  assert.equal(typeof page.onShareTimeline, 'function');
+  assert.deepEqual(page.onShareAppMessage({ from: 'menu' }), {});
+  page.onLoad({});
+  t.after(() => page.onUnload());
+  const event = { from: 'button', target: { dataset: { item: 'first' } }, webViewUrl: 'https://example.invalid' };
+  assert.equal(page.onShareAppMessage(event).title, 'message-0');
+  assert.strictEqual(received, event);
+  assert.strictEqual(page.onShareAppMessage(event).promise, promise);
+  assert.strictEqual(page.onShareTimeline().promise, promise);
+  const click = (testID: string) => {
+    const node = page.data.tree[0].children.find(node => node.testID === testID);
+    page.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: node.id } }, detail: {}, changedTouches: [] });
+  };
+  click('increment');
+  assert.equal(page.onShareAppMessage(event).title, 'message-1');
+  assert.equal(page.onShareTimeline().query, 'count=1');
+  click('toggle'); assert.equal(page.onShareAppMessage(event).title, 'override');
+  click('toggle'); assert.equal(page.onShareAppMessage(event).title, 'message-1');
+  page.onUnload();
+  assert.equal(page.weappShareHandlers.message.size, 0);
+  assert.equal(page.weappShareHandlers.timeline.size, 0);
+  assert.deepEqual(page.onShareAppMessage(event), {});
+  assert.deepEqual(page.onShareTimeline(), {});
 });
 
 test('WeappButton maps exact native attributes and preserves RN children, style and identity', () => {

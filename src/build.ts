@@ -20,6 +20,7 @@ export async function buildWeapp(config: any, cwd: any) {
     window = {},
     requiredPrivateInfos,
     permission,
+    share = {},
     web,
     unit = 'px',
     rpxRatio = 2,
@@ -59,6 +60,10 @@ export async function buildWeapp(config: any, cwd: any) {
       Object.values(permission).some((entry: any) => !entry || typeof entry !== 'object' || Array.isArray(entry) || typeof entry.desc !== 'string' || !entry.desc.trim() || [...entry.desc].length > 30))) {
     throw new Error('permission must map scopes to objects with a nonempty desc of at most 30 characters.');
   }
+  if (!share || typeof share !== 'object' || Array.isArray(share) || Object.keys(share).some(key => key !== 'message' && key !== 'timeline') || Object.values(share).some(value => typeof value !== 'boolean')) {
+    throw new Error('share must be an object with optional boolean message and timeline.');
+  }
+  if (share.timeline && !share.message) throw new Error('share.timeline requires share.message because WeChat timeline sharing also requires forwarding to friends.');
   if (typeof outDir !== 'string' || !namePattern.test(outDir)) {
     throw new Error('outDir must be a directory name next to the configuration file.');
   }
@@ -159,7 +164,7 @@ export async function buildWeapp(config: any, cwd: any) {
       }
     }
     const options = { alias, exclude: mergedExclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, optimizeImages: optimizeImages === true ? {} : optimizeImages, renderOptimization };
-    await writeProject({ project: join(staging, 'project'), staging, cwd, pages: mergedPages, projectName, appid, window, requiredPrivateInfos, permission, unit, rpxRatio, tabBar: tabBarConfig, excludePaths: [staging, output, ...(webOutput ? [webOutput] : [])], ...options });
+    await writeProject({ project: join(staging, 'project'), staging, cwd, pages: mergedPages, projectName, appid, window, requiredPrivateInfos, permission, share, unit, rpxRatio, tabBar: tabBarConfig, excludePaths: [staging, output, ...(webOutput ? [webOutput] : [])], ...options });
     if (pendingTabIcons.length) {
       await mkdir(join(staging, 'project', 'assets', 'tabbar'), { recursive: true });
       for (const [source, filename] of pendingTabIcons) {

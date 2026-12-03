@@ -451,6 +451,14 @@ test('compatibility reports leave user aliases and unrelated library warnings ou
   assert.deepEqual(report.excludedModules, []);
 });
 
+test('share configuration rejects invalid switches and timeline without message before writing output', async (t) => {
+  for (const share of [null, true, [], { message: 'true' }, { timeline: 1 }, { invalid: true }, { timeline: true }, { message: false, timeline: true }]) {
+    const { cwd, configFile } = await fixture(t, { 'App.tsx': 'export default function App() { return null; }' }, { pages: { 'pages/index/index': './App.tsx' }, share, web: true });
+    await assert.rejects(run(process.execPath, [cli, configFile]), /share must be an object|share\.timeline requires share\.message/);
+    for (const output of ['dist-weapp', 'dist-web']) await assert.rejects(fs.access(join(cwd, output)), { code: 'ENOENT' });
+  }
+});
+
 test('shared template is emitted once and page entries stay small', async (t) => {
   const { cwd, configFile } = await fixture(t, {
     'App.tsx': 'import { View, Text } from "react-native"; export default function App(){ return <View><Text>hello</Text></View> }',

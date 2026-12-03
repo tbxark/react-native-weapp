@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { Animated, FlatList, Linking, ScrollView, Text, View, type ListHandle, type ScrollViewHandle, type WeappBuildConfig } from 'react-native-weapp';
 import { mountDom } from 'react-native-weapp/web';
-import { WeappButton, login, checkSession, type WeappOpenType } from 'react-native-weapp/wx';
+import { WeappButton, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, getUpdateManager, LaunchScene, type WeappOpenType } from 'react-native-weapp/wx';
 
 const locationConfig: WeappBuildConfig = {
   pages: { 'pages/index/index': './App.tsx' },
@@ -21,6 +21,28 @@ const loginCode: Promise<string> = login({ timeout: 5000 });
 const checkedSession: Promise<void> = checkSession();
 void loginCode;
 void checkedSession;
+const shareConfig: WeappBuildConfig = { share: { message: true, timeline: true } };
+void shareConfig;
+useShareMessage(event => ({ title: event.from, path: '/pages/index/index', promise: Promise.resolve({ title: 'later' }) }));
+useShareTimeline({ title: 'timeline', query: 'item=1', promise: Promise.resolve({ query: 'item=2' }) });
+const subscription: Promise<{ errMsg: string; [templateId: string]: string }> = requestSubscribeMessage({ tmplIds: ['template'] });
+const payment: Promise<{ errMsg: string }> = requestPayment({ timeStamp: '1', nonceStr: 'fixture', package: 'prepay_id=fixture', paySign: 'fixture', signType: 'RSA' });
+void subscription; void payment;
+const launchScene: number = getLaunchOptionsSync().scene;
+const chatScene: 1007 = LaunchScene.CHAT;
+void launchScene; void chatScene;
+const update = getUpdateManager();
+update.onCheckForUpdate(({ hasUpdate }) => hasUpdate.valueOf()).remove();
+update.onUpdateReady(() => {}).remove();
+update.onUpdateFailed(() => {}).remove();
+// @ts-expect-error Native update unsubscription is not documented.
+update.offUpdateReady(() => {});
+// @ts-expect-error Timeline shares cannot change the page path.
+useShareTimeline({ path: '/pages/other/index' });
+// @ts-expect-error Share callback returns a descriptor, not a bare promise.
+useShareMessage(async () => ({ title: 'invalid' }));
+// @ts-expect-error Native signing algorithms are explicit, not arbitrary.
+requestPayment({ timeStamp: '1', nonceStr: 'fixture', package: 'prepay_id=fixture', paySign: 'fixture', signType: 'SHA256' });
 // @ts-expect-error wx.login is an API, not a button open type.
 <WeappButton openType="login" />;
 // @ts-expect-error Privacy combinations are not arbitrary.
