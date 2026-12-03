@@ -3,7 +3,7 @@ import { basename, join, resolve } from 'node:path';
 import { defaultExcludes, shimMap } from './shims/index.js';
 import { scanAppDir } from './router/scan.js';
 import { loadExpoDefines } from './build/constants.js';
-import { fixedAliases, shimLimitations } from './build/module-policy.js';
+import { fixedAliases, shimLimitations, validateCompilerRuntime } from './build/module-policy.js';
 import { installOutputs, json } from './build/output.js';
 import { writeProject } from './build/project.js';
 import { writeWebProject } from './build/web.js';
@@ -32,6 +32,7 @@ export async function buildWeapp(config: any, cwd: any) {
     expoConfig,
     router,
     optimizeImages,
+    reactCompiler = false,
     renderOptimization = {},
   } = config;
   const pages = Object.entries(pageEntries ?? {});
@@ -77,6 +78,8 @@ export async function buildWeapp(config: any, cwd: any) {
   if (!Array.isArray(exclude) || exclude.some((rule: any) => typeof rule !== 'string' && !(rule instanceof RegExp))) {
     throw new Error('exclude must be an array of strings or RegExp objects.');
   }
+  if (typeof reactCompiler !== 'boolean') throw new Error('reactCompiler must be a boolean.');
+  if (reactCompiler) validateCompilerRuntime(alias, exclude);
   if (!define || typeof define !== 'object' || Array.isArray(define)) throw new Error('define must be an object.');
   if (!renderOptimization || typeof renderOptimization !== 'object' || Array.isArray(renderOptimization) ||
       Object.keys(renderOptimization).some((key: any) => key !== 'staticIslands' && key !== 'metrics') ||
@@ -163,8 +166,8 @@ export async function buildWeapp(config: any, cwd: any) {
         };
       }
     }
-    const options = { alias, exclude: mergedExclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, optimizeImages: optimizeImages === true ? {} : optimizeImages, renderOptimization };
-    await writeProject({ project: join(staging, 'project'), staging, cwd, pages: mergedPages, projectName, appid, window, requiredPrivateInfos, permission, share, unit, rpxRatio, tabBar: tabBarConfig, excludePaths: [staging, output, ...(webOutput ? [webOutput] : [])], ...options });
+    const options = { alias, exclude: mergedExclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, optimizeImages: optimizeImages === true ? {} : optimizeImages, reactCompiler, renderOptimization, excludePaths: [staging, output, ...(webOutput ? [webOutput] : [])] };
+    await writeProject({ project: join(staging, 'project'), staging, cwd, pages: mergedPages, projectName, appid, window, requiredPrivateInfos, permission, share, unit, rpxRatio, tabBar: tabBarConfig, ...options });
     if (pendingTabIcons.length) {
       await mkdir(join(staging, 'project', 'assets', 'tabbar'), { recursive: true });
       for (const [source, filename] of pendingTabIcons) {

@@ -24,7 +24,8 @@ function routerManifestPlugin(manifest: any) {
   };
 }
 
-export function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages, staticIslandsPlugin }: any): any {
+export function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages, staticIslandsPlugin, reactCompilerPlugin }: any): any {
+  const compilerRuntime = reactCompilerPlugin ? require.resolve('react/compiler-runtime') : undefined;
   return {
     cwd,
     input,
@@ -39,13 +40,14 @@ export function bundleConfig({ cwd, input, project, platform, assetPrefix, const
         ...(platform === 'neutral' && constants.__RN_WEAPP_METRICS__ === 'true'
           ? { 'react-reconciler$': require.resolve('react-reconciler/cjs/react-reconciler.profiling.js') }
           : {}),
+        ...(compilerRuntime ? { 'react/compiler-runtime$': compilerRuntime } : {}),
         'react/jsx-dev-runtime': require.resolve('react/jsx-dev-runtime'),
         'react/jsx-runtime': require.resolve('react/jsx-runtime'),
         react: require.resolve('react'),
       },
     },
     shimMissingExports: true,
-    plugins: [modulePolicyPlugin({ cwd, alias, exclude, unknownDeep, shimAliases, usedShims, stubbedModules }), ...(staticIslandsPlugin ? [staticIslandsPlugin] : []), imagesPlugin(project, assetPrefix, optimizeImages, cwd), routerManifestPlugin(manifest)],
+    plugins: [modulePolicyPlugin({ cwd, alias, exclude, unknownDeep, shimAliases, usedShims, stubbedModules, compilerRuntime }), ...(staticIslandsPlugin ? [staticIslandsPlugin] : []), ...(reactCompilerPlugin ? [reactCompilerPlugin] : []), imagesPlugin(project, assetPrefix, optimizeImages, cwd), routerManifestPlugin(manifest)],
     onwarn(warning: any, warn: any) {
       if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(`${warning.message} (add it to \`alias\` or \`exclude\` if it is native-only)`);
       if (warning.code === 'IMPORT_IS_UNDEFINED' || warning.code === 'MISSING_EXPORT' || warning.code === 'SHIMMED_EXPORT') {

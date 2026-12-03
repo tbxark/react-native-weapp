@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { stubModuleCode } from './stub.js';
 import { components, rnInternals } from './paths.js';
@@ -69,12 +70,23 @@ function exclusionMatch(rule: any, value: any, matchString: any) {
   return rule.test(value);
 }
 
-export function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAliases = {}, usedShims, stubbedModules }: any) {
+export function validateCompilerRuntime(alias: Record<string, unknown>, exclude: (string | RegExp)[]) {
+  const name = 'react/compiler-runtime';
+  const runtime = createRequire(import.meta.url).resolve(name);
+  if (Object.keys(alias).some(key => specifierMatch(key, name))) throw new Error('alias cannot override the fixed react/compiler-runtime mapping when reactCompiler is enabled.');
+  if (exclude.some(rule => {
+    const copy = typeof rule === 'string' ? rule : new RegExp(rule);
+    return exclusionMatch(copy, name, specifierMatch) || exclusionMatch(copy, runtime, pathMatch);
+  })) throw new Error('exclude cannot match react/compiler-runtime when reactCompiler is enabled.');
+}
+
+export function modulePolicyPlugin({ cwd, alias = {}, exclude = [], unknownDeep, shimAliases = {}, usedShims, stubbedModules, compilerRuntime }: any) {
   const aliasEntries = (Object.entries(alias) as [string, any][]).sort(([left], [right]) => right.length - left.length);
   const exclusions = exclude.map((rule: any) => typeof rule === 'string' ? rule : new RegExp(rule));
   return {
     name: 'react-native-weapp-module-policy',
     async resolveId(this: any, source: any, importer: any): Promise<any> {
+      if (compilerRuntime && source === 'react/compiler-runtime') return { id: compilerRuntime };
       const deep = /^react-native\/(Libraries|src)\//.test(source) || source === 'react-native/index';
       if (deep) {
         const path = source.slice('react-native/'.length);

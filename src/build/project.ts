@@ -4,6 +4,7 @@ import { rolldown } from 'rolldown';
 import { hosts } from '../runtime/host.js';
 import { entrySource, segmentEntrySource, templatesSource } from './template.js';
 import { createStaticIslandsPlugin } from './static-islands-compiler.js';
+import { createReactCompilerPlugin } from './react-compiler.js';
 import { bundleConfig, writeBundle } from './bundle.js';
 import { environmentDefines } from './constants.js';
 import { generatedMarker, json } from './output.js';
@@ -39,7 +40,7 @@ function appScript(hideTabBar: any) {
 `;
 }
 
-export async function writeProject({ project, staging, cwd, pages, projectName, appid, window, requiredPrivateInfos, permission, share, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, tabBar, optimizeImages, renderOptimization, excludePaths }: any) {
+export async function writeProject({ project, staging, cwd, pages, projectName, appid, window, requiredPrivateInfos, permission, share, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, tabBar, optimizeImages, reactCompiler, renderOptimization, excludePaths }: any) {
   await mkdir(project);
   const entryFiles: Record<string, any> = {};
   const template = entrySource();
@@ -91,7 +92,8 @@ Component(createSegmentComponent());
   const staticIslandsPlugin = renderOptimization.staticIslands
     ? createStaticIslandsPlugin({ cwd, helperPath: staticIslandsRuntime, shapes, excludePaths, stats: islandStats })
     : undefined;
-  const bundle = await rolldown(bundleConfig({ cwd, input: entryFiles, project, platform: 'neutral', assetPrefix: '/assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages, staticIslandsPlugin }));
+  const reactCompilerPlugin = reactCompiler ? createReactCompilerPlugin({ cwd, excludePaths }) : undefined;
+  const bundle = await rolldown(bundleConfig({ cwd, input: entryFiles, project, platform: 'neutral', assetPrefix: '/assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages, staticIslandsPlugin, reactCompilerPlugin }));
   const referencedShapes = new Set<any>();
   await writeBundle(bundle, { dir: project, entryFileNames: '[name].js', chunkFileNames: 'chunks/[name]-[hash].js', format: 'cjs', minify: true }, staticIslandsPlugin && ((result: any) => {
     for (const chunk of result.output) {

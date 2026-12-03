@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { rolldown } from 'rolldown';
 import { bundleConfig, writeBundle } from './bundle.js';
+import { createReactCompilerPlugin } from './react-compiler.js';
 import { environmentDefines } from './constants.js';
 import { generatedMarker } from './output.js';
 import { routerPageRuntime, webRuntime } from './paths.js';
@@ -10,7 +11,7 @@ function escapeHtml(value: any) {
   return String(value).replace(/[&<>"]/g, (char: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[char]);
 }
 
-export async function writeWebProject({ project, staging, cwd, pages, title, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, optimizeImages }: any) {
+export async function writeWebProject({ project, staging, cwd, pages, title, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, optimizeImages, reactCompiler, excludePaths }: any) {
   await mkdir(project);
   const entryFile = join(staging, 'web-entry.js');
   const parts = pages.map(([route, entry]: any, index: any) => {
@@ -32,7 +33,8 @@ export async function writeWebProject({ project, staging, cwd, pages, title, ali
     __RN_WEAPP_RPX_RATIO__: '2',
     __RN_WEAPP_METRICS__: 'false',
   };
-  const bundle = await rolldown(bundleConfig({ cwd, input: { app: entryFile }, project, platform: 'browser', assetPrefix: 'assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages }));
+  const reactCompilerPlugin = reactCompiler ? createReactCompilerPlugin({ cwd, excludePaths }) : undefined;
+  const bundle = await rolldown(bundleConfig({ cwd, input: { app: entryFile }, project, platform: 'browser', assetPrefix: 'assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages, reactCompilerPlugin }));
   await writeBundle(bundle, { dir: project, entryFileNames: '[name].js', format: 'iife', minify: true, codeSplitting: false });
   await Promise.all([
     writeFile(join(project, 'index.html'), `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${escapeHtml(title)}</title><div id="root"></div><script src="app.js"></script>\n`),

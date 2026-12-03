@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -178,6 +178,16 @@ function press(page?, testID?): any {
   return dispatch(page, testID, 'tap', { x: 10, y: 20 });
 }
 
+test('Expo integration lock records the local package runtime dependencies', async () => {
+  const manifest = JSON.parse(await readFile(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'));
+  const lock = JSON.parse(await readFile(fileURLToPath(new URL('../examples/expo-integration/package-lock.json', import.meta.url)), 'utf8'));
+  const local = lock.packages['node_modules/react-native-weapp'];
+  assert.equal(local.resolved, 'file:../..');
+  assert.deepEqual(local.dependencies, manifest.dependencies);
+  assert.deepEqual(local.peerDependencies, manifest.peerDependencies);
+  assert.equal(local.bin['react-native-weapp'], manifest.bin['react-native-weapp'].replace(/^\.\//, ''));
+});
+
 test('packed CLI, public entries and declarations work in a physical copy outside the repository', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-packed-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -212,21 +222,45 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   }
   assert.match(await readFile(resolve(installed, manifest.bin['react-native-weapp']), 'utf8'), /^#!\/usr\/bin\/env node\n/);
 
-  const sources = new Map(['react', 'react-reconciler', 'scheduler', '@types/react', 'csstype', 'rolldown']
-    .map(name => [name, require.resolve(`${name}/package.json`)]));
-  const rolldownPath = sources.get('rolldown')!;
-  const rolldownRequire = createRequire(rolldownPath);
-  const rolldown = JSON.parse(await readFile(rolldownPath, 'utf8'));
-  for (const name of Object.keys(rolldown.dependencies)) sources.set(name, rolldownRequire.resolve(`${name}/package.json`));
-  for (const name of Object.keys(rolldown.optionalDependencies)) {
-    try {
-      sources.set(name, rolldownRequire.resolve(`${name}/package.json`));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') throw error;
+  async function packageManifest(name: string, from: NodeRequire) {
+    try { return await realpath(from.resolve(`${name}/package.json`)); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
+      for (const path of from.resolve.paths(name) ?? []) {
+        try {
+          const candidate = await realpath(join(path, name, 'package.json'));
+          if (JSON.parse(await readFile(candidate, 'utf8')).name === name) return candidate;
+        } catch (cause) {
+          if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause;
+        }
+      }
+      throw error;
     }
   }
-  for (const [name, source] of sources) {
-    const destination = join(modules, name);
+  const rootSources = new Map<string, string>();
+  const copies: { name: string; source: string; destination: string }[] = [];
+  for (const name of ['react', 'react-reconciler', 'scheduler', '@types/react', 'csstype', 'rolldown', '@babel/core', 'babel-plugin-react-compiler']) {
+    const source = await packageManifest(name, require);
+    rootSources.set(name, source);
+    copies.push({ name, source, destination: join(modules, name) });
+  }
+  for (let index = 0; index < copies.length; index++) {
+    const item = copies[index];
+    const pkg = JSON.parse(await readFile(item.source, 'utf8'));
+    const localRequire = createRequire(item.source);
+    for (const [name, optional] of [...Object.keys(pkg.dependencies ?? {}).map(name => [name, false] as const), ...Object.keys(pkg.optionalDependencies ?? {}).map(name => [name, true] as const)]) {
+      let source;
+      try { source = await packageManifest(name, localRequire); } catch (error) {
+        if (optional && (error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND') continue;
+        throw error;
+      }
+      const rootSource = rootSources.get(name);
+      if (rootSource === source) continue;
+      const destination = rootSource ? join(item.destination, 'node_modules', name) : join(modules, name);
+      if (!rootSource) rootSources.set(name, source);
+      if (!copies.some(copy => copy.destination === destination)) copies.push({ name, source, destination });
+    }
+  }
+  for (const { name, source, destination } of copies) {
     await mkdir(dirname(destination), { recursive: true });
     await cp(dirname(source), destination, { recursive: true, dereference: true });
     assert.equal((await lstat(destination)).isSymbolicLink(), false, name);
@@ -305,7 +339,7 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
     }
   `);
   const config = join(cwd, 'weapp.config.mjs');
-  await writeFile(config, `export default { pages: { 'pages/index/index': './App.tsx' }, share: { message: true }, web: true };`);
+  await writeFile(config, `export default { pages: { 'pages/index/index': './App.tsx' }, share: { message: true }, web: true, reactCompiler: true };`);
   const build = await run(process.execPath, [resolve(installed, manifest.bin['react-native-weapp']), config], { cwd, env: { ...process.env, NODE_PATH: '' } });
   assert.match(build.stdout, /WeChat Mini Program built at/);
   assert.match(build.stdout, /Web build at/);

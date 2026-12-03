@@ -40,6 +40,7 @@ export interface WeappBuildConfig {
     };
   };
   optimizeImages?: true | { quality?: number; format?: 'keep' | 'webp' };
+  reactCompiler?: boolean;
   renderOptimization?: RenderOptimizationOptions;
 }
 

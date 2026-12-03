@@ -5,6 +5,7 @@ import { WeappButton, login, checkSession, useShareMessage, useShareTimeline, re
 
 const locationConfig: WeappBuildConfig = {
   pages: { 'pages/index/index': './App.tsx' },
+  reactCompiler: true,
   requiredPrivateInfos: ['getLocation'],
   permission: { 'scope.userLocation': { desc: '用于显示附近门店' } },
 };
@@ -12,6 +13,9 @@ void locationConfig;
 // @ts-expect-error Permission descriptions must be strings.
 const invalidPermissionConfig: WeappBuildConfig = { permission: { 'scope.userLocation': { desc: 42 } } };
 void invalidPermissionConfig;
+// @ts-expect-error React Compiler only accepts a boolean switch.
+const invalidCompilerConfig: WeappBuildConfig = { reactCompiler: 'true' };
+void invalidCompilerConfig;
 
 const phoneOpenType: WeappOpenType = 'getPhoneNumber|agreePrivacyAuthorization';
 <WeappButton openType={phoneOpenType} style={{ padding: 8 }} onPress={({ nativeEvent }) => nativeEvent.pageX?.toFixed(1)}

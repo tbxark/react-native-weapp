@@ -195,7 +195,7 @@ node --import tsx scripts/benchmark-styles.ts --baseline-ref b6ef77e --iteration
 
 `npm test` 378 项、`npm run typecheck`（含新增微基准）、`npm run test:types` 和三个示例构建通过。实际浏览器验证相同引用的标量/transform/阴影修改、删除宽度、替换样式数组条目、文本截断添加/移除，以及 Showcase 的 onLayout 140→220→140 和深层点击；无浏览器异常。微信开发者工具及 iOS/Android 真机上的本项收益仍 **未验证**，未上传或发布。
 
-### React Compiler：仅完成隔离可行性验证
+### React Compiler：隔离可行性验证
 
 在独立临时目录安装 `@babel/core@7.29.17` 与 `babel-plugin-react-compiler@1.0.0`，使用本仓库钉死的 React 19.3.0、reconciler 0.34.0、rolldown 1.2.19；未增加仓库依赖或 `reactCompiler` 配置。`node /private/tmp/rnw-react-compiler-spike.pk5l67/spike.mjs` 已独立复跑，证据位于该目录的 `results.json`，不是可发布实现。
 
@@ -205,7 +205,13 @@ node --import tsx scripts/benchmark-styles.ts --baseline-ref b6ef77e --iteration
 - 只处理应用真实路径、排除依赖和运行时，Flow 依赖仍以原硬错误和 alias/exclude 指引失败；`expo-constants` shim 可用。一个简单静态岛 fixture 在两种转换顺序均能构建，**不等于完整静态岛差分验收**。
 - 如后续用户同意接入，需默认关闭、保护 compiler-runtime 固定映射、按真实路径过滤应用源文件、lazy-load Babel 7 桥接并补完整集成/差分测试。Babel 7 避免提高当前 Node 最低版本；编译器收益、广泛 Expo 应用和真机行为均未验证。
 
-是否实际接入仍待用户决策；本阶段不替用户选择，也不将可行性实验称作功能交付。参考 [React 安装](https://react.dev/learn/react-compiler/installation)、[target](https://react.dev/reference/react-compiler/target)、[Rolldown 插件 API](https://rolldown.rs/apis/plugin-api)、[Babel API](https://babeljs.io/docs/babel-core)、[Expo 指引](https://docs.expo.dev/guides/react-compiler/)。
+以上是接入前的隔离实验，不代表功能交付。参考 [React 安装](https://react.dev/learn/react-compiler/installation)、[target](https://react.dev/reference/react-compiler/target)、[Rolldown 插件 API](https://rolldown.rs/apis/plugin-api)、[Babel API](https://babeljs.io/docs/babel-core)、[Expo 指引](https://docs.expo.dev/guides/react-compiler/)。
+
+### React Compiler：可选接入
+
+按用户选择新增 `reactCompiler: true`，默认关闭，编译小程序与 Web 的应用源文件；使用 Babel 7.29.17、React Compiler 1.0.0、React 19.3.0，静态岛预处理先执行。应用 Babel 配置、依赖、库自身、生成目录及指向目录外的符号链接不参与转换；Babel 不支持的语法交回 Rolldown 原路径，Flow 和普通 `.js` JSX 的既有边界不变。详见[配置说明](expo-integration.md#2-配置共享页面)。
+
+Node 集成测试比较默认/显式关闭、启用和启用静态岛：TS、TSX、JS 和 JSX 组件的稳定子树在启用后被缓存，依赖组件仍按原样重渲染；双端更新、静态岛的动态回退与恢复、Expo Constants、平台扩展顺序、包外 CLI 副本及 compiler-runtime 的固定映射均有回归。仓库外临时预览在真实浏览器中点击两次，状态从 0 到 2，React Native 顶层与深路径的 `Platform` 身份一致，未见控制台错误；截图 `/tmp/rnw-plan-compiler-preview.png` 只保存在本机。另在 Node 26 的隔离副本中用 `npm ci --install-links` 安装 Expo SDK 58 示例，确认实际解析 Babel 7.29.17，开启编译器与静态岛构建小程序/兼容层 Web，并完成原生 Expo Web 导出和示例类型检查；示例依赖审计仍报告原有 3 项中危告警。收益、其他完整 Expo 应用、微信开发者工具及 iOS/Android 真机行为仍 **未验证**，没有上传或发布。
 
 ## P1-5：原生动画评估与 JS 回退
 

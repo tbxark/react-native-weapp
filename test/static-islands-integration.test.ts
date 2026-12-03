@@ -72,28 +72,30 @@ function tap(page?, testID?): any {
 }
 
 test('opt-in build emits WXML islands and preserves dynamic fallback and event flow', async (t) => {
-  const cwd = await project(t);
-  const config = { pages: { 'pages/index/index': './App.tsx' }, web: true };
-  await buildWeapp({ ...config, outDir: 'baseline', web: { outDir: 'baseline-web' } }, cwd);
-  await buildWeapp({ ...config, outDir: 'optimized', web: { outDir: 'optimized-web' }, renderOptimization: { staticIslands: true } }, cwd);
-  const baselineTemplate = await readFile(join(cwd, 'baseline/templates/node.wxml'), 'utf8');
-  const optimizedTemplate = await readFile(join(cwd, 'optimized/templates/node.wxml'), 'utf8');
-  assert.doesNotMatch(baselineTemplate, /<template name="s[0-9a-f]+"/);
-  assert.match(optimizedTemplate, /<template name="s[0-9a-f]+"/);
-  assert.match(optimizedTemplate, /node\.slots\[2\]\.text/);
-  const baseline = executePage(join(cwd, 'baseline'));
-  const page = executePage(join(cwd, 'optimized'));
-  t.after(() => { baseline.onUnload(); page.onUnload(); });
-  const getIsland = () => page.data.tree.flatMap(nodes).find((node) => node.shape);
-  assert.equal(getIsland().slots[2].text, 'Ada');
-  assert.equal(baseline.data.tree.flatMap(nodes).some((node) => node.shape), false);
-  tap(page, 'toggle');
-  assert.equal(getIsland(), undefined);
-  tap(page, 'toggle');
-  assert.equal(getIsland().slots[2].text, 'Ada');
-  const browser = await readFile(join(cwd, 'optimized-web/app.js'), 'utf8');
-  const baselineBrowser = await readFile(join(cwd, 'baseline-web/app.js'), 'utf8');
-  assert.equal(browser, baselineBrowser);
+  for (const reactCompiler of [false, true]) await t.test(`React Compiler ${reactCompiler ? 'on' : 'off'}`, async (subtest) => {
+    const cwd = await project(subtest);
+    const config = { pages: { 'pages/index/index': './App.tsx' }, web: true, reactCompiler };
+    await buildWeapp({ ...config, outDir: 'baseline', web: { outDir: 'baseline-web' } }, cwd);
+    await buildWeapp({ ...config, outDir: 'optimized', web: { outDir: 'optimized-web' }, renderOptimization: { staticIslands: true } }, cwd);
+    const baselineTemplate = await readFile(join(cwd, 'baseline/templates/node.wxml'), 'utf8');
+    const optimizedTemplate = await readFile(join(cwd, 'optimized/templates/node.wxml'), 'utf8');
+    assert.doesNotMatch(baselineTemplate, /<template name="s[0-9a-f]+"/);
+    assert.match(optimizedTemplate, /<template name="s[0-9a-f]+"/);
+    assert.match(optimizedTemplate, /node\.slots\[2\]\.text/);
+    const baseline = executePage(join(cwd, 'baseline'));
+    const page = executePage(join(cwd, 'optimized'));
+    subtest.after(() => { baseline.onUnload(); page.onUnload(); });
+    const getIsland = () => page.data.tree.flatMap(nodes).find((node) => node.shape);
+    assert.equal(getIsland().slots[2].text, 'Ada');
+    assert.equal(baseline.data.tree.flatMap(nodes).some((node) => node.shape), false);
+    tap(page, 'toggle');
+    assert.equal(getIsland(), undefined);
+    tap(page, 'toggle');
+    assert.equal(getIsland().slots[2].text, 'Ada');
+    const browser = await readFile(join(cwd, 'optimized-web/app.js'), 'utf8');
+    const baselineBrowser = await readFile(join(cwd, 'baseline-web/app.js'), 'utf8');
+    assert.equal(browser, baselineBrowser);
+  });
 });
 
 test('profiling is opt-in, data-free, and cannot break page rendering', async (t) => {
@@ -250,11 +252,12 @@ test('valid CommonJS top-level return remains buildable in both modes', async (t
   const config = { pages: { 'pages/index/index': './App.tsx' } };
   await buildWeapp({ ...config, outDir: 'commonjs-baseline' }, cwd);
   await buildWeapp({ ...config, outDir: 'commonjs-optimized', renderOptimization: { staticIslands: true } }, cwd);
-  const first = executePage(join(cwd, 'commonjs-baseline'));
-  const second = executePage(join(cwd, 'commonjs-optimized'));
-  t.after(() => { first.onUnload(); second.onUnload(); });
-  assert.equal(first.data.tree[0].children[0].children[0].text, 'ok');
-  assert.equal(second.data.tree[0].children[0].children[0].text, 'ok');
+  await buildWeapp({ ...config, outDir: 'commonjs-compiler', reactCompiler: true, renderOptimization: { staticIslands: true } }, cwd);
+  for (const output of ['commonjs-baseline', 'commonjs-optimized', 'commonjs-compiler']) {
+    const page = executePage(join(cwd, output));
+    t.after(() => page.onUnload());
+    assert.equal(page.data.tree[0].children[0].children[0].text, 'ok');
+  }
 });
 
 test('verification example supports opt-in, data-free profiling in both builds', async (t) => {

@@ -43,6 +43,8 @@
     "react": "19.3.0"
   },
   "dependencies": {
+    "@babel/core": "7.29.17",
+    "babel-plugin-react-compiler": "1.0.0",
     "react-reconciler": "0.34.0",
     "rolldown": "1.2.19"
   },

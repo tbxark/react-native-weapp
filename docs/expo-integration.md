@@ -35,6 +35,8 @@ export default {
 
 页面分享需显式配置 `share: { message: true, timeline: true }`（默认关闭），适用于普通页面和 Expo Router，在 `Page()` 定义时生成对应回调；随后在页面使用 `useShareMessage` / `useShareTimeline`。开关只接受这两个可选布尔字段，不自动开启订阅消息、支付或云开发；Web 不模拟微信菜单和业务成功，见[微信原生能力指南](weapp-native-capabilities.md)。
 
+`reactCompiler: true` 可为小程序和兼容层 Web 启用 React Compiler，默认关闭；只处理配置目录内的应用 JS/JSX/TS/TSX 实际文件，不处理 `node_modules`、库自身、构建输出或目录外符号链接。它不继承项目 Babel/Metro 配置、不编译依赖，仍使用已有 `.weapp` / `.native` 扩展顺序，Flow 依赖仍须显式 alias/exclude。编译器的 `react/compiler-runtime` 固定到库使用的 React 19.3.0；启用时不能用 alias 或 exclude 覆盖它。编译器不能解析的源码交还原构建器处理，不保证所有组件都会自动 memo；不符合 React 规则的代码必须自行修正。可与默认关闭的静态岛同时启用；性能收益及微信真机行为尚未验证。
+
 普通 Expo 项目可以直接配置 `./App.tsx`，前提是它默认导出兼容的页面组件。若项目有自定义启动文件，页面路径指向组件文件，Expo 的启动注册留在原入口。
 
 使用 Expo Router 的项目可直接扫描现有路由目录，无需把 `expo-router/entry` 当作页面入口：

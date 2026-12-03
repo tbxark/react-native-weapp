@@ -14,7 +14,7 @@
 - **微信分享与业务能力**：页面定义期按配置开启分享 hooks，封装模板订阅、支付、更新管理器与启动场景；保留原生拒绝/取消，Web 明确不可用，真实流程未验证，见[能力边界](docs/weapp-native-capabilities.md)。
 - **构建期处理**：资源哈希、字体内联、环境变量与常量注入、可选[图片压缩](docs/image-optimization.md)；生成[缺失导出报告与独立应用频率汇总](docs/open-source-compatibility-report.md)，区分可构建与系统能力可用。
 - **浏览器预览**：同一份代码可生成[兼容层 Web 预览](docs/web-preview.md)（并非 React Native Web）。
-- **实验性渲染优化**：默认关闭的[静态岛](docs/static-islands.md)。
+- **实验性渲染优化**：默认关闭的[静态岛](docs/static-islands.md)与可选 [React Compiler](docs/expo-integration.md#2-配置共享页面)。
 
 ## 快速开始
 
