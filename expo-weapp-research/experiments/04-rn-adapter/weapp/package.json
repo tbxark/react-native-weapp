@@ -23,12 +23,12 @@
     "zustand": "5.0.10"
   },
   "devDependencies": {
-    "@babel/core": "7.28.5",
+    "@babel/core": "7.29.6",
     "@tarojs/cli": "4.3.3",
     "@tarojs/taro-loader": "4.3.3",
     "@tarojs/webpack5-runner": "4.3.3",
     "babel-preset-taro": "4.3.3",
     "typescript": "5.9.3",
-    "webpack": "5.91.0"
+    "webpack": "5.104.1"
   }
 }
