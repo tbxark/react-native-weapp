@@ -26,7 +26,7 @@
 | `expo-camera` | 受限原生相机预览与拍摄；扫描、图像处理和 Web 相机不可用。 |
 | `expo-image-picker` | 微信系统图片/视频选择；相册读权限、编辑及精确压缩不可用。 |
 | `expo-av` | 音频和视频播放；录音、后台音频和 Web 音频不可用。 |
-| `expo-video` | 页面内原生视频及 Web HTML 视频；不支持跨 segment、DRM、缓存和画中画。 |
+| `expo-video` | 页面内原生视频及 Web HTML 视频；微信端不支持跨 segment，DRM、缓存和画中画不可用。 |
 | `expo-sharing` | 系统跨应用分享和接收分享不可用，不以微信转发冒充。 |
 | `expo-web-browser` | 系统浏览器与认证会话不可用。 |
 | `expo-media-library` | 根入口无法枚举媒体；`expo-media-library/legacy` 仅支持显式写权限和保存本地图片/mp4。 |
