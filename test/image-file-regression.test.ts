@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { FlipType, ImageManipulator, manipulateAsync, SaveFormat } from '../src/shims/expo-image-manipulator.js';
-import { Directory, File, FileMode, Paths, downloadAsync, writeAsStringAsync } from '../src/shims/expo-file-system.js';
+import { FlipType, ImageManipulator, manipulateAsync, SaveFormat } from '../packages/shims/src/shims/expo-image-manipulator.js';
+import { Directory, File, FileMode, Paths, downloadAsync, writeAsStringAsync } from '../packages/shims/src/shims/expo-file-system.js';
 
 async function withWx(wx?, callback?): Promise<any> {
   const previous = globalThis.wx;

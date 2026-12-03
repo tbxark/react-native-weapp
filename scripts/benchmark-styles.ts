@@ -11,8 +11,8 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const stylePath = new URL('../src/components/styles.ts', import.meta.url);
-const lockPath = new URL('../package-lock.json', import.meta.url);
+const stylePath = new URL('../packages/components/src/components/styles.ts', import.meta.url);
+const lockPath = new URL('../pnpm-lock.yaml', import.meta.url);
 const sha256 = (source: string) => createHash('sha256').update(source).digest('hex');
 
 function loadConverter(source: string) {

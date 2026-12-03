@@ -4,7 +4,9 @@ Expo 的 iOS、Android 和 Web 继续使用原来的入口及构建命令。微�
 
 ## 1. 安装构建依赖
 
-需要 Node `^20.19.0 || >=22.12.0`；当前包要求 React **19.3.0**。在本仓库根目录运行 `npm pack`，得到 `react-native-weapp-0.0.1.tgz`。切换到 Expo 项目根目录，检查 React 版本，然后把 tarball 作为开发依赖安装。若版本不匹配，先确认 Expo SDK 与 React 的兼容组合，不要强行升级 React 或忽略 peer 依赖错误。当前真实示例使用 Expo SDK 58，其他 SDK 尚未验证。
+需要 Node `^20.19.0 || >=22.12.0`；当前包要求 React **19.3.0**。在本仓库根目录先运行 `pnpm install --frozen-lockfile`、`pnpm run build`，再运行 `pnpm run pack:facade <已有目录>` 得到 `react-native-weapp-0.0.1.tgz`。该命令将六个内部包的 workspace 依赖规范化并包含在门面包中；不要用直接 `npm pack` 或 `pnpm pack` 替代。切换到 Expo 项目根目录，检查 React 版本，然后把 tarball 作为开发依赖安装。若版本不匹配，先确认 Expo SDK 与 React 的兼容组合，不要强行升级 React 或忽略 peer 依赖错误。当前真实示例使用 Expo SDK 58，其他 SDK 尚未验证。
+
+内部包目前不独立发布；门面 tarball 内部是一组物理副本。不要同时将单独安装的内部包和门面内置副本混用，否则 React 上下文和 segment 等内部状态可能重复，不能视为同一实例。
 
 ```sh
 npm ls react --depth=0
@@ -80,15 +82,19 @@ export default {
 [Expo SDK 58 示例](../examples/expo-integration)保留 `expo-router/entry`，同一套路由既可由 Expo 构建，也可生成小程序和兼容层 Web 预览。示例使用 React Native 0.88.1，其 Node 要求为 `^22.13.0 || ^24.3.0 || >=26.0.0`（CI 使用 Node 24）：
 
 ```sh
+pnpm install --frozen-lockfile
+pnpm run build
 cd examples/expo-integration
-npm ci --install-links
-npm run export:web       # 原生 Expo Web 产物 dist/
-npm run build:weapp      # 小程序 dist-weapp/ 和兼容层预览 dist-web/
-npm run web              # Expo Web 开发服务器
+pnpm install --ignore-workspace --frozen-lockfile
+pnpm --ignore-workspace run export:web       # 原生 Expo Web 产物 dist/
+pnpm --ignore-workspace run build:weapp      # 小程序和兼容层 Web 预览
+pnpm --ignore-workspace run web              # Expo Web 开发服务器
 ```
 
-将 `dist-weapp/` 导入微信开发者工具；兼容层预览可运行 `python3 -m http.server 4174 --directory dist-web`。示例的 `file:../..` 指向当前仓库，`--install-links` 将库安装为副本；修改本库源码后需重新安装示例依赖。复制示例到仓库外时，先将 `react-native-weapp` 依赖改为发布包或本地 tarball，并重新生成锁文件。原 Expo Web 与兼容层预览是不同构建，不能相互代替验证。
+将 `dist-weapp/` 导入微信开发者工具；兼容层预览可运行 `python3 -m http.server 4174 --directory dist-web`。示例的 `file:../..` 指向当前仓库，pnpm 将库复制到示例的 `.pnpm` 虚拟存储，`node_modules/react-native-weapp` 是指向该副本的链接，不是指向工作区源码的链接；修改本库源码后需重新构建并重新安装示例依赖。复制示例到仓库外时，先将 `react-native-weapp` 依赖改为发布包或本地 tarball，并重新生成锁文件。原 Expo Web 与兼容层预览是不同构建，不能相互代替验证。
 
-示例锁文件的 `npm audit` 当前报告 3 项中危告警，来自 Expo 的 `@expo/fingerprint` → `minimatch` 传递依赖；不要对不可信的 glob 输入运行相关指纹工具。`npm audit fix --force` 会建议更换 Expo 主版本，不应盲目执行。
+2026-12-03 的隔离 workspace 验证在 Node 20.19.0 和 22.12.0 上各通过 586 项测试及类型检查；Node 24.3.0 下通过 pnpm 冻结锁文件安装、物理副本检查、Expo Web 导出、小程序/兼容层 Web 构建和示例类型检查。另以单个规范化 tarball 离线安装，检查六个内置包、公开入口、CLI、类型与共享 PageContext；真实浏览器中计数从 0 更新到 2，地图显示占位，分享 hook 的 Web 不可用警告符合预期。此结果不代表微信开发者工具、iOS/Android 真机或独立安装其他内部包的兼容性已验证；没有上传或发布。
+
+迁移前的示例 npm 锁文件曾报告 3 项中危告警，来自 Expo 的 `@expo/fingerprint` → `minimatch` 传递依赖；迁移后的 pnpm 锁文件尚未重新审计。不要对不可信的 glob 输入运行相关指纹工具，也不要盲目执行会更换 Expo 主版本的强制修复。
 
 仓库里的「北岛咖啡」使用 [Dashboard 示例](../examples/Dashboard.tsx)。[微信构建配置](../weapp.config.mjs)

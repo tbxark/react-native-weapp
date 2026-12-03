@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { createElement, useState } from 'react';
 import test from 'node:test';
-import { createPage } from '../src/runtime/page.js';
-import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
-import { createSegmentComponent, measureAllLayouts, measureLayouts, publish, registry } from '../src/runtime/segments.js';
-import { View, Text } from '../src/components/primitives.js';
-import { markStaticIsland } from '../src/runtime/static-islands.js';
+import { createPage } from '../packages/runtime/src/runtime/page.js';
+import { mount, runDiscreteWork } from '../packages/runtime/src/runtime/renderer.js';
+import { createSegmentComponent, measureAllLayouts, measureLayouts, publish, registry } from '../packages/runtime/src/runtime/segments.js';
+import { View, Text } from '../packages/components/src/components/primitives.js';
+import { markStaticIsland } from '../packages/runtime/src/runtime/static-islands.js';
 
 function find(node?, testID?): any {
   if (node.testID === testID) return node;

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { createReactCompilerPlugin } from '../src/build/react-compiler.js';
+import { createReactCompilerPlugin } from '../packages/cli/src/build/react-compiler.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const pinnedReact = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).peerDependencies.react;
@@ -306,7 +306,7 @@ test('compiler transforms only eligible real project paths and emits a source ma
   }
   const root = fileURLToPath(new URL('../', import.meta.url));
   const ownRuntime = createReactCompilerPlugin({ cwd: root, excludePaths: [] });
-  assert.equal(await ownRuntime.transform(code, fileURLToPath(new URL('../src/index.ts', import.meta.url))), null);
+  assert.equal(await ownRuntime.transform(code, fileURLToPath(new URL('../packages/components/src/index.ts', import.meta.url))), null);
 });
 
 test('compiler does not add JSX support to plain .js files', async (t) => {

@@ -43,17 +43,19 @@ RFC 中的性能论证主要针对通用模板的 `<template>`、`wx:if`、`wx:f
 
 ### 2.2 本项目基线
 
-- [`src/build.ts`](../src/build.ts)：为配置的页面生成入口、WXML/JSON 和共享模板，以 rolldown 构建微信 CJS；另有 Web 构建。`react-native` 指向本库兼容层，Expo 等依赖按 shim、alias/exclude 策略解析。
-- [`src/components/primitives.ts`](../src/components/primitives.ts)、[`src/components/styles.ts`](../src/components/styles.ts)：RN 组件是 JS 实现；例如 `View` 和 `Text` 要处理默认样式、属性与事件，不能仅把 JSX 标签机械地替换成 WXML。样式要经过合并和转换。
-- [`src/runtime/renderer.ts`](../src/runtime/renderer.ts)：自定义 `react-reconciler` 宿主维护节点和事件映射；commit 后序列化节点树。
-- [`src/runtime/host.ts`](../src/runtime/host.ts)、[`src/build/template.ts`](../src/build/template.ts)：静态 WXML 模板按宿主类型分支，允许的原生属性和事件来自固定清单。页面和 segment 共享模板。
-- [`src/runtime/page.ts`](../src/runtime/page.ts)、[`src/runtime/diff.ts`](../src/runtime/diff.ts)、[`src/runtime/segments.ts`](../src/runtime/segments.ts)：页面提交增量补丁；同一轮提交合并；深层节点按模板深度切分为有独立 `setData` 的 segment。`Text` 在深度边界有特殊处理。
-- [`src/components/lists.ts`](../src/components/lists.ts)：列表已有窗口化；优化应测可见窗口及滚动更新，不应假设整个数据集同时渲染。
-- [`src/web/web.ts`](../src/web/web.ts)：Web 使用同一 reconciler 生成宿主树，再由独立 DOM 适配层渲染；不能因微信专用转换破坏 Web。
+- [`packages/cli/src/build.ts`](../packages/cli/src/build.ts)：为配置的页面生成入口、WXML/JSON 和共享模板，以 rolldown 构建微信 CJS；另有 Web 构建。`react-native` 指向本库兼容层，Expo 等依赖按 shim、alias/exclude 策略解析。
+- [`packages/components/src/components/primitives.ts`](../packages/components/src/components/primitives.ts)、[`packages/components/src/components/styles.ts`](../packages/components/src/components/styles.ts)：RN 组件是 JS 实现；例如 `View` 和 `Text` 要处理默认样式、属性与事件，不能仅把 JSX 标签机械地替换成 WXML。样式要经过合并和转换。
+- [`packages/runtime/src/runtime/renderer.ts`](../packages/runtime/src/runtime/renderer.ts)：自定义 `react-reconciler` 宿主维护节点和事件映射；commit 后序列化节点树。
+- [`packages/host-spec/src/host.ts`](../packages/host-spec/src/host.ts)、[`packages/cli/src/build/template.ts`](../packages/cli/src/build/template.ts)：静态 WXML 模板按宿主类型分支，允许的原生属性和事件来自固定清单。页面和 segment 共享模板。
+- [`packages/runtime/src/runtime/page.ts`](../packages/runtime/src/runtime/page.ts)、[`packages/runtime/src/runtime/diff.ts`](../packages/runtime/src/runtime/diff.ts)、[`packages/runtime/src/runtime/segments.ts`](../packages/runtime/src/runtime/segments.ts)：页面提交增量补丁；同一轮提交合并；深层节点按模板深度切分为有独立 `setData` 的 segment。`Text` 在深度边界有特殊处理。
+- [`packages/components/src/components/lists.ts`](../packages/components/src/components/lists.ts)：列表已有窗口化；优化应测可见窗口及滚动更新，不应假设整个数据集同时渲染。
+- [`packages/web/src/web/web.ts`](../packages/web/src/web/web.ts)：Web 使用同一 reconciler 生成宿主树，再由独立 DOM 适配层渲染；不能因微信专用转换破坏 Web。
 - [`docs/wx-api-verification.md`](wx-api-verification.md)：已记录开发者工具 iOS 模拟器上的行为，包括 segment 包装、布局与长按限制；并非 Android 或真机验证。
 - 本地研究目录的 `expo-weapp-research/docs/performance-benchmark.md` 有原型基准和采集方法，但其 Reconciler 是旧的全树写入原型，Taro 对照和微信耗时尚未完成，不能将其中数字当成当前实现的性能数据；研究仓库与产物可能不随本项目发布。
 
 2026-12-03 在提交 `57cac5a`、Node v26.14.0 上重新执行 `npm test`：339/339 通过，`npm run typecheck` 通过；原生 tabBar 已挂载页面参数更新用例已通过，此前的失败不是当前基线问题。segment 的 `detached` 会清空登记的 instance/attachment，迟到 `setData` 回调的有效性检查会先按实例身份短路，不再读取已卸载实例的 `properties`。新增 `test/runtime-batching.test.ts` 回归用例在 fake `wx` 下模拟 attach/update → detach → 丢弃 properties → 迟到回调及页面关闭，确认不会读取 properties、发起查询或抛出异常；此前的 segment `TypeError` 在当前实现已不复现。
+
+随后在独立临时目录重新构建 `57cac5a` 与 P0 完成提交 `d5f2d82` 的 dashboard、components、showcase 小程序和 showcase Web；四组分别为 13、14、21、4 个文件，文件树及逐文件 SHA-256 全部一致。两组使用同一 Node 26.14.0 和已安装依赖，产物仅保留在本地 `/tmp/rnw-p0-acceptance-lNnp3f`，不是设备验证。
 
 同环境下的轻量探针观察到：`jsx`、`createElement` 和 `cloneElement` 创建的元素，其 props 身份在组件接收时保留；host 的 `createInstance` 也收到相同 props 对象。`cloneElement` 会产生不同的 props 对象。这只是当前 React/renderer 路径的局部观察，不能推广为 React 的公开保证。
 
@@ -213,11 +215,11 @@ Taro 的 `CustomWrapper` 也值得用于对照研究：可以另做“把高频�
 
 ### 5.6 预计修改边界
 
-- `src/build.ts`：微信 transform 接入、配置验证、shape 收集与模板生成；Web 构建不启用该 transform。
-- `src/components/primitives.ts`：仅在被证明的内置 `View` 上读取私有 WeakMap，将 IR 登记到其生成的 host element 对应的私有映射；不修改可见 props 或微信原生属性。
-- `src/runtime/renderer.ts`：从私有映射读取 shape、实例校验、槽序列化、缓存失效及完整运行时映射维护。
-- `src/build/template.ts` / `src/runtime/host.ts`：生成 shape 模板与通用模板选择入口，沿用宿主属性及事件契约。
-- `src/runtime/diff.ts`：支持 shape 槽位差异、表示切换和整节点替换；`src/runtime/page.ts`、`src/runtime/segments.ts` 保持原有合并及所有权协议，必要时添加基准插桩。
+- `packages/cli/src/build.ts`：微信 transform 接入、配置验证、shape 收集与模板生成；Web 构建不启用该 transform。
+- `packages/components/src/components/primitives.ts`：仅在被证明的内置 `View` 上读取私有 WeakMap，将 IR 登记到其生成的 host element 对应的私有映射；不修改可见 props 或微信原生属性。
+- `packages/runtime/src/runtime/renderer.ts`：从私有映射读取 shape、实例校验、槽序列化、缓存失效及完整运行时映射维护。
+- `packages/cli/src/build/template.ts` / `packages/host-spec/src/host.ts`：生成 shape 模板与通用模板选择入口，沿用宿主属性及事件契约。
+- `packages/runtime/src/runtime/diff.ts`：支持 shape 槽位差异、表示切换和整节点替换；`packages/runtime/src/runtime/page.ts`、`packages/runtime/src/runtime/segments.ts` 保持原有合并及所有权协议，必要时添加基准插桩。
 - `types/index.d.ts` 和配置文档：同步实验配置；新增构建、序列化、事件与回退测试，以及基准工具。
 
 这些是拟议职责，不表示现有文件已经提供相应接口。可以按原型结果调整模块拆分，但不得跨越上述语义边界。

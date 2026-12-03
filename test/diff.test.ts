@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffTree } from '../src/runtime/diff.js';
+import { diffTree } from '../packages/runtime/src/runtime/diff.js';
 
 type Attributes = Readonly<Record<string, string | number | boolean>>;
 type Slot = Readonly<{ id: number; testID?: string; text?: string; style?: string; cls?: string }>;

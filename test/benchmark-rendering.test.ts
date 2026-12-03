@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { applyPatch, collectPairs, createFrameClock, distribution, parseArgs, payloadBytes, runBenchmark, validateOptions } from '../scripts/benchmark-rendering.js';
-import { metricBytes } from '../src/runtime/metrics.js';
+import { metricBytes } from '../packages/runtime/src/runtime/metrics.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const script = fileURLToPath(new URL('../scripts/benchmark-rendering.ts', import.meta.url));
@@ -24,13 +24,16 @@ async function fingerprints(): Promise<any> {
       else if (entry.isFile()) source.update(name).update('\0').update(await readFile(path));
     }
   }
-  await addDirectory(join(root, 'src'));
-  for (const file of [script, fileURLToPath(new URL('../scripts/benchmark-rendering-fixture.tsx', import.meta.url)), fileURLToPath(import.meta.url)]) {
+  const packages = ['host-spec', 'runtime', 'components', 'shims', 'cli', 'web'];
+  for (const directory of ['src', 'types', ...packages.map(name => `packages/${name}/src`)]) {
+    await addDirectory(join(root, directory), directory);
+  }
+  for (const file of [script, fileURLToPath(new URL('../scripts/benchmark-rendering-fixture.tsx', import.meta.url)), fileURLToPath(import.meta.url), join(root, 'package.json'), join(root, 'pnpm-workspace.yaml'), ...packages.map(name => join(root, 'packages', name, 'package.json'))]) {
     source.update(file).update('\0').update(await readFile(file));
   }
   return {
     source: source.digest('hex'),
-    lock: createHash('sha256').update(await readFile(join(root, 'package-lock.json'))).digest('hex'),
+    lock: createHash('sha256').update(await readFile(join(root, 'pnpm-lock.yaml'))).digest('hex'),
   };
 }
 

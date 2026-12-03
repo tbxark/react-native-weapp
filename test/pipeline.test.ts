@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { buildWeapp } from '../dist/build.js';
-import { stubModuleCode } from '../src/build/stub.js';
+import { stubModuleCode } from '../packages/cli/src/build/stub.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const run = promisify(execFile);
@@ -221,7 +221,7 @@ test('Expo configuration omits private fields from WeChat and web builds', async
 test('shim paths decode spaces and non-ASCII characters in installed package paths', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp 空格 '));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  const source = fileURLToPath(new URL('../dist/shims/index.js', import.meta.url));
+  const source = fileURLToPath(new URL('../packages/shims/dist/shims/index.js', import.meta.url));
   await copyFile(source, join(cwd, 'index.js'));
   await writeFile(join(cwd, 'package.json'), '{"type":"module"}');
   const { shimMap }: any = await import(pathToFileURL(join(cwd, 'index.js')).href);

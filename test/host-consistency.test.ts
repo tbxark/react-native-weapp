@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import * as runtime from '../src/index.js';
 import * as wxRuntime from '../src/wx.js';
-import { hosts, templateDepth } from '../src/runtime/host.js';
-import { templatesSource } from '../src/build/template.js';
-import { shimMap } from '../src/shims/index.js';
+import { hosts, templateDepth } from '../packages/host-spec/src/host.js';
+import { templatesSource } from '../packages/cli/src/build/template.js';
+import { shimMap } from '../packages/shims/src/shims/index.js';
 import { renderToHTML } from '../src/web.js';
 
 test('every host attribute and event is generated at every WXML depth', () => {
@@ -30,7 +31,7 @@ test('every host attribute and event is generated at every WXML depth', () => {
 });
 
 test('the Web tag mapping explicitly covers every host and renders its mapped element', () => {
-  const path = fileURLToPath(new URL('../src/web/web.ts', import.meta.url));
+  const path = fileURLToPath(new URL('../packages/web/src/web/web.ts', import.meta.url));
   const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
   const declaration = source.statements.filter(ts.isVariableStatement)
     .flatMap((statement) => [...statement.declarationList.declarations])
@@ -64,22 +65,53 @@ test('all runtime value exports have public declarations', () => {
   }
 });
 
-test('API, component and shim layers do not import the React Native facade', () => {
-  const facade = fileURLToPath(new URL('../src/index.ts', import.meta.url));
-  for (const directory of ['apis', 'components', 'shims']) {
-    const base = new URL(`../src/${directory}/`, import.meta.url);
-    for (const filename of readdirSync(base).filter(name => name.endsWith('.ts'))) {
-      const url = new URL(filename, base);
-      const source = ts.createSourceFile(fileURLToPath(url), readFileSync(url, 'utf8'), ts.ScriptTarget.Latest, true);
-      for (const statement of source.statements) {
-        if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
-        const specifier = statement.moduleSpecifier;
-        if (!specifier || !ts.isStringLiteral(specifier) || !specifier.text.startsWith('.')) continue;
-        const target = fileURLToPath(new URL(specifier.text, url)).replace(/\.js$/, '.ts');
-        assert.notEqual(target, facade, `${directory}/${filename} imports the facade`);
+test('workspace imports stay inside their declared acyclic package boundaries', () => {
+  const root = fileURLToPath(new URL('../packages/', import.meta.url));
+  const names = ['host-spec', 'runtime', 'components', 'shims', 'cli', 'web'];
+  const graph = new Map<string, string[]>();
+  for (const name of names) {
+    const directory = join(root, name);
+    const pkg = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+    assert.equal(pkg.name, `@react-native-weapp/${name}`);
+    const dependencies = Object.keys(pkg.dependencies ?? {}).filter(key => key.startsWith('@react-native-weapp/')).map(key => key.slice('@react-native-weapp/'.length));
+    assert.ok(dependencies.every(dependency => names.includes(dependency)), name);
+    graph.set(name, dependencies);
+    let count = 0;
+    function visit(path: string) {
+      for (const entry of readdirSync(path, { withFileTypes: true })) {
+        const file = join(path, entry.name);
+        if (entry.isDirectory()) { visit(file); continue; }
+        if (!entry.name.endsWith('.ts')) continue;
+        count++;
+        const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+        function validate(specifier: ts.Expression | undefined) {
+          if (!specifier || !ts.isStringLiteral(specifier)) return;
+          assert.ok(specifier.text !== 'react-native-weapp' && !specifier.text.startsWith('react-native-weapp/'), `${file} imports the facade`);
+          if (specifier.text.startsWith('.')) {
+            const target = relative(directory, resolve(dirname(file), specifier.text));
+            assert.ok(target !== '..' && !target.startsWith(`..${sep}`) && !isAbsolute(target), `${file} imports outside ${name}`);
+          } else if (specifier.text.startsWith('@react-native-weapp/')) {
+            const target = specifier.text.slice('@react-native-weapp/'.length).split('/')[0];
+            assert.ok(dependencies.includes(target), `${file} imports undeclared package ${target}`);
+          }
+        }
+        function scan(node: ts.Node) {
+          if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) validate(node.moduleSpecifier);
+          if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) validate(node.arguments[0]);
+          ts.forEachChild(node, scan);
+        }
+        scan(source);
       }
     }
+    visit(join(directory, 'src'));
+    assert.ok(count > 0, `${name} has source files`);
   }
+  function check(name: string, stack: Set<string>) {
+    assert.ok(!stack.has(name), `workspace dependency cycle at ${name}`);
+    const next = new Set([...stack, name]);
+    for (const dependency of graph.get(name)!) check(dependency, next);
+  }
+  for (const name of names) check(name, new Set());
 });
 
 test('every registered shim specifier appears in the compatibility table', () => {

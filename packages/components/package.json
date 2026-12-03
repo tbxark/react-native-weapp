@@ -1,0 +1,35 @@
+{
+  "name": "@react-native-weapp/components",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "files": [
+    "dist",
+    "types"
+  ],
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./wx": {
+      "types": "./types/wx.d.ts",
+      "default": "./dist/wx.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@react-native-weapp/host-spec": "workspace:*",
+    "@react-native-weapp/runtime": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "19.3.0"
+  }
+}

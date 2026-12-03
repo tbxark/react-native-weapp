@@ -6,5 +6,5 @@
     "rootDir": "..",
     "types": ["node"]
   },
-  "include": ["./benchmark-*.ts", "./report-compatibility.ts"]
+  "include": ["./benchmark-*.ts", "./report-compatibility.ts", "./build-workspace.ts", "./pack-workspace.ts"]
 }

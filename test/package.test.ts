@@ -10,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { createElement, Fragment, Suspense, useMemo, useState } from 'react';
-import { templateDepth } from '../src/runtime/host.js';
-import { nativeEvent, Pressable } from '../src/components/primitives.js';
-import { mount } from '../src/runtime/renderer.js';
+import { templateDepth } from '../packages/host-spec/src/host.js';
+import { nativeEvent, Pressable } from '../packages/components/src/components/primitives.js';
+import { mount } from '../packages/runtime/src/runtime/renderer.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const dashboard = fileURLToPath(new URL('./fixtures/dashboard.tsx', import.meta.url));
@@ -178,14 +178,21 @@ function press(page?, testID?): any {
   return dispatch(page, testID, 'tap', { x: 10, y: 20 });
 }
 
-test('Expo integration lock records the local package runtime dependencies', async () => {
+test('Expo integration lock records the local package dependency closure', async () => {
   const manifest = JSON.parse(await readFile(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'));
-  const lock = JSON.parse(await readFile(fileURLToPath(new URL('../examples/expo-integration/package-lock.json', import.meta.url)), 'utf8'));
-  const local = lock.packages['node_modules/react-native-weapp'];
-  assert.equal(local.resolved, 'file:../..');
-  assert.deepEqual(local.dependencies, manifest.dependencies);
-  assert.deepEqual(local.peerDependencies, manifest.peerDependencies);
-  assert.equal(local.bin['react-native-weapp'], manifest.bin['react-native-weapp'].replace(/^\.\//, ''));
+  const lock = await readFile(fileURLToPath(new URL('../examples/expo-integration/pnpm-lock.yaml', import.meta.url)), 'utf8');
+  assert.match(lock, /react-native-weapp:\n\s+specifier: file:\.\.\/\.\./);
+  const local = lock.match(/^  react-native-weapp@file:\.\.\/\.\.:\n([\s\S]*?)(?=\n  \S)/m)?.[1];
+  const snapshot = lock.match(/^  react-native-weapp@file:\.\.\/\.\.\([^\n]*:\n([\s\S]*?)(?=\n  \S)/m)?.[1];
+  assert.ok(local && snapshot);
+  for (const name of manifest.bundledDependencies) assert.ok(local.includes(`- '${name}'`), name);
+  for (const [name, version] of Object.entries<string>(manifest.dependencies)) {
+    if (name.startsWith('@react-native-weapp/')) continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(snapshot, new RegExp(`^\\s+(?:'${escaped}'|${escaped}): ${version.replaceAll('.', '\\.')}(?:\\(|$)`, 'm'), name);
+  }
+  assert.match(local, /react: 19\.3\.0/);
+  assert.match(local, /hasBin: true/);
 });
 
 test('packed CLI, public entries and declarations work in a physical copy outside the repository', async (t) => {
@@ -195,11 +202,11 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   const require = createRequire(import.meta.url);
   const original = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   // Packing must not rebuild the shared dist/ while other CLI tests use it.
-  const packed = await run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', cwd], { cwd: root });
-  const [archive] = JSON.parse(packed.stdout);
-  assert.equal(archive.name, 'react-native-weapp');
-  assert.equal(archive.version, original.version);
-  const files = new Set<string>(archive.files.map((file: { path: string }) => file.path));
+  const packed = await run(process.execPath, ['--import', 'tsx', join(root, 'scripts/pack-workspace.ts'), cwd], { cwd: root });
+  const archive = packed.stdout.trim();
+  assert.equal(dirname(await realpath(archive)), await realpath(cwd));
+  const listing = await run('tar', ['-tzf', archive]);
+  const files = new Set<string>(listing.stdout.trim().split('\n').map(file => file.replace(/^package\//, '')));
   for (const path of ['package.json', 'dist/index.js', 'dist/web.js', 'dist/wx.js', 'dist/cli.js', 'types/index.d.ts', 'types/web.d.ts', 'types/wx.d.ts']) {
     assert.ok(files.has(path), `Missing packed entry: ${path}`);
   }
@@ -207,7 +214,7 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
 
   const modules = join(cwd, 'node_modules');
   await mkdir(modules);
-  await run('tar', ['-xzf', join(cwd, archive.filename), '-C', modules]);
+  await run('tar', ['-xzf', archive, '-C', modules]);
   const installed = join(modules, 'react-native-weapp');
   await rename(join(modules, 'package'), installed);
   assert.equal((await lstat(installed)).isSymbolicLink(), false);
@@ -216,6 +223,19 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   assert.deepEqual(manifest.bin, original.bin);
   assert.equal(manifest.types, original.types);
   assert.equal(manifest.peerDependencies.react, original.peerDependencies.react);
+  const internal = ['host-spec', 'runtime', 'components', 'shims', 'cli', 'web'];
+  for (const name of internal) {
+    const scoped = `@react-native-weapp/${name}`;
+    const location = join(installed, 'node_modules', '@react-native-weapp', name);
+    assert.equal((await lstat(location)).isSymbolicLink(), false);
+    const bundled = JSON.parse(await readFile(join(location, 'package.json'), 'utf8'));
+    assert.equal(bundled.name, scoped);
+    assert.equal(bundled.version, manifest.dependencies[scoped]);
+    assert.ok(manifest.bundledDependencies.includes(scoped));
+    for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
+      assert.ok(Object.values<string>(bundled[field] ?? {}).every(range => !range.startsWith('workspace:')), `${scoped} ${field}`);
+    }
+  }
   for (const entry of Object.values<{ types: string; default: string }>(manifest.exports)) {
     assert.ok((await readFile(resolve(installed, entry.types), 'utf8')).length);
     assert.ok((await readFile(resolve(installed, entry.default), 'utf8')).length);
@@ -239,7 +259,9 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   const rootSources = new Map<string, string>();
   const copies: { name: string; source: string; destination: string }[] = [];
   for (const name of ['react', 'react-reconciler', 'scheduler', '@types/react', 'csstype', 'rolldown', '@babel/core', 'babel-plugin-react-compiler']) {
-    const source = await packageManifest(name, require);
+    const from = name === 'scheduler' ? createRequire(require.resolve('react-reconciler/package.json'))
+      : name === 'csstype' ? createRequire(require.resolve('@types/react/package.json')) : require;
+    const source = await packageManifest(name, from);
     rootSources.set(name, source);
     copies.push({ name, source, destination: join(modules, name) });
   }
@@ -273,6 +295,7 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   const probe = `
     import assert from 'node:assert/strict';
     import { realpathSync } from 'node:fs';
+    import { createRequire } from 'node:module';
     import { fileURLToPath } from 'node:url';
     import { sep } from 'node:path';
     import * as rn from 'react-native-weapp';
@@ -284,6 +307,11 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
       .map(name => realpathSync(fileURLToPath(import.meta.resolve(name))));
     const prefix = realpathSync(${JSON.stringify(modules)}) + sep;
     for (const path of paths) assert.ok(path.startsWith(prefix), path);
+    const facadeRequire = createRequire(fileURLToPath(import.meta.resolve('react-native-weapp')));
+    const modulesWithContext = ['@react-native-weapp/components/wx', '@react-native-weapp/web/web/web', '@react-native-weapp/shims/shims/expo-camera', '@react-native-weapp/cli/build/paths'].map(name => facadeRequire.resolve(name));
+    const contexts = modulesWithContext.map(path => realpathSync(createRequire(path).resolve('@react-native-weapp/runtime/runtime/page-context')));
+    assert.equal(new Set(contexts).size, 1);
+    assert.ok(contexts[0].startsWith(realpathSync(${JSON.stringify(installed)}) + sep));
     assert.equal(React.version, ${JSON.stringify(original.peerDependencies.react)});
     assert.equal(rn.Platform.OS, 'weapp');
     assert.equal(rn.Platform.Version, '0');

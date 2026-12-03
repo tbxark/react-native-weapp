@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneElement, createElement, useState } from 'react';
-import { View, Text, Pressable } from '../src/components/primitives.js';
-import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
-import { markStaticIsland } from '../src/runtime/static-islands.js';
-import { diffTree } from '../src/runtime/diff.js';
-import { templatesSource } from '../src/build/template.js';
+import { View, Text, Pressable } from '../packages/components/src/components/primitives.js';
+import { mount, runDiscreteWork } from '../packages/runtime/src/runtime/renderer.js';
+import { markStaticIsland } from '../packages/runtime/src/runtime/static-islands.js';
+import { diffTree } from '../packages/runtime/src/runtime/diff.js';
+import { templatesSource } from '../packages/cli/src/build/template.js';
 
 const shape = {
   version: 1,

@@ -155,6 +155,9 @@ dist
 
 # Local package manager store
 /.pnpm-store/
+/.workspace-build/
+/packages/components/types/
+/packages/web/types/
 
 # Nested clones of upstream repositories in the research sandbox
 /expo-weapp-research/repos/

@@ -33,11 +33,12 @@
     "build:example": "node dist/cli.js weapp.config.mjs",
     "build:components": "node dist/cli.js weapp.components.config.mjs",
     "build:showcase": "node dist/cli.js weapp.showcase.config.mjs",
-    "test": "npm run build && node --import tsx --test test/*.test.ts",
+    "test": "pnpm run build && node --import tsx --test test/*.test.ts",
     "test:types": "tsc --noEmit --strict --module NodeNext --lib ES2022,DOM --jsx react-jsx --ignoreConfig test/types.test.tsx",
-    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "build": "node --import tsx scripts/build-workspace.ts",
+    "pack:facade": "node --import tsx scripts/pack-workspace.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json",
-    "prepare": "npm run build"
+    "prepare": "pnpm run build"
   },
   "peerDependencies": {
     "react": "19.3.0"
@@ -46,7 +47,13 @@
     "@babel/core": "7.29.17",
     "babel-plugin-react-compiler": "1.0.0",
     "react-reconciler": "0.34.0",
-    "rolldown": "1.2.19"
+    "rolldown": "1.2.19",
+    "@react-native-weapp/host-spec": "workspace:*",
+    "@react-native-weapp/runtime": "workspace:*",
+    "@react-native-weapp/components": "workspace:*",
+    "@react-native-weapp/shims": "workspace:*",
+    "@react-native-weapp/cli": "workspace:*",
+    "@react-native-weapp/web": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "20.19.43",
@@ -55,5 +62,14 @@
     "sharp": "0.35.5",
     "tsx": "4.23.15",
     "typescript": "6.0.3"
-  }
+  },
+  "packageManager": "pnpm@12.25.1",
+  "bundledDependencies": [
+    "@react-native-weapp/host-spec",
+    "@react-native-weapp/runtime",
+    "@react-native-weapp/components",
+    "@react-native-weapp/shims",
+    "@react-native-weapp/cli",
+    "@react-native-weapp/web"
+  ]
 }

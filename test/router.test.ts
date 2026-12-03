@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createElement, Suspense, useContext } from 'react';
-import { mount } from '../src/runtime/renderer.js';
-import { scanAppDir } from '../src/router/scan.js';
-import { matchRoute, resolveHref, buildWeappUrl, normalizePath, navigation, setManifest, getManifest } from '../src/router/router.js';
-import { createRouteScreen, currentRoute, pendingParamsStore, RouteContext } from '../src/router/page.js';
+import { mount } from '../packages/runtime/src/runtime/renderer.js';
+import { scanAppDir } from '../packages/cli/src/router/scan.js';
+import { matchRoute, resolveHref, buildWeappUrl, normalizePath, navigation, setManifest, getManifest } from '../packages/runtime/src/router/router.js';
+import { createRouteScreen, currentRoute, pendingParamsStore, RouteContext } from '../packages/runtime/src/router/page.js';
 
 async function appFixture(t?, files?): Promise<any> {
   const cwd = await mkdtemp(join(tmpdir(), 'rnweapp-scan-'));

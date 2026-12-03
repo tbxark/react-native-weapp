@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { Component, createElement, createRef } from 'react';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { createPage } from '../src/runtime/page.js';
-import { templateDepth } from '../src/runtime/host.js';
-import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
-import { Camera, CameraView, PictureRef } from '../src/shims/expo-camera.js';
-import { base64ToBytes } from '../src/shims/base64.js';
-import * as Sharing from '../src/shims/expo-sharing.js';
-import * as WebBrowser from '../src/shims/expo-web-browser.js';
-import * as Notifications from '../src/shims/expo-notifications.js';
-import * as MediaLibrary from '../src/shims/expo-media-library.js';
-import * as LegacyMediaLibrary from '../src/shims/expo-media-library-legacy.js';
+import { createPage } from '../packages/runtime/src/runtime/page.js';
+import { templateDepth } from '../packages/host-spec/src/host.js';
+import { mount, runDiscreteWork } from '../packages/runtime/src/runtime/renderer.js';
+import { Camera, CameraView, PictureRef } from '../packages/shims/src/shims/expo-camera.js';
+import { base64ToBytes } from '../packages/shims/src/shims/base64.js';
+import * as Sharing from '../packages/shims/src/shims/expo-sharing.js';
+import * as WebBrowser from '../packages/shims/src/shims/expo-web-browser.js';
+import * as Notifications from '../packages/shims/src/shims/expo-notifications.js';
+import * as MediaLibrary from '../packages/shims/src/shims/expo-media-library.js';
+import * as LegacyMediaLibrary from '../packages/shims/src/shims/expo-media-library-legacy.js';
 
 function fakeWx(overrides = {}): any {
   const storage = new Map<any, any>();
@@ -240,7 +240,7 @@ test('Web preview cannot invoke wx for media-library permissions or saving', asy
 });
 
 test('expo-clipboard resolves only after native success and reads current plain text', async () => {
-  const clipboard = await import('../src/shims/expo-clipboard.js');
+  const clipboard = await import('../packages/shims/src/shims/expo-clipboard.js');
   const requests: any[] = [];
   await withWx({
     setClipboardData(options) { requests.push(['write', options]); },
@@ -272,7 +272,7 @@ test('expo-clipboard resolves only after native success and reads current plain 
 });
 
 test('expo-clipboard propagates native failures and rejects malformed success data', async () => {
-  const clipboard = await import('../src/shims/expo-clipboard.js');
+  const clipboard = await import('../packages/shims/src/shims/expo-clipboard.js');
   const failure = { errMsg: 'clipboard permission denied' };
   await withWx({
     setClipboardData({ fail }) { fail(failure); },
@@ -296,7 +296,7 @@ test('expo-clipboard propagates native failures and rejects malformed success da
 });
 
 test('expo-clipboard fails closed without native APIs and in Web even when wx exists', async (t) => {
-  const clipboard = await import('../src/shims/expo-clipboard.js');
+  const clipboard = await import('../packages/shims/src/shims/expo-clipboard.js');
   const previousWeb = globalThis.__RN_WEAPP_WEB__;
   t.after(() => {
     if (previousWeb === undefined) delete (globalThis as any).__RN_WEAPP_WEB__;
@@ -320,7 +320,7 @@ test('expo-clipboard fails closed without native APIs and in Web even when wx ex
 });
 
 test('expo-clipboard rejects formats and sensitive writes before accessing the clipboard', async () => {
-  const clipboard = await import('../src/shims/expo-clipboard.js');
+  const clipboard = await import('../packages/shims/src/shims/expo-clipboard.js');
   let accesses = 0;
   await withWx({ getClipboardData() { accesses++; }, setClipboardData() { accesses++; } }, async () => {
     await assert.rejects(clipboard.getStringAsync({ preferredFormat: clipboard.StringFormat.HTML }), /only plain text/);
@@ -332,7 +332,7 @@ test('expo-clipboard rejects formats and sensitive writes before accessing the c
 });
 
 test('expo-clipboard exposes unsupported capabilities without simulating their success', async () => {
-  const clipboard = await import('../src/shims/expo-clipboard.js');
+  const clipboard = await import('../packages/shims/src/shims/expo-clipboard.js');
   assert.deepEqual(clipboard.StringFormat, { PLAIN_TEXT: 'plainText', HTML: 'html' });
   assert.deepEqual(clipboard.ContentType, { PLAIN_TEXT: 'plain-text', HTML: 'html', IMAGE: 'image', URL: 'url' });
   for (const operation of [
@@ -390,7 +390,7 @@ function fakeLocationWx(overrides = {}) {
 }
 
 test('expo-location requests WGS84 with the accuracy threshold and timestamps callback receipt', async (t) => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   assert.deepEqual(location.Accuracy, { Lowest: 1, Low: 2, Balanced: 3, High: 4, Highest: 5, BestForNavigation: 6 });
   let now = 100;
   t.mock.method(Date, 'now', () => now);
@@ -416,7 +416,7 @@ test('expo-location requests WGS84 with the accuracy threshold and timestamps ca
 });
 
 test('expo-location normalizes optional measurements without inventing unsupported fields', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const [native, accuracy, speed] of [
     [{}, null, null],
     [{ horizontalAccuracy: 0, accuracy: 9, speed: 2.5 }, 0, 2.5],
@@ -435,7 +435,7 @@ test('expo-location normalizes optional measurements without inventing unsupport
 });
 
 test('expo-location rejects missing, nonfinite, nonnumeric and out-of-range coordinates', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const result of [
     undefined, null, {}, { latitude: 0 }, { longitude: 0 },
     ...[NaN, Infinity, -Infinity, '0', null, 90.01, -90.01].map((latitude) => ({ latitude, longitude: 0 })),
@@ -448,7 +448,7 @@ test('expo-location rejects missing, nonfinite, nonnumeric and out-of-range coor
 });
 
 test('expo-location preserves native one-shot failures and synchronous throws', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const failure = { errMsg: 'getLocation:fail privacy authorization required', errCode: 102 };
   await withWx({ getLocation({ fail }: any) { queueMicrotask(() => fail(failure)); } }, async () => {
     await assert.rejects(location.getCurrentPositionAsync(), (error) => error === failure);
@@ -460,7 +460,7 @@ test('expo-location preserves native one-shot failures and synchronous throws', 
 });
 
 test('expo-location validates accuracy and rejects unsupported options before native access', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   let accesses = 0;
   const native = fakeLocationWx({ getLocation() { accesses++; }, startLocationUpdate() { accesses++; } });
   await withWx(native.api, async () => {
@@ -483,7 +483,7 @@ test('expo-location validates accuracy and rejects unsupported options before na
 });
 
 test('expo-location queries actual foreground permission states without caching', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const requests: any[] = [];
   await withWx({ getSetting(options: any) { requests.push(options); } }, async () => {
     for (const [value, status, granted, canAskAgain] of [
@@ -501,7 +501,7 @@ test('expo-location queries actual foreground permission states without caching'
 });
 
 test('expo-location does not authorize already granted or refused foreground permission', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const granted of [true, false]) {
     let queries = 0;
     let authorizations = 0;
@@ -517,7 +517,7 @@ test('expo-location does not authorize already granted or refused foreground per
 });
 
 test('expo-location authorizes only undetermined permission and verifies native success', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const queries: any[] = [];
   const authorizations: any[] = [];
   await withWx({ getSetting(options: any) { queries.push(options); }, authorize(options: any) { authorizations.push(options); } }, async () => {
@@ -540,7 +540,7 @@ test('expo-location authorizes only undetermined permission and verifies native 
 });
 
 test('expo-location rejects authorize success that leaves permission undetermined or denied', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const authSetting of [{}, { 'scope.userLocation': false }]) {
     let queries = 0;
     let authorizations = 0;
@@ -556,7 +556,7 @@ test('expo-location rejects authorize success that leaves permission undetermine
 });
 
 test('expo-location preserves query, authorization and verification failures rather than fabricating denial', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const stage of ['query', 'initial', 'authorize', 'verify']) {
     for (const sync of [false, true]) {
       const failure = sync ? new Error(`${stage}: native configuration threw`) : { errMsg: `${stage}: privacy agreement missing`, errCode: 200 };
@@ -587,7 +587,7 @@ test('expo-location preserves query, authorization and verification failures rat
 });
 
 test('expo-location rejects missing or malformed authorization settings, not just missing scope', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const result of [undefined, null, {}, { authSetting: null }, { authSetting: [] }, { authSetting: 'yes' }, ...['true', 1, null].map((value) => ({ authSetting: { 'scope.userLocation': value } }))]) {
     let authorizations = 0;
     await withWx({
@@ -602,7 +602,7 @@ test('expo-location rejects missing or malformed authorization settings, not jus
 });
 
 test('expo-location fails closed without wx or each required native capability', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const operations = [
     () => location.getCurrentPositionAsync(), () => location.getForegroundPermissionsAsync(),
     () => location.requestForegroundPermissionsAsync(), () => location.hasServicesEnabledAsync(),
@@ -628,7 +628,7 @@ test('expo-location fails closed without wx or each required native capability',
 });
 
 test('expo-location Web guard denies native operations even with injected wx', async (t) => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const previousWeb = globalThis.__RN_WEAPP_WEB__;
   t.after(() => {
     if (previousWeb === undefined) delete (globalThis as any).__RN_WEAPP_WEB__;
@@ -652,7 +652,7 @@ test('expo-location Web guard denies native operations even with injected wx', a
 });
 
 test('expo-location services availability uses only actual boolean system state', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   let enabled = true;
   let queries = 0;
   await withWx({ getSystemSetting() { queries++; return { locationEnabled: enabled }; } }, async () => {
@@ -673,7 +673,7 @@ test('expo-location services availability uses only actual boolean system state'
 });
 
 test('expo-location exposes unsupported APIs as coded failures and background availability as false', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   let callbacks = 0;
   for (const api of [undefined, fakeLocationWx().api]) {
     await withWx(api, async () => {
@@ -694,7 +694,7 @@ test('expo-location exposes unsupported APIs as coded failures and background av
 });
 
 test('expo-location watchers share WGS84 reads, coalesce inflight triggers and use highest accuracy', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const native = fakeLocationWx();
   const lowResults: any[] = [];
   const highResults: any[] = [];
@@ -739,7 +739,7 @@ test('expo-location watchers share WGS84 reads, coalesce inflight triggers and u
 });
 
 test('expo-location removal is immediate and refcounted with callback-specific foreign-safe cleanup', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const native = fakeLocationWx();
   const foreignChanges: any[] = [];
   const foreignErrors: any[] = [];
@@ -798,7 +798,7 @@ test('expo-location removal is immediate and refcounted with callback-specific f
 });
 
 test('expo-location serializes restart behind completion of the last watcher stop', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const native = fakeLocationWx();
   await withWx(native.api, async () => {
     const firstPending = location.watchPositionAsync({}, () => {});
@@ -830,7 +830,7 @@ test('expo-location serializes restart behind completion of the last watcher sto
 });
 
 test('expo-location start failure unregisters listeners and allows a queued watcher to retry', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const native = fakeLocationWx();
   const failure = { errMsg: 'startLocationUpdate:fail permission denied' };
   await withWx(native.api, async () => {
@@ -864,7 +864,7 @@ test('expo-location start failure unregisters listeners and allows a queued watc
 });
 
 test('expo-location synchronous start throws preserve identity and do not poison retry', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const failure = new Error('native start configuration threw');
   let broken = true;
   const native = fakeLocationWx({ startLocationUpdate({ success }: any) { if (broken) throw failure; queueMicrotask(() => success()); } });
@@ -885,7 +885,7 @@ test('expo-location synchronous start throws preserve identity and do not poison
 });
 
 test('expo-location failed stops report errors and retain started ownership until a successful retry', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const sync of [false, true]) {
     const failure = sync ? new Error('native stop threw') : { errMsg: 'stopLocationUpdate:fail busy' };
     let broken = true;
@@ -928,7 +928,7 @@ test('expo-location failed stops report errors and retain started ownership unti
 });
 
 test('expo-location watcher errors are strings and failed WGS84 reads recover without raw fixes', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const native = fakeLocationWx();
   const reports: string[] = [];
   const results: any[] = [];
@@ -969,7 +969,7 @@ test('expo-location watcher errors are strings and failed WGS84 reads recover wi
 });
 
 test('expo-location stale inflight success and failure cannot reach removed or replacement watchers', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const fail of [false, true]) {
     const native = fakeLocationWx();
     const oldResults: any[] = [];
@@ -1009,7 +1009,7 @@ test('expo-location stale inflight success and failure cannot reach removed or r
 });
 
 test('expo-location sessions are isolated per wx object, including reads after global wx changes', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const firstNative = fakeLocationWx();
   const secondNative = fakeLocationWx();
   await withWx(firstNative.api, async () => {
@@ -1042,7 +1042,7 @@ test('expo-location sessions are isolated per wx object, including reads after g
 });
 
 test('expo-location foreground hook defaults to querying and exposes stable request/get callbacks', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   let granted: boolean | undefined;
   let queries = 0;
   let authorizations = 0;
@@ -1087,7 +1087,7 @@ test('expo-location foreground hook defaults to querying and exposes stable requ
 });
 
 test('expo-location foreground hook honors disabled queries and request-on-mount options', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const requestOnMount of [false, true]) {
     let granted = false;
     let queries = 0;
@@ -1127,7 +1127,7 @@ test('expo-location foreground hook honors disabled queries and request-on-mount
 });
 
 test('expo-location automatic permission failure reaches the error boundary without invented permission', async (t) => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const failure = new Error('getSetting:fail privacy declaration missing');
   const logs: unknown[] = [];
   const caught: unknown[] = [];
@@ -1157,7 +1157,7 @@ test('expo-location automatic permission failure reaches the error boundary with
 });
 
 test('expo-location foreground hook ignores a pending query after unmount', async () => {
-  const location = await import('../src/shims/expo-location.js');
+  const location = await import('../packages/shims/src/shims/expo-location.js');
   const requests: any[] = [];
   let renders = 0;
   function Probe() { renders++; location.useForegroundPermissions(); return null; }
@@ -1178,7 +1178,7 @@ test('expo-location foreground hook ignores a pending query after unmount', asyn
 });
 
 test('expo-asset resolves module shapes and useAssets', async () => {
-  const { Asset, useAssets }: any = await import('../src/shims/expo-asset.js');
+  const { Asset, useAssets }: any = await import('../packages/shims/src/shims/expo-asset.js');
   assert.equal(Asset.fromModule('https://x/a.png').uri, 'https://x/a.png');
   assert.equal(Asset.fromModule({ uri: 'u' }).localUri, 'u');
   assert.equal(Asset.fromModule({ uri: 'u.png', width: 20, height: 10 }).width, 20);
@@ -1194,7 +1194,7 @@ test('expo-asset resolves module shapes and useAssets', async () => {
 });
 
 test('expo-asset shares pending downloads and retries after HTTP and platform failures', async () => {
-  const { Asset }: any = await import('../src/shims/expo-asset.js');
+  const { Asset }: any = await import('../packages/shims/src/shims/expo-asset.js');
   const requests: any[] = [];
   const uri = 'https://example.test/a.png?variant=small';
   await withWx({ downloadFile: (request) => requests.push(request) }, async () => {
@@ -1235,7 +1235,7 @@ test('expo-asset shares pending downloads and retries after HTTP and platform fa
 });
 
 test('expo-font shares pending loads and retries a failed WeChat font', async () => {
-  const font: any = await import('../src/shims/expo-font.js');
+  const font: any = await import('../packages/shims/src/shims/expo-font.js');
   const wx = fakeWx({ loadFontFace(options) { (this as any).calls.push(options); } });
   await withWx(wx, async () => {
     const first = font.loadAsync({ Nunito: 'https://fonts/x.ttf' });
@@ -1268,7 +1268,7 @@ test('expo-font shares pending loads and retries a failed WeChat font', async ()
 });
 
 test('expo-font useFonts reports a host error without marking the font loaded', async (t) => {
-  const { useFonts, isLoaded }: any = await import('../src/shims/expo-font.js');
+  const { useFonts, isLoaded }: any = await import('../packages/shims/src/shims/expo-font.js');
   const fontMap = { HookFont: 'https://fonts/x.ttf' };
   const wx = fakeWx({ loadFontFace({ fail }) { fail({ errMsg: 'invalid font' }); } });
   let state;
@@ -1289,7 +1289,7 @@ test('expo-font useFonts reports a host error without marking the font loaded', 
 });
 
 test('expo-font adds successful browser font faces and unloads its own registrations', async (t) => {
-  const font: any = await import('../src/shims/expo-font.js');
+  const font: any = await import('../packages/shims/src/shims/expo-font.js');
   const external = { family: 'External' };
   const fonts: any = new Set([external]);
   const previousDocument = globalThis.document;
@@ -1331,7 +1331,7 @@ test('expo-font adds successful browser font faces and unloads its own registrat
 });
 
 test('expo-haptics maps feedback to wx vibration calls', async () => {
-  const haptics: any = await import('../src/shims/expo-haptics.js');
+  const haptics: any = await import('../packages/shims/src/shims/expo-haptics.js');
   const wx = fakeWx();
   await withWx(wx, async () => {
     await haptics.impactAsync(haptics.ImpactFeedbackStyle.Soft);
@@ -1346,7 +1346,7 @@ test('expo-haptics maps feedback to wx vibration calls', async () => {
 });
 
 test('expo-localization derives tags and calendar', async () => {
-  const loc: any = await import('../src/shims/expo-localization.js');
+  const loc: any = await import('../packages/shims/src/shims/expo-localization.js');
   await withWx(fakeWx(), async () => {
     const [locale] = loc.getLocales();
     assert.equal(locale.languageTag, 'zh-CN');
@@ -1360,7 +1360,7 @@ test('expo-localization derives tags and calendar', async () => {
 });
 
 test('expo-status-bar sets navigation bar colors and skips pure auto', async () => {
-  const bar: any = await import('../src/shims/expo-status-bar.js');
+  const bar: any = await import('../packages/shims/src/shims/expo-status-bar.js');
   const wx = fakeWx();
   withWx(wx, () => {
     bar.setStatusBarStyle('light');
@@ -1374,7 +1374,7 @@ test('expo-status-bar sets navigation bar colors and skips pure auto', async () 
 });
 
 test('expo-system-ui remembers and applies background color', async () => {
-  const ui: any = await import('../src/shims/expo-system-ui.js');
+  const ui: any = await import('../packages/shims/src/shims/expo-system-ui.js');
   const wx = fakeWx();
   await withWx(wx, async () => {
     await ui.setBackgroundColorAsync('#123456');
@@ -1384,7 +1384,7 @@ test('expo-system-ui remembers and applies background color', async () => {
 });
 
 test('expo-linear-gradient computes css angles for directions', async () => {
-  const { LinearGradient }: any = await import('../src/shims/expo-linear-gradient.js');
+  const { LinearGradient }: any = await import('../packages/shims/src/shims/expo-linear-gradient.js');
   const gradientOf = (props) => mountTree((createElement as any)(LinearGradient, { colors: ['#000', '#fff'], testID: 'g', ...props }))[0].style;
   assert.match(gradientOf({}), /linear-gradient\(180deg, #000 0%, #fff 100%\)/);
   assert.match(gradientOf({ start: { x: 0, y: 0 }, end: { x: 1, y: 0 } }), /linear-gradient\(90deg/);
@@ -1395,7 +1395,7 @@ test('expo-linear-gradient computes css angles for directions', async () => {
 });
 
 test('expo-image maps contentFit and reshapes onLoad', async () => {
-  const { Image }: any = await import('../src/shims/expo-image.js');
+  const { Image }: any = await import('../packages/shims/src/shims/expo-image.js');
   let loaded;
   const tree = mountTree((createElement as any)(Image, {
     testID: 'img', source: { uri: 'https://x/y.png' }, contentFit: 'fill',
@@ -1411,7 +1411,7 @@ test('expo-image maps contentFit and reshapes onLoad', async () => {
 });
 
 test('expo-image-picker preserves successful selections, genuine cancellation and native failure identity', async () => {
-  const picker: any = await import('../src/shims/expo-image-picker.js');
+  const picker: any = await import('../packages/shims/src/shims/expo-image-picker.js');
   const failure = { errMsg: 'chooseMedia:fail boom' };
   const scenarios = {
     success: (options) => options.success({ tempFiles: [{ tempFilePath: '/tmp/a.jpg', size: 10, fileType: 'image' }] }),
@@ -1437,7 +1437,7 @@ test('expo-image-picker preserves successful selections, genuine cancellation an
   await assert.rejects(withoutWx(() => picker.launchImageLibraryAsync()), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
 });
 test('expo-image-picker maps modern media types and preserves video dimensions', async () => {
-  const picker: any = await import('../src/shims/expo-image-picker.js');
+  const picker: any = await import('../packages/shims/src/shims/expo-image-picker.js');
   for (const [mediaTypes, expected] of [
     [['videos'], ['video']],
     [['images'], ['image']],
@@ -1467,7 +1467,7 @@ test('expo-image-picker maps modern media types and preserves video dimensions',
   });
 });
 test('expo-image-picker camera capture passes facing and explicit video duration without claiming unknown units', async () => {
-  const picker = await import('../src/shims/expo-image-picker.js');
+  const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   const requests: any[] = [];
   await withWx({ chooseMedia(options: any) { requests.push(options); } }, async () => {
     const photo = picker.launchCameraAsync({ cameraType: picker.CameraType.front });
@@ -1487,7 +1487,7 @@ test('expo-image-picker camera capture passes facing and explicit video duration
 });
 
 test('expo-image-picker permission responses combine fresh scope and OS camera settings', async () => {
-  const picker = await import('../src/shims/expo-image-picker.js');
+  const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   for (const [scope, system, status] of [
     [undefined, 'authorized', 'undetermined'], [undefined, 'not determined', 'undetermined'],
     [false, 'authorized', 'denied'], [true, 'authorized', 'granted'],
@@ -1513,7 +1513,7 @@ test('expo-image-picker permission responses combine fresh scope and OS camera s
 });
 
 test('expo-image-picker camera requests verify scope and do not invent OS authorization or hide failures', async () => {
-  const picker = await import('../src/shims/expo-image-picker.js');
+  const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   for (const system of ['authorized', 'not determined']) {
     let granted = false;
     const scopes: string[] = [];
@@ -1546,7 +1546,7 @@ test('expo-image-picker camera requests verify scope and do not invent OS author
 });
 
 test('expo-image-picker distinguishes write-only album scopes from unavailable library read access', async () => {
-  const picker = await import('../src/shims/expo-image-picker.js');
+  const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   let granted = false;
   const scopes: string[] = [];
   let queries = 0;
@@ -1566,7 +1566,7 @@ test('expo-image-picker distinguishes write-only album scopes from unavailable l
 });
 
 test('expo-image-picker selection limits use native capabilities and mixed selection never silently degrades', async () => {
-  const picker = await import('../src/shims/expo-image-picker.js');
+  const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   for (const [version, maximum] of [['2.10.0', 9], ['2.25.0', 20], ['3.0.0', 20]] as const) {
     const requests: any[] = [];
     await withWx({ getAppBaseInfo: () => ({ SDKVersion: version }), chooseMedia(options: any) { requests.push(options); options.success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/image', fileType: 'image' }] }); } }, async () => {
@@ -1581,7 +1581,7 @@ test('expo-image-picker selection limits use native capabilities and mixed selec
 });
 
 test('expo-image-picker rejects unsupported options and unbounded camera video before opening the chooser', async () => {
-  const picker = await import('../src/shims/expo-image-picker.js');
+  const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   let calls = 0;
   await withWx({ chooseMedia() { calls++; } }, async () => {
     for (const options of [{ allowsEditing: true }, { aspect: [4, 3] }, { quality: 0.5 }, { base64: true }, { exif: true }, { orderedSelection: true }, { videoQuality: 0 }, { videoExportPreset: 0 }, { legacy: true }, { mediaTypes: ['livePhotos'] }]) {
@@ -1597,7 +1597,7 @@ test('expo-image-picker rejects unsupported options and unbounded camera video b
 });
 
 test('expo-image-picker only normalizes genuine cancellation and rejects malformed native selections', async () => {
-  const picker = await import('../src/shims/expo-image-picker.js');
+  const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   for (const failure of [{ errno: 3, errMsg: 'chooseMedia:fail cancel' }, { errno: 103, errMsg: 'privacy authorization canceled' }, { errMsg: 'chooseMedia:fail authorization cancel' }]) {
     await withWx({ chooseMedia({ fail }: any) { fail(failure); } }, async () => { await assert.rejects(picker.launchImageLibraryAsync(), (error) => error === failure); });
   }
@@ -1613,7 +1613,7 @@ test('expo-image-picker only normalizes genuine cancellation and rejects malform
 });
 
 test('expo-image-picker guards Web before all injected wx access and exposes exact runtime enum values', async (t) => {
-  const picker = await import('../src/shims/expo-image-picker.js');
+  const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   const previousWeb = globalThis.__RN_WEAPP_WEB__;
   t.after(() => { if (previousWeb === undefined) delete (globalThis as any).__RN_WEAPP_WEB__; else globalThis.__RN_WEAPP_WEB__ = previousWeb; });
   globalThis.__RN_WEAPP_WEB__ = true;
@@ -2316,7 +2316,7 @@ test('expo-camera rejects unsupported native libraries/capabilities and unavaila
 test('expo-camera Web compile constant true rejects before injected wx access even with a false runtime flag', async (t) => {
   const { rolldown } = await import('rolldown');
   const bundle = await rolldown({
-    input: new URL('../src/shims/expo-camera.ts', import.meta.url).pathname,
+    input: new URL('../packages/shims/src/shims/expo-camera.ts', import.meta.url).pathname,
     external: ['react'],
     transform: { define: { __RN_WEAPP_WEB__: 'true' } },
   });
@@ -2431,7 +2431,7 @@ function BufferlessBase64(text?): any {
 }
 
 test('expo-file-system File Directory Paths flows over wx fs', async () => {
-  const mod: any = await import('../src/shims/expo-file-system.js');
+  const mod: any = await import('../packages/shims/src/shims/expo-file-system.js');
   const manager = fakeFileSystem();
   const wx = fakeWx({ getFileSystemManager: () => manager });
   await withWx(wx, async () => {
@@ -2493,7 +2493,7 @@ test('expo-file-system File Directory Paths flows over wx fs', async () => {
 });
 
 test('directory copy and move reject overlapping paths before creating anything', async (t) => {
-  const { Directory, Paths }: any = await import('../src/shims/expo-file-system.js');
+  const { Directory, Paths }: any = await import('../packages/shims/src/shims/expo-file-system.js');
   const manager = fakeFileSystem();
   await withWx(fakeWx({ getFileSystemManager: () => manager }), () => {
     const source = new Directory(Paths.document, 'source');
@@ -2518,7 +2518,7 @@ test('directory copy and move reject overlapping paths before creating anything'
 });
 
 test('directory copy preserves a nested tree in a sibling directory', async () => {
-  const { Directory, File, Paths }: any = await import('../src/shims/expo-file-system.js');
+  const { Directory, File, Paths }: any = await import('../packages/shims/src/shims/expo-file-system.js');
   const manager = fakeFileSystem();
   await withWx(fakeWx({ getFileSystemManager: () => manager }), () => {
     const source = new Directory(Paths.document, 'source');
@@ -2531,7 +2531,7 @@ test('directory copy preserves a nested tree in a sibling directory', async () =
 });
 
 test('expo-file-system async APIs reject filesystem errors without throwing synchronously', async () => {
-  const mod: any = await import('../src/shims/expo-file-system.js');
+  const mod: any = await import('../packages/shims/src/shims/expo-file-system.js');
   const failure = new Error('filesystem unavailable');
   const cases: any[] = [
     ['readFileSync', () => new mod.File('wxfile://usr/file').text()],
@@ -2566,7 +2566,7 @@ test('expo-file-system async APIs reject filesystem errors without throwing sync
 });
 
 test('expo-image-manipulator renders geometry through a fake canvas', async () => {
-  const { ImageManipulator, manipulateAsync, SaveFormat }: any = await import('../src/shims/expo-image-manipulator.js');
+  const { ImageManipulator, manipulateAsync, SaveFormat }: any = await import('../packages/shims/src/shims/expo-image-manipulator.js');
   const drawn: any[] = [];
   const files = new Map<any, any>();
   const fakeCanvas = {
@@ -2610,7 +2610,7 @@ test('expo-image-manipulator renders geometry through a fake canvas', async () =
 });
 
 test('expo-secure-store fails closed without touching wx or memory', async () => {
-  const secure: any = await import('../src/shims/expo-secure-store.js');
+  const secure: any = await import('../packages/shims/src/shims/expo-secure-store.js');
   const key = '__secure_store_no_backend_probe__';
   const prefixedKey = `rnw-secure:${key}`;
   const storageCalls: any[] = [];
@@ -2648,7 +2648,7 @@ test('expo-secure-store fails closed without touching wx or memory', async () =>
 });
 
 test('async-storage keeps its namespace and storage semantics', async () => {
-  const asyncStorage: any = (await import('../src/shims/async-storage.js')).default;
+  const asyncStorage: any = (await import('../packages/shims/src/shims/async-storage.js')).default;
   const wx = fakeWx();
   await withWx(wx, async () => {
     wx.setStorageSync('native-key', 'native-value');
@@ -2675,7 +2675,7 @@ test('async-storage keeps its namespace and storage semantics', async () => {
 });
 
 test('async-storage returns rejected promises and invokes callbacks when WeChat storage fails', async () => {
-  const storage: any = (await import('../src/shims/async-storage.js')).default;
+  const storage: any = (await import('../packages/shims/src/shims/async-storage.js')).default;
   const cases = [
     ['getStorageSync', (callback) => storage.getItem('k', callback)],
     ['setStorageSync', (callback) => storage.setItem('k', 'v', callback)],
@@ -2709,7 +2709,7 @@ test('async-storage returns rejected promises and invokes callbacks when WeChat 
 });
 
 test('async-storage recursively merges objects and replaces arrays', async () => {
-  const storage: any = (await import('../src/shims/async-storage.js')).default;
+  const storage: any = (await import('../packages/shims/src/shims/async-storage.js')).default;
   await withWx(fakeWx(), async () => {
     await storage.setItem('profile', JSON.stringify({
       user: { name: 'Ada', settings: { theme: 'dark', language: 'en' }, roles: ['reader', 'admin'], nullable: { old: true } },
@@ -2759,7 +2759,7 @@ test('async-storage recursively merges objects and replaces arrays', async () =>
 });
 
 test('async-storage merges attack keys as data without polluting prototypes', async () => {
-  const storage: any = (await import('../src/shims/async-storage.js')).default;
+  const storage: any = (await import('../packages/shims/src/shims/async-storage.js')).default;
   const poisonKeys = ['__rnwRootPolluted__', '__rnwNestedPolluted__', '__rnwConstructorPolluted__', '__rnwNestedConstructorPolluted__'];
   const originalDescriptors = poisonKeys.map((key) => Object.getOwnPropertyDescriptor(Object.prototype, key));
   try {
@@ -2784,7 +2784,7 @@ test('async-storage merges attack keys as data without polluting prototypes', as
 });
 
 test('async-storage memory fallback unwraps persisted values', async () => {
-  const storage: any = (await import('../src/shims/async-storage.js')).default;
+  const storage: any = (await import('../packages/shims/src/shims/async-storage.js')).default;
   const previous = globalThis.wx;
   delete globalThis.wx;
   try {
@@ -2804,7 +2804,7 @@ test('async-storage memory fallback unwraps persisted values', async () => {
 });
 
 test('safe-area-context applies insets as padding and exposes hooks', async () => {
-  const sac: any = await import('../src/shims/safe-area-context.js');
+  const sac: any = await import('../packages/shims/src/shims/safe-area-context.js');
   const wx = fakeWx();
   await withWx(wx, async () => {
     function Probe(): any {
@@ -2821,7 +2821,7 @@ test('safe-area-context applies insets as padding and exposes hooks', async () =
 });
 
 test('SafeAreaProvider seeds its first render then reports live Mini Program metrics', { timeout: 5000 }, async () => {
-  const { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets }: any = await import('../src/shims/safe-area-context.js');
+  const { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets }: any = await import('../packages/shims/src/shims/safe-area-context.js');
   const seed = { frame: { x: 0, y: 0, width: 100, height: 200 }, insets: { top: 0, right: 0, bottom: 8, left: 0 } };
   let info = { windowWidth: 390, windowHeight: 800, screenHeight: 844, safeArea: { right: 390, bottom: 810, left: 0 } };
   const subscriptions = new Set<any>();
@@ -2858,7 +2858,7 @@ test('SafeAreaProvider seeds its first render then reports live Mini Program met
 });
 
 test('react-native-svg serializes elements to a data uri', async () => {
-  const svg: any = await import('../src/shims/svg.js');
+  const svg: any = await import('../packages/shims/src/shims/svg.js');
   const { forwardRef }: any = await import('react');
   const IconInner = forwardRef(function Icon({ color = 'currentColor', size = 24, strokeWidth = 2 }, ref?): any {
     return (createElement as any)(svg.G, null,
@@ -2878,7 +2878,7 @@ test('react-native-svg serializes elements to a data uri', async () => {
 });
 
 test('expo-linking preserves query delimiters and fragment placement', async () => {
-  const { createURL, parse }: any = await import('../src/shims/expo-linking.js');
+  const { createURL, parse }: any = await import('../packages/shims/src/shims/expo-linking.js');
   const url = createURL('/pets/1?source=a=b#details', { queryParams: { next: 'x?y=z', skip: null } });
   assert.equal(url, 'weapp:///pets/1?source=a=b&next=x%3Fy%3Dz#details');
   assert.deepEqual(parse(url), {
@@ -2890,9 +2890,9 @@ test('expo-linking preserves query delimiters and fragment placement', async () 
 });
 
 test('gesture-handler, screens and linking expose their compatibility surfaces', async () => {
-  const gh: any = await import('../src/shims/gesture-handler.js');
-  const screens: any = await import('../src/shims/screens.js');
-  const linking: any = await import('../src/shims/expo-linking.js');
+  const gh: any = await import('../packages/shims/src/shims/gesture-handler.js');
+  const screens: any = await import('../packages/shims/src/shims/screens.js');
+  const linking: any = await import('../packages/shims/src/shims/expo-linking.js');
   const rn = await import('../src/index.js');
   for (const name of ['FlatList', 'ScrollView', 'Switch', 'TextInput', 'TouchableHighlight', 'TouchableNativeFeedback', 'TouchableOpacity', 'TouchableWithoutFeedback'] as const) {
     assert.equal(gh[name], rn[name], `${name} retains facade identity`);
@@ -2908,7 +2908,7 @@ test('gesture-handler, screens and linking expose their compatibility surfaces',
 });
 
 test('DateTimePicker translates local time selection and cancellation', async () => {
-  const { default: DateTimePicker }: any = await import('../src/shims/datetimepicker.js');
+  const { default: DateTimePicker }: any = await import('../packages/shims/src/shims/datetimepicker.js');
   const value = new Date(2025, 4, 10, 9, 8, 7);
   const calls: any[] = [];
   let tree;
@@ -3011,8 +3011,8 @@ async function audioMicrotasks() {
 }
 
 test('AV and SDK video root exports preserve legacy enum values without exporting a runtime SDK type', async () => {
-  const av = await import('../src/shims/expo-av.js');
-  const video = await import('../src/shims/expo-video.js');
+  const av = await import('../packages/shims/src/shims/expo-av.js');
+  const video = await import('../packages/shims/src/shims/expo-video.js');
   assert.deepEqual(av.ResizeMode, { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'stretch' });
   assert.deepEqual(av.VideoFullscreenUpdate, { PLAYER_WILL_PRESENT: 0, PLAYER_DID_PRESENT: 1, PLAYER_WILL_DISMISS: 2, PLAYER_DID_DISMISS: 3 });
   assert.equal(typeof av.Audio.Sound.createAsync, 'function');
@@ -3022,7 +3022,7 @@ test('AV and SDK video root exports preserve legacy enum values without exportin
 });
 
 test('expo-av audio repeated play and pause return actual existing state without duplicate native events', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
@@ -3044,7 +3044,7 @@ test('expo-av audio repeated play and pause return actual existing state without
 });
 
 test('expo-av audio accepts a remote URI when the Mini Program has no global URL constructor', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'URL');
   Object.defineProperty(globalThis, 'URL', { configurable: true, value: undefined });
   try {
@@ -3061,7 +3061,7 @@ test('expo-av audio accepts a remote URI when the Mini Program has no global URL
 });
 
 test('expo-av audio initial status and createAsync wait for actual canplay, not src assignment', async () => {
-  const module = await import('../src/shims/expo-av-audio.js');
+  const module = await import('../packages/shims/src/shims/expo-av-audio.js');
   assert.equal(module.Audio.Sound, module.Sound);
   assert.equal(module.default, module.Audio);
   const native = fakeAudioWx();
@@ -3102,7 +3102,7 @@ test('expo-av audio initial status and createAsync wait for actual canplay, not 
 });
 
 test('expo-av audio play pause stop and seek resolve only their matching native events', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
@@ -3135,7 +3135,7 @@ test('expo-av audio play pause stop and seek resolve only their matching native 
 });
 
 test('expo-av audio status uses native waiting/time/ended state and finish is callback-only once', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
@@ -3171,7 +3171,7 @@ test('expo-av audio status uses native waiting/time/ended state and finish is ca
 });
 
 test('expo-av audio serializes multi-step status within one command and rejects overlaps', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
@@ -3205,7 +3205,7 @@ test('expo-av audio serializes multi-step status within one command and rejects 
 });
 
 test('expo-av audio replay and playFromPosition wait for seeked then play', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
@@ -3230,7 +3230,7 @@ test('expo-av audio replay and playFromPosition wait for seeked then play', asyn
 });
 
 test('expo-av audio muted volume is separate from the native zero and restores the latest volume', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native, 'assets/audio.mp3', { volume: 0.7 });
@@ -3260,7 +3260,7 @@ test('expo-av audio muted volume is separate from the native zero and restores t
 });
 
 test('expo-av audio validates full status and finite boundaries before any native side effects', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
@@ -3297,7 +3297,7 @@ test('expo-av audio validates full status and finite boundaries before any nativ
 });
 
 test('expo-av audio rate requires actual SDK 2.11 and Android 6 or iOS capabilities', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   for (const options of [
     { sdk: '2.10.99' }, { sdk: 'invalid' }, { sdk: 3 }, { system: 'Android 5.1' },
     { system: 'Android unknown' }, { system: 'iOS 18' }, { platform: 'devtools' },
@@ -3337,8 +3337,8 @@ test('expo-av audio rate requires actual SDK 2.11 and Android 6 or iOS capabilit
 });
 
 test('expo-av audio sources require real validated URI assets and reject headers DRM and unresolved downloads', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
-  const { Asset } = await import('../src/shims/expo-asset.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
+  const { Asset } = await import('../packages/shims/src/shims/expo-asset.js');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     for (const source of [42, NaN, { uri: 'audio.mp3', headers: {} }, { uri: 'audio.mp3', drm: false }, { uri: 'audio.mp3', overrideFileExtensionAndroid: 'mp3' }, { uri: 'https://example.test/audio.mp3', localUri: null }, { uri: 'audio.mp3', localUri: 'https://example.test/fake-local.mp3' }, 'data:audio/mp3;base64,eA==', 'blob:audio', 'javascript:alert(1)']) {
@@ -3371,7 +3371,7 @@ test('expo-av audio sources require real validated URI assets and reject headers
 });
 
 test('expo-av audio unload cancels pending load and native commands, removes exact listeners and ignores stale generations', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const native = fakeAudioWx({
     off(_context, event, callback) { callback(event === 'Error' ? { errMsg: 'stale off error' } : undefined); },
     destroy(context) { for (const [event, callback] of context.registered) callback(event === 'Error' ? { errMsg: 'stale destroy error' } : undefined); },
@@ -3420,7 +3420,7 @@ test('expo-av audio unload cancels pending load and native commands, removes exa
 });
 
 test('expo-av audio unload after seeked cancels composite continuation before a later play', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
@@ -3439,7 +3439,7 @@ test('expo-av audio unload after seeked cancels composite continuation before a 
 });
 
 test('expo-av audio native source and playback errors preserve identity, report fatal status and destroy', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   for (const duringLoad of [true, false]) {
     const native = fakeAudioWx();
     await withWx(native.api, async () => {
@@ -3477,7 +3477,7 @@ test('expo-av audio native source and playback errors preserve identity, report 
 });
 
 test('expo-av audio synchronous source command and registration throws retain identity and release the context', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const failure = new Error('native threw');
   for (const options of [
     { write(_context, property) { if (property === 'src') throw failure; } },
@@ -3505,7 +3505,7 @@ test('expo-av audio synchronous source command and registration throws retain id
 });
 
 test('expo-av audio unload continues off cleanup after throws and preserves the first cleanup failure', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const failure = { errMsg: 'offPlay failed' };
   const native = fakeAudioWx({
     off(_context, event, callback) { callback(); if (event === 'Play') throw failure; },
@@ -3525,7 +3525,7 @@ test('expo-av audio unload continues off cleanup after throws and preserves the 
 });
 
 test('expo-av audio progress intervals only throttle native time events and never fabricate updates', async (t) => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   let now = 1000;
   const previousNow = Date.now;
   Date.now = () => now;
@@ -3567,7 +3567,7 @@ test('expo-av audio progress intervals only throttle native time events and neve
 });
 
 test('expo-av audio missing native contexts properties and every event capability fail closed', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   for (const api of [undefined, {}, { createInnerAudioContext: true }, { createInnerAudioContext: () => undefined }, { createInnerAudioContext: () => 42 }]) {
     await withWx(api, async () => { await assert.rejects(new Sound().loadAsync('audio.mp3'), { code: 'ERR_AV_UNAVAILABLE' }); });
   }
@@ -3594,7 +3594,7 @@ test('expo-av audio missing native contexts properties and every event capabilit
 test('expo-av audio Web compile guard precedes injected wx even with a false runtime flag', async (t) => {
   const { rolldown } = await import('rolldown');
   const bundle = await rolldown({
-    input: new URL('../src/shims/expo-av-audio.ts', import.meta.url).pathname,
+    input: new URL('../packages/shims/src/shims/expo-av-audio.ts', import.meta.url).pathname,
     transform: { define: { __RN_WEAPP_WEB__: 'true' } },
   });
   let web: any;
@@ -3623,7 +3623,7 @@ test('expo-av audio Web compile guard precedes injected wx even with a false run
 });
 
 test('expo-av audio runtime Web guard and unsupported recording policy permissions samples fail closed without wx access', async (t) => {
-  const audio = await import('../src/shims/expo-av-audio.js');
+  const audio = await import('../packages/shims/src/shims/expo-av-audio.js');
   assert.equal(audio.InterruptionModeIOS.MixWithOthers, 0);
   assert.equal(audio.InterruptionModeIOS.DoNotMix, 1);
   assert.equal(audio.InterruptionModeIOS.DuckOthers, 2);
@@ -3652,7 +3652,7 @@ test('expo-av audio runtime Web guard and unsupported recording policy permissio
 });
 
 test('expo-av audio native errors between acknowledgement and continuation retain identity', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const failure = { errCode: 10004, errMsg: 'native error after acknowledgement' };
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
@@ -3683,7 +3683,7 @@ test('expo-av audio native errors between acknowledgement and continuation retai
 });
 
 test('expo-av audio owns the creating wx capability checks even if global wx changes', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const old = fakeAudioWx({ sdk: '2.10.0' });
   const modern = fakeAudioWx();
   await withWx(old.api, async () => {
@@ -3705,7 +3705,7 @@ test('expo-av audio owns the creating wx capability checks even if global wx cha
 });
 
 test('expo-av audio ignored native property writes fail closed instead of reporting requested values', async () => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   for (const [property, operation] of [
     ['volume', (sound) => sound.setVolumeAsync(0.5)],
     ['volume', (sound) => sound.setIsMutedAsync(true)],
@@ -3726,7 +3726,7 @@ test('expo-av audio ignored native property writes fail closed instead of report
 });
 
 test('expo-av audio throwing consumer callbacks cannot prevent acknowledgements or cleanup', async (t) => {
-  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const previousError = console.error;
   const logged: any[] = [];
   console.error = (...args) => { logged.push(args); };

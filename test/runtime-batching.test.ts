@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { Component, Fragment, createElement, useState } from 'react';
-import { createPage } from '../src/runtime/page.js';
-import { Image, ImageBackground, ScrollView, TextInput } from '../src/components/primitives.js';
-import { StyleSheet } from '../src/components/styles.js';
-import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
-import { templateDepth } from '../src/runtime/host.js';
+import { createPage } from '../packages/runtime/src/runtime/page.js';
+import { Image, ImageBackground, ScrollView, TextInput } from '../packages/components/src/components/primitives.js';
+import { StyleSheet } from '../packages/components/src/components/styles.js';
+import { mount, runDiscreteWork } from '../packages/runtime/src/runtime/renderer.js';
+import { templateDepth } from '../packages/host-spec/src/host.js';
 import { applyPatch } from '../scripts/benchmark-rendering.js';
-import { createSegmentComponent, publish, registry } from '../src/runtime/segments.js';
+import { createSegmentComponent, publish, registry } from '../packages/runtime/src/runtime/segments.js';
 
 function loadPage(Screen?): any {
   const calls: any[] = [];
@@ -59,7 +59,7 @@ test('caught render errors retain the boundary fallback and are logged without r
 test('uncaught render errors still propagate out of the host', () => {
   const program = `
     import { createElement } from 'react';
-    import { mount } from ${JSON.stringify(new URL('../src/runtime/renderer.ts', import.meta.url).href)};
+    import { mount } from ${JSON.stringify(new URL('../packages/runtime/src/runtime/renderer.ts', import.meta.url).href)};
     function Broken() { throw new Error('uncaught render failure'); }
     mount(createElement(Broken), () => {});
   `;

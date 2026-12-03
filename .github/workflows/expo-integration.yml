@@ -5,19 +5,25 @@ on:
     branches: [main]
     paths:
       - src/**
+      - packages/**
+      - scripts/**
       - types/**
       - examples/expo-integration/**
       - package.json
-      - package-lock.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
       - tsconfig.json
       - .github/workflows/expo-integration.yml
   pull_request:
     paths:
       - src/**
+      - packages/**
+      - scripts/**
       - types/**
       - examples/expo-integration/**
       - package.json
-      - package-lock.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
       - tsconfig.json
       - .github/workflows/expo-integration.yml
 
@@ -37,30 +43,37 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
+          cache: pnpm
           cache-dependency-path: |
-            package-lock.json
-            examples/expo-integration/package-lock.json
+            pnpm-lock.yaml
+            examples/expo-integration/pnpm-lock.yaml
       - name: Install and build the root package
         working-directory: .
-        run: npm ci
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
       - name: Clean install with local package copied
-        run: npm ci --install-links
+        run: pnpm install --ignore-workspace --frozen-lockfile
       - name: Verify installed dependencies and package copy
         run: |
-          node -e 'const fs = require("node:fs"); const path = require("node:path"); const p = path.resolve("node_modules/react-native-weapp"); if (!fs.lstatSync(p).isDirectory() || fs.realpathSync(p) !== p || !fs.existsSync(path.join(p, "dist/build.js"))) throw Error("react-native-weapp must be an installed copy"); console.log("Installed package copy:", p);'
-          npm ls --depth=0 --install-links
+          node -e 'const fs = require("node:fs"), path = require("node:path"); const p = fs.realpathSync("node_modules/react-native-weapp"), store = fs.realpathSync("node_modules/.pnpm"); if (!p.startsWith(store + path.sep) || !fs.lstatSync(p).isDirectory() || !fs.existsSync(path.join(p, "dist/build.js"))) throw Error("react-native-weapp must be a physical installed copy"); for (const n of ["host-spec", "runtime", "components", "shims", "cli", "web"]) { const d = path.join(p, "node_modules/@react-native-weapp", n); if (!fs.lstatSync(d).isDirectory() || fs.realpathSync(d) !== d) throw Error(`Missing physical internal package: ${n}`); } console.log("Installed package copy:", p);'
+          pnpm list --ignore-workspace --depth=0
       - name: Export real Expo Web
         run: |
-          npm run export:web
+          pnpm --ignore-workspace run export:web
           test -s dist/index.html
           node -e 'const fs = require("node:fs"); const dir = "dist/_expo/static/js/web"; const files = fs.readdirSync(dir).filter(f => f.endsWith(".js")); if (!files.length) throw Error("Expo Web JavaScript bundle missing"); console.log("Expo Web bundles:", files.join(", "));'
+      - name: Typecheck the Expo example
+        run: pnpm --ignore-workspace run typecheck
       - name: Build WeChat and shim Web preview
         run: |
-          npm run build:weapp
+          pnpm --ignore-workspace run build:weapp
           test -s dist-weapp/app.json
           test -s dist-weapp/pages/index/index.js
           test -s dist-weapp/pages/detail/_id_.js

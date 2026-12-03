@@ -1,0 +1,34 @@
+{
+  "name": "@react-native-weapp/cli",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "files": [
+    "dist",
+    "types"
+  ],
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@react-native-weapp/host-spec": "workspace:*",
+    "@react-native-weapp/runtime": "workspace:*",
+    "@react-native-weapp/components": "workspace:*",
+    "@react-native-weapp/shims": "workspace:*",
+    "@react-native-weapp/web": "workspace:*",
+    "@babel/core": "7.29.17",
+    "babel-plugin-react-compiler": "1.0.0",
+    "rolldown": "1.2.19"
+  },
+  "peerDependencies": {
+    "react": "19.3.0"
+  }
+}

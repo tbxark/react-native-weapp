@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { View, Text } from '../src/components/primitives.js';
-import { StyleSheet, toMiniStyle } from '../src/components/styles.js';
+import { View, Text } from '../packages/components/src/components/primitives.js';
+import { StyleSheet, toMiniStyle } from '../packages/components/src/components/styles.js';
 
-const styleSource = ts.transpileModule(readFileSync(new URL('../src/components/styles.ts', import.meta.url), 'utf8'), {
+const styleSource = ts.transpileModule(readFileSync(new URL('../packages/components/src/components/styles.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 

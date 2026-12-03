@@ -8,7 +8,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { buildWeapp } from '../dist/build.js';
-import { templateDepth } from '../dist/runtime/host.js';
+import { templateDepth } from '../packages/host-spec/dist/host.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = fileURLToPath(new URL('./benchmark-rendering-fixture.tsx', import.meta.url));
@@ -63,8 +63,14 @@ async function filesUnder(directory, prefix = ''): Promise<any> {
 
 async function sourceHash(): Promise<any> {
   const hash = createHash('sha256');
-  for (const name of await filesUnder(join(root, 'src'))) {
-    hash.update(name.replaceAll('\\', '/')).update('\0').update(await readFile(join(root, 'src', name)));
+  const packages = ['host-spec', 'runtime', 'components', 'shims', 'cli', 'web'];
+  for (const directory of ['src', 'types', ...packages.map(name => `packages/${name}/src`)]) {
+    for (const name of await filesUnder(join(root, directory))) {
+      hash.update(`${directory}/${name}`.replaceAll('\\', '/')).update('\0').update(await readFile(join(root, directory, name)));
+    }
+  }
+  for (const file of ['package.json', 'pnpm-workspace.yaml', ...packages.map(name => `packages/${name}/package.json`)]) {
+    hash.update(file).update('\0').update(await readFile(join(root, file)));
   }
   hash.update('fixture\0').update(await readFile(fixture));
   hash.update('benchmark\0').update(await readFile(fileURLToPath(import.meta.url)));
@@ -77,7 +83,7 @@ async function environment(): Promise<any> {
     node: process.version, v8: process.versions.v8, platform: process.platform, arch: process.arch,
     osRelease: release(),
     dependencies: { react: await version('react'), 'react-reconciler': await version('react-reconciler'), rolldown: await version('rolldown') },
-    lockSha256: createHash('sha256').update(await readFile(join(root, 'package-lock.json'))).digest('hex'),
+    lockSha256: createHash('sha256').update(await readFile(join(root, 'pnpm-lock.yaml'))).digest('hex'),
     sourceSha256: await sourceHash(),
   };
 }
@@ -686,7 +692,7 @@ export async function runBenchmark(input = {}): Promise<any> {
         if (!optimized.initial.islandInstances.p50) throw new Error('Optimized fixture did not render a static island');
       }
     }
-    const finalLock = createHash('sha256').update(await readFile(join(root, 'package-lock.json'))).digest('hex');
+    const finalLock = createHash('sha256').update(await readFile(join(root, 'pnpm-lock.yaml'))).digest('hex');
     if (await sourceHash() !== env.sourceSha256 || finalLock !== env.lockSha256) {
       throw new Error('Sources or dependency lock changed during measurement; discard results and rerun');
     }

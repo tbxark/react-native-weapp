@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement, useState } from 'react';
-import { createPage } from '../src/runtime/page.js';
+import { createPage } from '../packages/runtime/src/runtime/page.js';
 import { WeappButton, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, LaunchScene, getUpdateManager } from '../src/wx.js';
 
 function provideWx(t, api, web = false) {

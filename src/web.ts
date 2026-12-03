@@ -1,1 +1,1 @@
-export { mountDom, renderToHTML } from './web/web.js';
+export * from '@react-native-weapp/web';

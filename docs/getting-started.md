@@ -7,23 +7,23 @@
 在仓库根目录执行以下命令。构建需要 Node 20.19+ 或 22.12+，运行时使用 React 19.3.0。
 
 ```sh
-npm ci
-npm run build:example
-npm test
-npm run test:types
+pnpm install --frozen-lockfile
+pnpm run build:example
+pnpm test
+pnpm run test:types
 ```
 
 在微信开发者工具导入 `dist-weapp/`。仓库自带的 [构建配置](../weapp.config.mjs) 使用 [看板源码](../examples/Dashboard.tsx)。测试会生成双页工程，并执行编译后的页面代码来验证周期切换、订单筛选和页面卸载。
 
-用 `npm run build:components` 构建 [组件示例](../examples/Components.tsx)，在开发者工具导入 `dist-weapp-components/`。示例覆盖本地图片、受控输入、开关、下拉刷新、列表、弹层和抽屉。`npm test` 还会执行该产物并核对这些组件的事件和状态更新。
+用 `pnpm run build:components` 构建 [组件示例](../examples/Components.tsx)，在开发者工具导入 `dist-weapp-components/`。示例覆盖本地图片、受控输入、开关、下拉刷新、列表、弹层和抽屉。`pnpm test` 还会执行该产物并核对这些组件的事件和状态更新。
 
 ## 组件与功能 Showcase
 
 ```sh
-npm run build:showcase
+pnpm run build:showcase
 ```
 
-在微信开发者工具导入 `dist-weapp-showcase/`。默认使用游客 AppID；如工具要求真实 AppID，可执行 `WEAPP_APPID=你的AppID npm run build:showcase`。Web 预览可执行 `python3 -m http.server 4173 --directory dist-web-showcase`，然后打开 `http://localhost:4173/`。
+在微信开发者工具导入 `dist-weapp-showcase/`。默认使用游客 AppID；如工具要求真实 AppID，可执行 `WEAPP_APPID=你的AppID pnpm run build:showcase`。Web 预览可执行 `python3 -m http.server 4173 --directory dist-web-showcase`，然后打开 `http://localhost:4173/`。
 
 Showcase 使用 5 个底部 tab（基础、交互、列表、平台、路由），每个 tab 列出示例分类，点击分类进入动态详情页；详情页支持返回、预期说明和正常/异常标记。底部 tab 在同一个微信页面内切换，而不是切换 tab 页面，避免首次进入某个 tab 时整页重建造成的白屏。标记按分类保存在隔离的 AsyncStorage 键中，微信端跨页面和重启保留，Web 预览使用内存；详情页可重置本分类标记。回调发生不等于视觉或真机表现通过，建议在微信开发者工具和 iOS/Android 真机分别检查。
 

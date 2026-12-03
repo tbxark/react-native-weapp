@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createElement, Suspense, useState } from 'react';
 import { test } from 'node:test';
-import { Pressable, Text, View } from '../src/components/primitives.js';
-import { mount } from '../src/runtime/renderer.js';
+import { Pressable, Text, View } from '../packages/components/src/components/primitives.js';
+import { mount } from '../packages/runtime/src/runtime/renderer.js';
 
 function mountTree(element?): any {
   let tree: any[] = [];

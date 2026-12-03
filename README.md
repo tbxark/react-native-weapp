@@ -19,11 +19,11 @@
 
 ## 快速开始
 
-需要 Node `^20.19.0 || >=22.12.0`，React 固定为 19.3.0。
+需要 pnpm 12.25.1、Node `^20.19.0 || >=22.12.0`，React 固定为 19.3.0。
 
 ```sh
-npm ci
-npm run build:example   # 生成 dist-weapp/
+pnpm install --frozen-lockfile
+pnpm run build:example   # 生成 dist-weapp/
 ```
 
 在微信开发者工具中导入 `dist-weapp/`。更多示例见[快速开始](docs/getting-started.md)。
@@ -65,8 +65,9 @@ export default {
 
 | 路径 | 说明 |
 | --- | --- |
-| `src/` | 构建管线、小程序运行时、WXML 生成、Web 渲染器的 TypeScript 源码 |
-| `src/router/`、`src/shims/` | Expo Router 实现与生态包适配 |
+| `src/` | 保持现有入口、子路径与 CLI 的门面 |
+| `packages/host-spec`、`runtime`、`components` | 宿主规范、渲染运行时与 RN 组件/API |
+| `packages/cli`、`shims`、`web` | 构建管线、Expo 适配与 Web 渲染器 |
 | `types/` | 手写的公开类型声明 |
 | `examples/` | 看板、组件 Showcase 与 Expo 集成示例 |
 | `test/` | 单元与集成测试 |
@@ -75,9 +76,9 @@ export default {
 ## 开发
 
 ```sh
-npm run build       # 编译 src/ 到 dist/
-npm test            # 构建并运行全部测试
-npm run typecheck   # 严格类型检查
+pnpm run build       # 编译各包及门面
+pnpm test            # 构建并运行全部测试
+pnpm run typecheck   # 严格类型检查
 ```
 
 提交约定、代码风格与测试细节见 [AGENTS.md](AGENTS.md)。

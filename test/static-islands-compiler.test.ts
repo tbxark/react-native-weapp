@@ -6,15 +6,15 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { rolldown } from 'rolldown';
 import { parseAst } from 'rolldown/parseAst';
-import { createStaticIslandsPlugin } from '../dist/build/static-islands-compiler.js';
+import { createStaticIslandsPlugin } from '../packages/cli/dist/build/static-islands-compiler.js';
 
 const cwd = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tsx = resolve(cwd, 'examples/Components.tsx');
 const jsx = resolve(cwd, 'examples/expo-integration/components.tsx');
 const js = resolve(cwd, 'dist/index.js');
-const helperPath = resolve(cwd, 'dist/build/stub.js');
-const compatibilityEntry = resolve(cwd, 'dist/index.js');
+const helperPath = resolve(cwd, 'packages/cli/dist/build/stub.js');
 const require = createRequire(import.meta.url);
+const compatibilityEntry = require.resolve('@react-native-weapp/components');
 const imported = `import { View, Text } from 'react-native';\n`;
 
 function plugin(options: any = {}): any {

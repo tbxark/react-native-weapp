@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { toMiniStyle } from '../src/components/styles.js';
+import { toMiniStyle } from '../packages/components/src/components/styles.js';
 
 const calls: any[] = [];
 globalThis.wx = {
@@ -17,8 +17,8 @@ globalThis.wx = {
 const rn: any = await import('../src/index.js?rn-extra-test');
 
 test('Platform select order and metadata match the WeChat surface', async () => {
-  const apis = await import('../src/apis/apis.js');
-  const internals = await import('../src/apis/rn-internals.js');
+  const apis = await import('../packages/components/src/apis/apis.js');
+  const internals = await import('../packages/components/src/apis/rn-internals.js');
   assert.equal(rn.Platform, apis.Platform);
   assert.equal(internals.Platform, apis.Platform);
   assert.equal(rn.Platform.OS, 'weapp');
@@ -32,7 +32,7 @@ test('Platform select order and metadata match the WeChat surface', async () => 
 test('Linking rejects unsupported opens without copying and Share uses the clipboard', async () => {
   const before = calls.length;
   await assert.rejects(rn.Linking.openURL('https://example.test/?token=dummy'), /Linking\.openURL is not supported/);
-  const expoLinking: any = await import('../src/shims/expo-linking.js');
+  const expoLinking: any = await import('../packages/shims/src/shims/expo-linking.js');
   await assert.rejects(expoLinking.openURL('https://example.test/?token=dummy'), /Linking\.openURL is not supported/);
   assert.equal(calls.length, before);
   assert.equal(await rn.Linking.canOpenURL('anything'), false);
@@ -52,7 +52,7 @@ test('RN and Expo Linking report foreground entry paths and remove subscriptions
   };
   globalThis.wx = api;
   t.after(() => { globalThis.wx = previous; });
-  const expo: any = await import('../src/shims/expo-linking.js');
+  const expo: any = await import('../packages/shims/src/shims/expo-linking.js');
   assert.equal(expo.getLinkingURL(), 'weapp:///pages/home/index');
   const nativeURLs: any[] = [];
   const expoURLs: any[] = [];
