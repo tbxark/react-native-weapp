@@ -384,7 +384,7 @@ function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, a
     plugins: [modulePolicyPlugin({ cwd, alias, exclude, unknownDeep, shimAliases, usedShims, stubbedModules }), ...(staticIslandsPlugin ? [staticIslandsPlugin] : []), imagesPlugin(project, assetPrefix, optimizeImages, cwd), routerManifestPlugin(manifest)],
     onwarn(warning: any, warn: any) {
       if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(`${warning.message} (add it to \`alias\` or \`exclude\` if it is native-only)`);
-      if ((warning.code === 'IMPORT_IS_UNDEFINED' || warning.code === 'MISSING_EXPORT' || warning.code === 'SHIMMED_EXPORT') && /react-native|src\/index\.js/.test(warning.message)) {
+      if ((warning.code === 'IMPORT_IS_UNDEFINED' || warning.code === 'MISSING_EXPORT' || warning.code === 'SHIMMED_EXPORT') && /react-native|(?:src|dist)\/index\.js/.test(warning.message)) {
         const matches = [...warning.message.matchAll(/["']([A-Za-z_$][\w$]*)["']/g)].map((match: any) => match[1]);
         for (const name of matches) if (name !== 'react-native' && !name.includes('/')) missingExports.add(name);
         return;

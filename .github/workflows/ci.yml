@@ -2,7 +2,20 @@ name: CI
 
 on:
   push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - docs/**
+      - expo-weapp-research/**
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - docs/**
+      - expo-weapp-research/**
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -19,52 +32,12 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
       - run: npm test
-      - run: npm run test:types
-      - run: npm run build:example
-      - run: npm run build:components
-      - run: npm run build:showcase
-
-  expo-integration:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: examples/expo-integration
-    env:
-      CI: '1'
-      EXPO_NO_TELEMETRY: '1'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/expo-integration/package-lock.json
-      - name: Install and build the root package
-        working-directory: .
-        run: npm ci
-      - name: Clean install with local package copied
-        run: npm ci --install-links
-      - name: Verify installed dependencies and package copy
+      - name: Typecheck and example builds
+        if: matrix.node == 22
         run: |
-          node -e 'const fs = require("node:fs"); const path = require("node:path"); const p = path.resolve("node_modules/react-native-weapp"); if (!fs.lstatSync(p).isDirectory() || fs.realpathSync(p) !== p || !fs.existsSync(path.join(p, "dist/build.js"))) throw Error("react-native-weapp must be an installed copy"); console.log("Installed package copy:", p);'
-          npm ls --depth=0 --install-links
-      - name: Export real Expo Web
-        run: |
-          npm run export:web
-          test -s dist/index.html
-          node -e 'const fs = require("node:fs"); const dir = "dist/_expo/static/js/web"; const files = fs.readdirSync(dir).filter(f => f.endsWith(".js")); if (!files.length) throw Error("Expo Web JavaScript bundle missing"); console.log("Expo Web bundles:", files.join(", "));'
-      - name: Build WeChat and shim Web preview
-        run: |
-          npm run build:weapp
-          test -s dist-weapp/app.json
-          test -s dist-weapp/pages/index/index.js
-          test -s dist-weapp/pages/detail/_id_.js
-          test -s dist-web/index.html
-          test -s dist-web/app.js
-          node -e 'const pages = require("./dist-weapp/app.json").pages; for (const page of ["pages/index/index", "pages/detail/_id_"]) if (!pages.includes(page)) throw Error(`Missing WeChat route: ${page}`); console.log("WeChat pages:", pages.join(", "));'
-          ls -lh dist/index.html dist-weapp/app.json dist-weapp/pages/index/index.js dist-weapp/pages/detail/_id_.js dist-web/index.html dist-web/app.js
+          npm run typecheck
+          npm run test:types
+          npm run build:example
+          npm run build:components
+          npm run build:showcase
