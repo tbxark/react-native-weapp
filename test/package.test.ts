@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -176,6 +177,151 @@ function dispatch(page?, testID?, type?, detail?): any {
 function press(page?, testID?): any {
   return dispatch(page, testID, 'tap', { x: 10, y: 20 });
 }
+
+test('packed CLI, public entries and declarations work in a physical copy outside the repository', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-packed-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const require = createRequire(import.meta.url);
+  const original = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  // Packing must not rebuild the shared dist/ while other CLI tests use it.
+  const packed = await run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', cwd], { cwd: root });
+  const [archive] = JSON.parse(packed.stdout);
+  assert.equal(archive.name, 'react-native-weapp');
+  assert.equal(archive.version, original.version);
+  const files = new Set<string>(archive.files.map((file: { path: string }) => file.path));
+  for (const path of ['package.json', 'dist/index.js', 'dist/web.js', 'dist/wx.js', 'dist/cli.js', 'types/index.d.ts', 'types/web.d.ts', 'types/wx.d.ts']) {
+    assert.ok(files.has(path), `Missing packed entry: ${path}`);
+  }
+  assert.deepEqual([...files].filter(path => /^(?:src|test|examples|expo-weapp-research)\//.test(path) || path === 'plan.md'), []);
+
+  const modules = join(cwd, 'node_modules');
+  await mkdir(modules);
+  await run('tar', ['-xzf', join(cwd, archive.filename), '-C', modules]);
+  const installed = join(modules, 'react-native-weapp');
+  await rename(join(modules, 'package'), installed);
+  assert.equal((await lstat(installed)).isSymbolicLink(), false);
+  const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
+  assert.deepEqual(manifest.exports, original.exports);
+  assert.deepEqual(manifest.bin, original.bin);
+  assert.equal(manifest.types, original.types);
+  assert.equal(manifest.peerDependencies.react, original.peerDependencies.react);
+  for (const entry of Object.values<{ types: string; default: string }>(manifest.exports)) {
+    assert.ok((await readFile(resolve(installed, entry.types), 'utf8')).length);
+    assert.ok((await readFile(resolve(installed, entry.default), 'utf8')).length);
+  }
+  assert.match(await readFile(resolve(installed, manifest.bin['react-native-weapp']), 'utf8'), /^#!\/usr\/bin\/env node\n/);
+
+  const sources = new Map(['react', 'react-reconciler', 'scheduler', '@types/react', 'csstype', 'rolldown']
+    .map(name => [name, require.resolve(`${name}/package.json`)]));
+  const rolldownPath = sources.get('rolldown')!;
+  const rolldownRequire = createRequire(rolldownPath);
+  const rolldown = JSON.parse(await readFile(rolldownPath, 'utf8'));
+  for (const name of Object.keys(rolldown.dependencies)) sources.set(name, rolldownRequire.resolve(`${name}/package.json`));
+  for (const name of Object.keys(rolldown.optionalDependencies)) {
+    try {
+      sources.set(name, rolldownRequire.resolve(`${name}/package.json`));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') throw error;
+    }
+  }
+  for (const [name, source] of sources) {
+    const destination = join(modules, name);
+    await mkdir(dirname(destination), { recursive: true });
+    await cp(dirname(source), destination, { recursive: true, dereference: true });
+    assert.equal((await lstat(destination)).isSymbolicLink(), false, name);
+  }
+  await writeFile(join(cwd, 'package.json'), JSON.stringify({ type: 'module', private: true }));
+  const facade = await import('../src/index.js');
+  const wx = await import('../src/wx.js');
+  const web = await import('../src/web.js');
+  const expected = [Object.keys(facade).sort(), Object.keys(wx).sort(), Object.keys(web).sort()];
+  const probe = `
+    import assert from 'node:assert/strict';
+    import { realpathSync } from 'node:fs';
+    import { fileURLToPath } from 'node:url';
+    import { sep } from 'node:path';
+    import * as rn from 'react-native-weapp';
+    import * as wx from 'react-native-weapp/wx';
+    import * as web from 'react-native-weapp/web';
+    import * as React from 'react';
+    assert.deepEqual([Object.keys(rn).sort(), Object.keys(wx).sort(), Object.keys(web).sort()], ${JSON.stringify(expected)});
+    const paths = ['react-native-weapp', 'react-native-weapp/wx', 'react-native-weapp/web', 'react', 'react-reconciler', 'scheduler']
+      .map(name => realpathSync(fileURLToPath(import.meta.resolve(name))));
+    const prefix = realpathSync(${JSON.stringify(modules)}) + sep;
+    for (const path of paths) assert.ok(path.startsWith(prefix), path);
+    assert.equal(React.version, ${JSON.stringify(original.peerDependencies.react)});
+    assert.equal(rn.Platform.OS, 'weapp');
+    assert.equal(rn.Platform.Version, '0');
+    assert.equal(rn.Platform.select({ native: 'native', default: 'default' }), 'native');
+    const view = rn.View({ style: { width: 10 } });
+    assert.equal(view.type, 'view');
+    assert.match(view.props.style, /width:10px/);
+    assert.equal(web.renderToHTML([{ id: 1, type: 'view', children: [{ id: 2, type: '#text', text: '<&' }] }]), '<div>&lt;&amp;</div>');
+    const button = wx.WeappButton({ title: 'Share', openType: 'share' });
+    assert.equal(button.type, 'button');
+    assert.equal(button.props.attributes['open-type'], 'share');
+    assert.equal(wx.LaunchScene.CHAT, 1007);
+    await assert.rejects(wx.login(), /wx.login is unavailable/);
+    await assert.rejects(wx.requestSubscribeMessage({ tmplIds: ['not-a-real-template'] }), /wx.requestSubscribeMessage is unavailable/);
+    console.log(JSON.stringify({ paths, exports: [Object.keys(rn).length, Object.keys(wx).length, Object.keys(web).length] }));
+  `;
+  const smoke = await run(process.execPath, ['--input-type=module', '--eval', probe], { cwd, env: { ...process.env, NODE_PATH: '' } });
+  assert.equal(JSON.parse(smoke.stdout).paths.length, 6);
+
+  const consumer = join(cwd, 'consumer.tsx');
+  await writeFile(consumer, `
+    import { Platform, View, type WeappBuildConfig } from 'react-native-weapp';
+    import { WeappButton, useShareMessage, type RequestPaymentOptions } from 'react-native-weapp/wx';
+    import { renderToHTML } from 'react-native-weapp/web';
+    const config: WeappBuildConfig = { pages: { 'pages/index/index': './App.tsx' }, share: { message: true, timeline: true } };
+    const payment: RequestPaymentOptions = { timeStamp: '1', nonceStr: 'not-a-real-order', package: 'prepay_id=fixture', paySign: 'fixture', signType: 'RSA' };
+    function Screen() {
+      useShareMessage({ title: Platform.OS, path: '/pages/index/index' });
+      return <View><WeappButton title="Share" openType="share" onGetPhoneNumber={event => { const code: string | undefined = event.nativeEvent.code; void code; }} /></View>;
+    }
+    void [config, payment, Screen, renderToHTML([])];
+  `);
+  await run(process.execPath, [require.resolve('typescript/lib/tsc.js'), '--noEmit', '--strict', '--module', 'NodeNext', '--lib', 'ES2022,DOM', '--jsx', 'react-jsx', '--ignoreConfig', '--types', 'react', '--typeRoots', join(modules, '@types'), consumer], { cwd });
+
+  await writeFile(join(cwd, 'App.tsx'), `
+    import { useState } from 'react';
+    import { Platform, Pressable, Text, View } from 'react-native';
+    import PlatformDeep from 'react-native/Libraries/Utilities/Platform';
+    import { WeappButton, useShareMessage } from 'react-native-weapp/wx';
+    function Controls() {
+      const [count, setCount] = useState(0);
+      useShareMessage({ title: 'Packed ' + count, path: '/pages/index/index' });
+      return <View>
+        <Text testID="packed-status">{Platform.OS + ':' + (Platform === PlatformDeep) + ':' + count}</Text>
+        <Pressable testID="packed-increment" onPress={() => setCount(value => value + 1)}><Text>Increment</Text></Pressable>
+        <WeappButton testID="packed-share" title="Share" openType="share" />
+      </View>;
+    }
+    export default function App() {
+      let tree = <Controls />;
+      for (let depth = 0; depth < ${templateDepth + 3}; depth++) tree = <View>{tree}</View>;
+      return tree;
+    }
+  `);
+  const config = join(cwd, 'weapp.config.mjs');
+  await writeFile(config, `export default { pages: { 'pages/index/index': './App.tsx' }, share: { message: true }, web: true };`);
+  const build = await run(process.execPath, [resolve(installed, manifest.bin['react-native-weapp']), config], { cwd, env: { ...process.env, NODE_PATH: '' } });
+  assert.match(build.stdout, /WeChat Mini Program built at/);
+  assert.match(build.stdout, /Web build at/);
+  assert.ok((await readFile(join(cwd, 'dist-web/index.html'), 'utf8')).includes('<script'));
+  const output = join(cwd, 'dist-weapp');
+  const { page, instances } = loadProject(output)('pages/index/index');
+  assert.ok(instances.size > 0);
+  assert.ok(allText(page.data.tree, instances).includes('weapp:true:0'));
+  assert.equal(getNode(page, 'packed-share').attributes['open-type'], 'share');
+  assert.deepEqual(structuredClone(page.onShareAppMessage({ from: 'menu' })), { title: 'Packed 0', path: '/pages/index/index' });
+  press(page, 'packed-increment');
+  assert.ok(allText(page.data.tree, instances).includes('weapp:true:1'));
+  assert.deepEqual(structuredClone(page.onShareAppMessage({ from: 'button' })), { title: 'Packed 1', path: '/pages/index/index' });
+  page.onUnload();
+  assert.equal(page.weappShareHandlers.message.size, 0);
+});
 
 test('CLI builds the shared dashboard and a second page with incremental updates', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-test-'));
