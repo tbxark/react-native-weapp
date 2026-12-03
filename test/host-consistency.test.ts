@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import * as runtime from '../src/index.js';
+import * as wxRuntime from '../src/wx.js';
 import { hosts, templateDepth } from '../src/runtime/host.js';
 import { templatesSource } from '../src/build/template.js';
 import { shimMap } from '../src/shims/index.js';
@@ -47,16 +48,18 @@ test('the Web tag mapping explicitly covers every host and renders its mapped el
 });
 
 test('all runtime value exports have public declarations', () => {
-  const path = fileURLToPath(new URL('../types/index.d.ts', import.meta.url));
-  const program = ts.createProgram([path], { module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ES2022, strict: true });
-  const checker = program.getTypeChecker();
-  const source = program.getSourceFile(path)!;
-  const module = checker.getSymbolAtLocation(source)!;
-  const declared = new Set(checker.getExportsOfModule(module).filter((symbol) => {
-    const value = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-    return Boolean(value.flags & ts.SymbolFlags.Value);
-  }).map((symbol) => symbol.name));
-  assert.deepEqual(Object.keys(runtime).filter((name) => !declared.has(name)), []);
+  for (const [filename, exports] of [['index', runtime], ['wx', wxRuntime]] as const) {
+    const path = fileURLToPath(new URL(`../types/${filename}.d.ts`, import.meta.url));
+    const program = ts.createProgram([path], { module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ES2022, strict: true });
+    const checker = program.getTypeChecker();
+    const source = program.getSourceFile(path)!;
+    const module = checker.getSymbolAtLocation(source)!;
+    const declared = new Set(checker.getExportsOfModule(module).filter((symbol) => {
+      const value = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+      return Boolean(value.flags & ts.SymbolFlags.Value);
+    }).map((symbol) => symbol.name));
+    assert.deepEqual(Object.keys(exports).filter((name) => !declared.has(name)), [], filename);
+  }
 });
 
 test('every registered shim specifier appears in the compatibility table', () => {

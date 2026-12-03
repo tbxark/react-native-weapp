@@ -1,9 +1,128 @@
 # wx API verification results
 
-Verified in WeChat DevTools simulator (devtools 2.02.2609250, base library 3.18.1,
-iOS iPhone 12/13 simulator) using the hand-written probe project `.probe-wx/` (gitignored).
-Method: `automation_evaluate` executing probe functions in the real runtime, results read
-back via `wx.getStorageSync`. **Not verified on real devices or Android.**
+Existing simulator probes were verified in WeChat DevTools (devtools 2.02.2609250,
+base library 3.18.1, iOS iPhone 12/13 simulator) using the hand-written probe project
+`.probe-wx/` (gitignored). Method: `automation_evaluate` executing probe functions in
+the real runtime, results read back via `wx.getStorageSync`.
+**Not verified on real devices or Android.**
+
+## WeappButton
+
+### 使用指南（P2-1）
+
+从 `react-native-weapp/wx` 导入微信专用能力；普通 RN `Button` 不承担原生授权。
+`WeappButton` 支持 `children` / `title`、RN `style`、`testID`、`nativeID`、
+`pointerEvents`、`onLayout`、`onPress`，以及 `disabled`、`hoverClass` 和下表的微信属性。
+原生能力须由用户点击触发；`onPress` 只是点击通知，不代表授权成功。
+七个原生事件回调均以 RN 风格的 `event.nativeEvent` 包装微信原始 `detail`，不伪造成功结果。
+
+```jsx
+import React from 'react';
+import { Text, View } from 'react-native';
+import { WeappButton, login } from 'react-native-weapp/wx';
+
+export function AccountActions({ submitLoginCode, submitPhoneCode, reportFailure }) {
+  return (
+    <View>
+      <WeappButton
+        title="登录"
+        onPress={() => { login().then(submitLoginCode).catch(reportFailure); }}
+      />
+      <WeappButton
+        openType="getPhoneNumber"
+        onGetPhoneNumber={({ nativeEvent }) => {
+          if (nativeEvent.code) {
+            submitPhoneCode(nativeEvent.code).catch(reportFailure);
+          } else {
+            reportFailure(nativeEvent);
+          }
+        }}
+      >
+        <Text>授权手机号</Text>
+      </WeappButton>
+    </View>
+  );
+}
+```
+
+`submitLoginCode` / `submitPhoneCode` 是业务方提供的异步处理函数，将各自凭据发送给自己的服务端；
+`reportFailure` 展示失败或拒绝。本示例不实现网络请求、服务端换取或解密，也不记录凭据。
+
+- `login(options?: { timeout?: number }): Promise<string>`：包装 `wx.login`，只返回非空登录
+  `code`；即使原生调用成功，缺少 `code` 也会拒绝。原生失败对象原样作为拒绝原因保留。
+  `timeout` 单位为毫秒，基础库 **1.9.90** 起支持；包装器不设置默认值，官方文档也未列默认值或 API 引入版本。
+- `checkSession(): Promise<void>`：包装 `wx.checkSession`，成功无返回值、原生失败原样拒绝；
+  无 `timeout` 参数，官方文档未列 API 引入版本。它检查最近一次获取登录 `code` 对应的
+  `session_key` 是否有效，**不是**检查应用服务端登录状态，也不会自动登录。
+- 无可用 `wx` / 原生方法时拒绝。在 **Web 构建**中，两项 API 即使注入 fake `wx` 也拒绝；
+  `WeappButton` 保留普通 `onPress`（受 `disabled` 等交互属性约束），以 CSS 显示原生能力不可用提示，
+  并提供 `title` / `aria-description`，绝不派发七个原生授权/能力事件或模拟授权。
+
+### 按钮属性与事件版本
+
+以下为[官方 button 文档](https://developers.weixin.qq.com/miniprogram/dev/component/button.html)
+列出的基础库最低版本，不等同于本项目的真机验证或账号权限保证。
+
+| React 属性 | WXML 属性 | 基础库 |
+| --- | --- | --- |
+| `openType` | `open-type` | 1.1.0（具体值另见下表） |
+| `lang` | `lang` | 1.3.0 |
+| `sessionFrom` | `session-from` | 1.4.0 |
+| `sendMessageTitle` | `send-message-title` | 1.5.0 |
+| `sendMessagePath` | `send-message-path` | 1.5.0 |
+| `sendMessageImg` | `send-message-img` | 1.5.0 |
+| `showMessageCard` | `show-message-card` | 1.5.0 |
+| `appParameter` | `app-parameter` | 1.9.5 |
+
+| `openType` | 值的基础库版本 | React 回调 → 原生事件 | 事件基础库版本 |
+| --- | --- | --- | --- |
+| `contact` | 1.1.0 | `onContact` → `contact` | 1.5.0 |
+| `getPhoneNumber` | 1.2.0 | `onGetPhoneNumber` → `getphonenumber` | 1.2.0 |
+| `getUserInfo` | 1.3.0 | `onGetUserInfo` → `getuserinfo` | 1.3.0 |
+| `chooseAvatar` | 2.21.2 | `onChooseAvatar` → `chooseavatar` | 2.21.2 |
+| `launchApp` | 1.9.5 | `onLaunchApp` → `launchapp` | 2.4.4 |
+| `openSetting` | 2.0.7 | `onOpenSetting` → `opensetting` | 2.0.7 |
+| `share` | 1.2.0 | 无本子路径提供的结果事件 | — |
+| `feedback` | 2.1.0 | 无本子路径提供的结果事件 | — |
+| `launchApp`（错误） | 1.9.5 | `onError` → `error` | 1.9.5 |
+
+`error` 在官方文档中仅适用于 `launchApp`，不是所有授权失败的统一入口；
+应在各能力回调的 `nativeEvent` 中判断结果。`share` 仅提供按钮入口，不增加分享 hook 或页面分享配置。
+
+另外仅支持官方[隐私授权文档](https://developers.weixin.qq.com/miniprogram/dev/framework/user-privacy/PrivacyAuthorize.md)
+明确列出的 `getPhoneNumber|agreePrivacyAuthorization` 和
+`getUserInfo|agreePrivacyAuthorization` 两种组合，均从 **2.32.3** 起支持，沿用对应能力回调。
+不支持任意 `openType` 拼接；组合也不免除小程序隐私声明、账号资格和用户同意要求。
+
+### 凭据与服务端边界
+
+- [登录 code](https://developers.weixin.qq.com/miniprogram/dev/api/open-api/login/wx.login.html)
+  有效期 **5 分钟、单次使用**，只能由自己的服务端调用
+  [code2Session](https://developers.weixin.qq.com/miniprogram/dev/server/API/user-login/api_code2session.md)
+  换取 `openid` / `session_key`；AppSecret 与 `session_key` 不得放进客户端或返回给客户端。
+  [checkSession 官方说明](https://developers.weixin.qq.com/miniprogram/dev/api/open-api/login/wx.checkSession.html)
+  不替代服务端会话校验。
+- [新版手机号](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/getPhoneNumber.md)
+  从 **2.21.2** 起在 `nativeEvent.code` 返回手机号凭据，有效期 **5 分钟、单次使用**，无需先调用
+  `login()`。它与登录 `code` **不是同一种凭据**，必须走服务端手机号换取接口，不能传给 code2Session。
+- [历史手机号接口](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/deprecatedGetPhoneNumber.md)
+  的 `encryptedData` / `iv` 需要服务端持有的匹配 `session_key` 解密。
+  **不要在手机号回调里调用 `login()`**：刷新密钥可能使旧数据无法解密。本库不实现换取、解密或密钥管理。
+- [头像与用户资料](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/userProfile.md)：
+  `onChooseAvatar` 的 `nativeEvent.avatarUrl` 是临时路径；从 **2.24.4** 起内容安全检查不通过时不触发回调。
+  `getUserInfo` 虽仍列在按钮能力中，不能可靠获取真实昵称/头像；匿名资料不能当作真实资料授权成功。
+
+### 验证边界：UNVERIFIED
+
+上述版本与行为来自官方文档；真实账号权限、用户同意/拒绝、隐私组合、手机号换取、头像安全检查，
+以及 iOS / Android 真机上的原生授权流程均 **UNVERIFIED（未验证）**。
+本项未调用真实登录/授权 API，未上传或发布；fake `wx` 单测不计为原生授权验证。
+本地真实浏览器已验证普通点击、禁用/恢复和 `openType` 切换；模拟七个 DOM 能力事件不触发原生回调，
+注入 `wx` SDK 后登录与会话检查仍拒绝且调用次数为零，可见提示与辅助说明正常。
+本文既有模拟器 CSS、数组 `setData` 等探测数据与 P2-1 授权能力无关，不能作为授权成功的证据；
+fake `wx` 或合成事件测试也不能替代真实账号与真机验证。
+2026-12-03 本地 `npm test` 372 项、`npm run typecheck`、`npm run test:types` 和三个示例构建通过；
+包含仓库外 CLI 构建、编译后 VM Page 与 Web 集成用例。`npm pack --dry-run --json` 清单包含 `dist/wx.js` 与 `types/wx.d.ts`，未实际发布。
 
 ## Array `setData` paths (2026-12-03)
 

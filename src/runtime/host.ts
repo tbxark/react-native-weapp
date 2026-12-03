@@ -15,7 +15,10 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[] }>
   },
   switch: { attributes: ['checked', 'disabled', 'color'], events: ['change'] },
   picker: { attributes: ['mode', 'value', 'start', 'end', 'disabled'], events: ['change', 'cancel'] },
-  button: { attributes: ['disabled', 'hover-class'], events: ['tap'] },
+  button: {
+    attributes: ['disabled', 'hover-class', 'open-type', 'lang', 'session-from', 'send-message-title', 'send-message-path', 'send-message-img', 'show-message-card', 'app-parameter'],
+    events: ['tap', 'getphonenumber', 'getuserinfo', 'chooseavatar', 'contact', 'launchapp', 'opensetting', 'error'],
+  },
   progress: { attributes: ['percent', 'stroke-width', 'activeColor', 'backgroundColor', 'show-info'] },
   'scroll-view': {
     attributes: ['enable-flex', 'scroll-x', 'scroll-y', 'scroll-top', 'scroll-left', 'scroll-with-animation', 'lower-threshold', 'refresher-enabled', 'refresher-triggered', 'refresher-background', 'refresher-default-style', 'enhanced', 'show-scrollbar', 'bounces', 'paging-enabled'],

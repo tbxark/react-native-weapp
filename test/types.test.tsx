@@ -1,6 +1,22 @@
 import { createRef } from 'react';
 import { Animated, FlatList, Linking, ScrollView, Text, View, type ListHandle, type ScrollViewHandle } from 'react-native-weapp';
 import { mountDom } from 'react-native-weapp/web';
+import { WeappButton, login, checkSession, type WeappOpenType } from 'react-native-weapp/wx';
+
+const phoneOpenType: WeappOpenType = 'getPhoneNumber|agreePrivacyAuthorization';
+<WeappButton openType={phoneOpenType} style={{ padding: 8 }} onPress={({ nativeEvent }) => nativeEvent.pageX?.toFixed(1)}
+  onGetPhoneNumber={({ nativeEvent }) => nativeEvent.code?.toUpperCase()} />;
+<WeappButton openType="chooseAvatar" onChooseAvatar={({ nativeEvent }) => nativeEvent.avatarUrl.toUpperCase()} />;
+const loginCode: Promise<string> = login({ timeout: 5000 });
+const checkedSession: Promise<void> = checkSession();
+void loginCode;
+void checkedSession;
+// @ts-expect-error wx.login is an API, not a button open type.
+<WeappButton openType="login" />;
+// @ts-expect-error Privacy combinations are not arbitrary.
+<WeappButton openType="chooseAvatar|agreePrivacyAuthorization" />;
+// @ts-expect-error checkSession has no documented timeout parameter.
+checkSession({ timeout: 5000 });
 
 const listRef = createRef<ListHandle>();
 const scrollRef = createRef<ScrollViewHandle>();

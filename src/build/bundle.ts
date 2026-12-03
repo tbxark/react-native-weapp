@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { sourceExtensions } from './source-extensions.js';
 import { imagesPlugin } from './assets.js';
 import { modulePolicyPlugin } from './module-policy.js';
-import { components, routerRuntime } from './paths.js';
+import { components, routerRuntime, wxRuntime } from './paths.js';
 
 const require = createRequire(new URL('../build.js', import.meta.url));
 const routerManifestSpecifier = 'react-native-weapp:router-manifest';
@@ -29,12 +29,13 @@ export function bundleConfig({ cwd, input, project, platform, assetPrefix, const
     cwd,
     input,
     platform,
-    transform: { jsx: 'react-jsx', target: 'es2018', define: { 'process.env.NODE_ENV': '"production"', ...constants } },
+    transform: { jsx: 'react-jsx', target: 'es2018', define: { 'process.env.NODE_ENV': '"production"', ...constants, __RN_WEAPP_WEB__: platform === 'browser' ? 'true' : 'false' } },
     resolve: {
       mainFields: ['module', 'main'],
       extensions: [...sourceExtensions, '.json'],
       alias: {
         'react-native': components,
+        'react-native-weapp/wx$': wxRuntime,
         ...(platform === 'neutral' && constants.__RN_WEAPP_METRICS__ === 'true'
           ? { 'react-reconciler$': require.resolve('react-reconciler/cjs/react-reconciler.profiling.js') }
           : {}),

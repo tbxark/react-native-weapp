@@ -16,6 +16,10 @@
     "./web": {
       "types": "./types/web.d.ts",
       "default": "./dist/web.js"
+    },
+    "./wx": {
+      "types": "./types/wx.d.ts",
+      "default": "./dist/wx.js"
     }
   },
   "bin": {

@@ -8,6 +8,7 @@
 
 - **沿用 RN 代码**：`View`、`Text`、`Image`、`TextInput`、`ScrollView`、`FlatList`、`Animated` 等核心组件和常用 API，见[组件兼容范围](docs/components.md)。
 - **Expo 集成**：常见 Expo / RN 生态包自动替换为小程序实现（[shim 列表](docs/shims.md)），并支持 [Expo Router](docs/expo-router.md) 文件路由。
+- **微信原生按钮与登录**：`react-native-weapp/wx` 提供 `WeappButton`、`login`、`checkSession`，见[使用指南与验证边界](docs/wx-api-verification.md#weappbutton)；凭据换取须走自己的服务端，Web 不模拟授权，真机授权未验证。
 - **构建期处理**：资源哈希、字体内联、环境变量与常量注入、可选[图片压缩](docs/image-optimization.md)。
 - **浏览器预览**：同一份代码可生成[兼容层 Web 预览](docs/web-preview.md)（并非 React Native Web）。
 - **实验性渲染优化**：默认关闭的[静态岛](docs/static-islands.md)。
@@ -52,6 +53,7 @@ export default {
 | 图片优化与包体积 | [docs/image-optimization.md](docs/image-optimization.md) |
 | 浏览器预览构建 | [docs/web-preview.md](docs/web-preview.md) |
 | 实验性静态岛 | [docs/static-islands.md](docs/static-islands.md) |
+| 微信原生按钮、登录与点击授权 | [使用指南与验证边界](docs/wx-api-verification.md#weappbutton) |
 | 微信 API 验证记录 | [docs/wx-api-verification.md](docs/wx-api-verification.md) |
 
 ## 目录结构

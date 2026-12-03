@@ -5,7 +5,7 @@ const tags: Record<string, string> = { view: 'div', text: 'span', image: 'img', 
 const objectFit: Record<string, string> = { aspectFill: 'cover', aspectFit: 'contain', scaleToFill: 'fill', center: 'none' };
 const voidTags = new Set(['img', 'input']);
 const pressTypes = new Set(['tap', 'longpress', 'touchstart', 'touchend', 'touchcancel']);
-const stylesheet = 'div,span,img,input,textarea,button,progress{box-sizing:border-box}html,body,#root{height:100%;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px}button{font:inherit}input,textarea{font:inherit;margin:0}.rnw-pe-none,.rnw-pe-none *{pointer-events:none!important}.rnw-box-none *{pointer-events:auto}.rnw-box-only *{pointer-events:none!important}@keyframes rn-weapp-spin{to{transform:rotate(360deg)}}span{display:inline}';
+const stylesheet = 'div,span,img,input,textarea,button,progress{box-sizing:border-box}html,body,#root{height:100%;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px}button{font:inherit}button[data-weapp-open-type]::after{display:block;content:"微信能力仅在小程序中可用";font-size:12px;font-weight:normal}input,textarea{font:inherit;margin:0}.rnw-pe-none,.rnw-pe-none *{pointer-events:none!important}.rnw-box-none *{pointer-events:auto}.rnw-box-only *{pointer-events:none!important}@keyframes rn-weapp-spin{to{transform:rotate(360deg)}}span{display:inline}';
 
 function escapeText(value: any) {
   return String(value).replace(/[&<>]/g, (char: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as Record<string, string>)[char]);
@@ -63,6 +63,11 @@ function describe(node: any, assetBase: any) {
     attrs.disabled = attributes.disabled;
   } else if (node.type === 'button') {
     if (attributes.disabled) attrs.disabled = true;
+    if (attributes['open-type']) {
+      attrs['data-weapp-open-type'] = attributes['open-type'];
+      attrs.title = `微信能力 ${attributes['open-type']} 在 Web 预览不可用；普通点击不代表授权成功。`;
+      attrs['aria-description'] = attrs.title;
+    }
   } else if (node.type === 'progress') {
     attrs.max = 100;
     attrs.value = attributes.percent ?? 0;
