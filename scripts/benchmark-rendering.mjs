@@ -7,8 +7,8 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
-import { buildWeapp } from '../src/build.js';
-import { templateDepth } from '../src/host.js';
+import { buildWeapp } from '../dist/build.js';
+import { templateDepth } from '../dist/host.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = fileURLToPath(new URL('./benchmark-rendering-fixture.jsx', import.meta.url));

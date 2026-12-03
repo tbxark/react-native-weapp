@@ -1,6 +1,6 @@
 # PawDays × react-native-weapp 兼容性报告
 
-本文记录下列旧版本的基线。当前兼容范围见 [README](../README.md)，持续回归见 [PawDays 依赖面用例](../test/pawdays-surface.test.mjs)。该用例覆盖提取的页面和依赖，完整 PawDays 应用的结果仍需单独验证。
+本文记录下列旧版本的基线。当前兼容范围见 [README](../README.md)，持续回归见 [PawDays 依赖面用例](../test/pawdays-surface.test.ts)。该用例覆盖提取的页面和依赖，完整 PawDays 应用的结果仍需单独验证。
 
 - 日期：2026-12-01
 - 被测应用：[PawDays](/Users/tbxark/Repos/jiuchongyuan/pawdays)（Expo SDK 58 / React Native 0.88.1 / React 19.3.0，commit `cbb146e`）
@@ -106,20 +106,20 @@
 
 | 根因 | 证据 | 影响 |
 |---|---|---|
-| `alias` 只匹配裸 `react-native` | `src/build.js:57-63` | 依赖的 `react-native/Libraries/*` 深层导入无法重写，触发 Flow 解析 |
+| `alias` 只匹配裸 `react-native` | `src/build.ts:57-63` | 依赖的 `react-native/Libraries/*` 深层导入无法重写，触发 Flow 解析 |
 | 没有 Expo 平台适配层 | 矩阵中 15 个 `expo-*` 全部失败或 no-op | Expo 应用无法直接构建 |
-| `mainFields: ['module', 'main']` | `src/build.js:57` | 优先选择 Web 实现。AsyncStorage 因此打入 `window.localStorage`，运行时崩溃 |
-| 扩展名不含 `.native.*` / `.ios.*` / `.web.*` | `src/build.js:57` | 依赖的 `.native.js` 实现不会被选中；平台文件只能靠通用 fallback |
-| 只定义 `process.env.NODE_ENV` | `src/build.js:54` | `process.env.EXPO_PUBLIC_*` 原样保留，微信运行时 `process` 未定义，页面加载即 `ReferenceError` |
-| RN 导出面过窄 | `src/index.js` | 常见 API 在构建期就失败，见第 4 节 |
+| `mainFields: ['module', 'main']` | `src/build.ts:57` | 优先选择 Web 实现。AsyncStorage 因此打入 `window.localStorage`，运行时崩溃 |
+| 扩展名不含 `.native.*` / `.ios.*` / `.web.*` | `src/build.ts:57` | 依赖的 `.native.js` 实现不会被选中；平台文件只能靠通用 fallback |
+| 只定义 `process.env.NODE_ENV` | `src/build.ts:54` | `process.env.EXPO_PUBLIC_*` 原样保留，微信运行时 `process` 未定义，页面加载即 `ReferenceError` |
+| RN 导出面过窄 | `src/index.ts` | 常见 API 在构建期就失败，见第 4 节 |
 | `Platform.OS` 守卫不会阻止打包 | `src/services/widgetService.ts:70` 静态 `require('../../widgets/PawDaysWidget')` | `@expo/ui`、`expo-widgets` 等 iOS-only 代码被打入微信包 |
-| 每个页面重复生成完整 WXML 模板 | `src/build.js:41-45`、`src/template.js` | 包体积随页面数线性增长，见 5.2 |
+| 每个页面重复生成完整 WXML 模板 | `src/build.ts:41-45`、`src/template.ts` | 包体积随页面数线性增长，见 5.2 |
 
 ## 4. React Native API 缺口
 
 ### 4.1 缺失导出（构建期直接报错）
 
-以下名称在 PawDays 或其依赖中被导入，但 react-native-weapp 的 `src/index.js` 没有导出：
+以下名称在 PawDays 或其依赖中被导入，但 react-native-weapp 的 `src/index.ts` 没有导出：
 
 | API | PawDays 使用位置 | 微信侧建议实现 | 状态 |
 |---|---|---|---|
@@ -171,7 +171,7 @@
 
 ### 5.1 16 层模板上限：真实页面需要 27 层
 
-`src/host.js` 固定 `templateDepth = 16`，序列化超过 16 层时抛错：
+`src/host.ts` 固定 `templateDepth = 16`，序列化超过 16 层时抛错：
 
 ```text
 react-native-weapp supports up to 16 levels of rendered nodes
@@ -496,21 +496,21 @@ node inspect-page.mjs probes/dist-probe-list
 
 | 问题 | 位置 |
 |---|---|
-| 模板深度 | `src/host.js:1` |
-| 序列化与深度检查 | `src/renderer.js:13-28` |
-| 首帧/增量 `setData` | `src/page.js:11-40` |
-| 每页重复模板 | `src/build.js:41-45`、`src/template.js:7-25` |
-| `react-native` alias | `src/build.js:57-63` |
-| `mainFields` / 扩展名 | `src/build.js:57` |
-| 缺失导出 | `src/index.js:1-23` |
-| 样式转换 | `src/styles.js:1-50` |
-| View/Pressable 属性裁剪 | `src/primitives.js:15-49` |
-| Image 模式 | `src/primitives.js:90-111` |
-| ScrollView props | `src/primitives.js:56-88` |
-| 列表全量渲染 | `src/lists.js:19-41` |
-| SafeAreaView 仅底部 | `src/platform-components.js:37-39` |
-| `bind` 事件冒泡 | `src/template.js:15` |
-| 宿主节点 id 仅来自 testID | `src/template.js:15` |
+| 模板深度 | `src/host.ts:1` |
+| 序列化与深度检查 | `src/renderer.ts:13-28` |
+| 首帧/增量 `setData` | `src/page.ts:11-40` |
+| 每页重复模板 | `src/build.ts:41-45`、`src/template.ts:7-25` |
+| `react-native` alias | `src/build.ts:57-63` |
+| `mainFields` / 扩展名 | `src/build.ts:57` |
+| 缺失导出 | `src/index.ts:1-23` |
+| 样式转换 | `src/styles.ts:1-50` |
+| View/Pressable 属性裁剪 | `src/primitives.ts:15-49` |
+| Image 模式 | `src/primitives.ts:90-111` |
+| ScrollView props | `src/primitives.ts:56-88` |
+| 列表全量渲染 | `src/lists.ts:19-41` |
+| SafeAreaView 仅底部 | `src/platform-components.ts:37-39` |
+| `bind` 事件冒泡 | `src/template.ts:15` |
+| 宿主节点 id 仅来自 testID | `src/template.ts:15` |
 
 ## 参考
 

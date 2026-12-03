@@ -19,6 +19,7 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
       - run: npm run test:types
       - run: npm run build:example
@@ -45,7 +46,7 @@ jobs:
         run: npm ci --install-links
       - name: Verify installed dependencies and package copy
         run: |
-          node -e 'const fs = require("node:fs"); const path = require("node:path"); const p = path.resolve("node_modules/react-native-weapp"); if (!fs.lstatSync(p).isDirectory() || fs.realpathSync(p) !== p || !fs.existsSync(path.join(p, "src/build.js"))) throw Error("react-native-weapp must be an installed copy"); console.log("Installed package copy:", p);'
+          node -e 'const fs = require("node:fs"); const path = require("node:path"); const p = path.resolve("node_modules/react-native-weapp"); if (!fs.lstatSync(p).isDirectory() || fs.realpathSync(p) !== p || !fs.existsSync(path.join(p, "dist/build.js"))) throw Error("react-native-weapp must be an installed copy"); console.log("Installed package copy:", p);'
           npm ls --depth=0 --install-links
       - name: Export real Expo Web
         run: |

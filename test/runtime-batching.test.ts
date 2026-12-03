@@ -1,0 +1,338 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createElement, useState } from 'react';
+import { createPage } from '../src/page.js';
+import { Image, ImageBackground, ScrollView, TextInput } from '../src/primitives.js';
+import { StyleSheet } from '../src/styles.js';
+import { mount, runDiscreteWork } from '../src/renderer.js';
+
+function loadPage(Screen?): any {
+  const calls: any[] = [];
+  const page = {
+    ...createPage(Screen),
+    data: { tree: [] },
+    setData(change, callback): any {
+      calls.push(change);
+      if (callback) queueMicrotask(() => callback.call(this));
+    },
+  };
+  page.onLoad({});
+  return { page, calls };
+}
+
+const find = (tree, testID) => {
+  for (const node of tree) {
+    if (node.testID === testID) return node;
+    const nested = find(node.children, testID);
+    if (nested) return nested;
+  }
+  return undefined;
+};
+
+test('separate synchronous commits of one turn reach the render layer in one setData', async () => {
+  let bump;
+  function Timer(): any {
+    const [count, setCount] = useState(0);
+    bump = () => runDiscreteWork(() => setCount((value) => value + 1));
+    return (createElement as any)('text', { testID: 'count' }, String(count));
+  }
+  const { page, calls } = loadPage(Timer);
+  assert.equal(calls.length, 1, 'the initial render is applied before onLoad returns');
+  // As the layout reports of one selector query do: each commits on its own.
+  bump();
+  bump();
+  bump();
+  assert.equal(calls.length, 1, 'nothing crosses to the render layer mid-turn');
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(calls.length, 2);
+  assert.equal(JSON.stringify(calls[1]).includes('"3"'), true, 'the last commit wins');
+  page.onUnload();
+});
+
+test('an event dispatched through the page flushes before it returns', () => {
+  function Toggle(): any {
+    const [on, setOn] = useState(false);
+    return (createElement as any)('view', { testID: 'toggle', events: { tap: () => setOn(true) } }, (createElement as any)('text', {}, on ? 'on' : 'off'));
+  }
+  const { page, calls } = loadPage(Toggle);
+  const node = find(calls[0].tree, 'toggle');
+  page.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: String(node.id) } }, detail: {}, timeStamp: 1 });
+  assert.equal(calls.length, 2);
+  assert.equal(JSON.stringify(calls[1]).includes('on'), true);
+  page.onUnload();
+});
+
+test('pending commits are dropped once the page unloaded', async () => {
+  let bump;
+  function Timer(): any {
+    const [count, setCount] = useState(0);
+    bump = () => runDiscreteWork(() => setCount((value) => value + 1));
+    return (createElement as any)('text', { testID: 'count' }, String(count));
+  }
+  const { page, calls } = loadPage(Timer);
+  bump();
+  page.onUnload();
+  await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  assert.equal(calls.length, 1, 'no setData once the page unloaded');
+});
+
+test('scrollTo repeats reach the native scroll view as a changed value', () => {
+  const writes: any[] = [];
+  let handle;
+  const root = mount((createElement as any)(ScrollView, { ref: (value) => { handle = value; }, testID: 'list' }), (tree) => writes.push(tree));
+  const top = () => writes.at(-1)[0].attributes['scroll-top'];
+  const scroll = (options) => runDiscreteWork(() => handle.scrollTo(options));
+  scroll({ y: 100 });
+  assert.equal(top(), 100);
+  // The user scrolled away; asking for 100 again must not repeat the sent value.
+  scroll({ y: 100 });
+  assert.notEqual(top(), 100);
+  assert.ok(Math.abs(top() - 100) < 0.1);
+  scroll({ y: 100 });
+  assert.equal(top(), 100);
+  scroll({ y: 250 });
+  assert.equal(top(), 250);
+  runDiscreteWork(() => handle.scrollToEnd());
+  const end = top();
+  runDiscreteWork(() => handle.scrollToEnd());
+  assert.notEqual(top(), end);
+  root.unmount();
+});
+
+test('horizontal scrollTo nudges the horizontal offset', () => {
+  const writes: any[] = [];
+  let handle;
+  const root = mount((createElement as any)(ScrollView, { horizontal: true, ref: (value) => { handle = value; } }), (tree) => writes.push(tree));
+  runDiscreteWork(() => handle.scrollTo({ x: 40 }));
+  runDiscreteWork(() => handle.scrollTo({ x: 40 }));
+  const attributes = writes.at(-1)[0].attributes;
+  assert.notEqual(attributes['scroll-left'], 40);
+  assert.equal(attributes['scroll-top'], 0);
+  root.unmount();
+});
+
+const flushPage = async () => { await Promise.resolve(); await Promise.resolve(); };
+
+for (const horizontal of [false, true]) {
+  for (const observeScroll of [false, true]) {
+    test(`first zero scroll sends a changed ${horizontal ? 'left' : 'top'} after manual scrolling (listener: ${observeScroll})`, async (t) => {
+      let handle;
+      const observed: any[] = [];
+      function Screen(): any {
+        return (createElement as any)(ScrollView, {
+          horizontal, testID: 'list', ref: (value) => { handle = value; },
+          onScroll: observeScroll ? (event) => observed.push(event.nativeEvent.contentOffset) : undefined,
+        });
+      }
+      const { page, calls } = loadPage(Screen);
+      t.after(() => page.onUnload());
+      const node = calls[0].tree[0];
+      const field = horizontal ? 'scroll-left' : 'scroll-top';
+      const otherField = horizontal ? 'scroll-top' : 'scroll-left';
+      const axis = horizontal ? 'x' : 'y';
+      const otherAxis = horizontal ? 'y' : 'x';
+      assert.equal(node.attributes[field], 0);
+      page.onWeappEvent({ type: 'scroll', timeStamp: 1, currentTarget: { dataset: { nodeId: String(node.id) } }, detail: { scrollLeft: 42, scrollTop: 75 } });
+      assert.deepEqual(observed, observeScroll ? [{ x: 42, y: 75 }] : []);
+      assert.equal(calls.length, 1, 'manual scrolling does not change page data');
+
+      for (const [other, expected] of [[8, 0.01], [9, 0], [10, 0.01]]) {
+        const before = calls.length;
+        runDiscreteWork(() => handle.scrollTo({ [axis]: 0, [otherAxis]: other, animated: false }));
+        await flushPage();
+        assert.equal(calls.length, before + 1, 'the Page must send a real setData patch');
+        const attributes = calls.at(-1)['tree[0].attributes'];
+        assert.equal(attributes[field], expected);
+        assert.equal(attributes[otherField], 0);
+        assert.equal(attributes['scroll-with-animation'], false);
+      }
+    });
+  }
+}
+
+for (const horizontal of [false, true]) {
+  test(`first zero command respects an explicit ${horizontal ? 'horizontal' : 'vertical'} contentOffset`, async (t) => {
+    for (const [initial, expected] of [[0, 0.01], [45, 0]]) {
+      let handle;
+      const axis = horizontal ? 'x' : 'y';
+      const field = horizontal ? 'scroll-left' : 'scroll-top';
+      function Screen(): any {
+        return (createElement as any)(ScrollView, { horizontal, contentOffset: { [axis]: initial }, ref: (value) => { handle = value; } });
+      }
+      const { page, calls } = loadPage(Screen);
+      t.after(() => page.onUnload());
+      assert.equal(calls[0].tree[0].attributes[field], initial);
+      runDiscreteWork(() => handle.scrollTo({ [axis]: 0, animated: false }));
+      await flushPage();
+      assert.equal(calls.length, 2);
+      assert.equal(calls[1]['tree[0].attributes'][field], expected);
+    }
+  });
+
+  test(`scroll commands compare against the current ${horizontal ? 'horizontal' : 'vertical'} contentOffset`, async (t) => {
+    let handle;
+    let updateOffset;
+    const axis = horizontal ? 'x' : 'y';
+    const field = horizontal ? 'scroll-left' : 'scroll-top';
+    function Screen(): any {
+      const [contentOffset, setContentOffset] = useState({ x: 72, y: 72 });
+      updateOffset = setContentOffset;
+      return (createElement as any)(ScrollView, { horizontal, contentOffset, ref: (value) => { handle = value; } });
+    }
+    const { page, calls } = loadPage(Screen);
+    t.after(() => page.onUnload());
+    assert.equal(calls[0].tree[0].attributes[field], 72);
+    runDiscreteWork(() => updateOffset({ x: 37, y: 37 }));
+    await flushPage();
+    assert.equal(calls.at(-1)['tree[0].attributes'][field], 37, 'contentOffset changes still reach the native view');
+
+    const scroll = async (value, expected) => {
+      const before = calls.length;
+      runDiscreteWork(() => handle.scrollTo({ [axis]: value, animated: false }));
+      await flushPage();
+      assert.equal(calls.length, before + 1);
+      assert.equal(calls.at(-1)['tree[0].attributes'][field], expected);
+    };
+    await scroll(37, 37.01);
+    await scroll(37, 37);
+    await scroll(50, 50);
+    await scroll(0, 0);
+    await scroll(0, 0.01);
+
+    const before = calls.length;
+    runDiscreteWork(() => updateOffset({ x: 123, y: 123 }));
+    await flushPage();
+    assert.equal(calls.length, before, 'after an imperative command contentOffset retains its existing behavior');
+    await scroll(0, 0);
+  });
+}
+
+test('changing scroll orientation compares the newly active offset', async (t) => {
+  let handle;
+  let setHorizontal;
+  function Screen(): any {
+    const [horizontal, update] = useState(false);
+    setHorizontal = update;
+    return (createElement as any)(ScrollView, { horizontal, contentOffset: { x: 12, y: 0 }, ref: (value) => { handle = value; } });
+  }
+  const { page, calls } = loadPage(Screen);
+  t.after(() => page.onUnload());
+  runDiscreteWork(() => setHorizontal(true));
+  await flushPage();
+  assert.equal(calls.at(-1)['tree[0].attributes']['scroll-left'], 12);
+  runDiscreteWork(() => handle.scrollTo({ x: 12, animated: false }));
+  await flushPage();
+  assert.equal(calls.at(-1)['tree[0].attributes']['scroll-left'], 12.01);
+});
+
+test('Page patches retain exact different targets and nudge repeated scrollToEnd', async (t) => {
+  let handle;
+  function Screen(): any {
+    return (createElement as any)(ScrollView, { ref: (value) => { handle = value; } });
+  }
+  const { page, calls } = loadPage(Screen);
+  t.after(() => page.onUnload());
+  runDiscreteWork(() => handle.scrollTo({ y: 100 }));
+  await flushPage();
+  assert.equal(calls.at(-1)['tree[0].attributes']['scroll-top'], 100);
+  assert.equal(calls.at(-1)['tree[0].attributes']['scroll-with-animation'], true);
+  runDiscreteWork(() => handle.scrollToEnd({ animated: false }));
+  await flushPage();
+  assert.equal(calls.at(-1)['tree[0].attributes']['scroll-top'], 10_000_000);
+  assert.equal(calls.at(-1)['tree[0].attributes']['scroll-with-animation'], false);
+  runDiscreteWork(() => handle.scrollToEnd({ animated: false }));
+  await flushPage();
+  assert.equal(calls.at(-1)['tree[0].attributes']['scroll-top'], 10_000_000.01);
+});
+
+test('batched scroll commands compare their final value to the rendered offset', async (t) => {
+  let handle;
+  function Screen(): any {
+    return (createElement as any)(ScrollView, { ref: (value) => { handle = value; } });
+  }
+  const { page, calls } = loadPage(Screen);
+  t.after(() => page.onUnload());
+  runDiscreteWork(() => {
+    handle.scrollTo({ y: 45, animated: false });
+    handle.scrollTo({ y: 0, animated: false });
+  });
+  await flushPage();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1]['tree[0].attributes']['scroll-top'], 0.01);
+});
+
+test('separately committed commands can cancel out before the Page flushes', async (t) => {
+  let handle;
+  function Screen(): any {
+    return (createElement as any)(ScrollView, { ref: (value) => { handle = value; } });
+  }
+  const { page, calls } = loadPage(Screen);
+  t.after(() => page.onUnload());
+  runDiscreteWork(() => handle.scrollTo({ y: 45, animated: false }));
+  runDiscreteWork(() => handle.scrollTo({ y: 0, animated: false }));
+  await flushPage();
+  assert.equal(calls.length, 1, 'Page coalescing discards the intermediate value and the final value equals the last patch');
+});
+
+test('Image resolves resizeMode from flattened styles with explicit prop precedence', () => {
+  const registered = StyleSheet.create({ contained: { resizeMode: 'contain', width: 17 } });
+  const cases: any[] = [
+    [{}, 'aspectFill'],
+    [{ style: { resizeMode: 'contain' } }, 'aspectFit'],
+    [{ style: { resizeMode: 'cover' } }, 'aspectFill'],
+    [{ style: { resizeMode: 'stretch' } }, 'scaleToFill'],
+    [{ style: { resizeMode: 'center' } }, 'center'],
+    [{ style: [null, false, registered.contained, [undefined, { resizeMode: 'stretch' }]] }, 'scaleToFill'],
+    [{ style: [{ resizeMode: 'stretch' }, { resizeMode: 'contain' }] }, 'aspectFit'],
+    [{ style: [{ resizeMode: 'contain' }, { resizeMode: null }] }, 'aspectFill'],
+    [{ style: { resizeMode: 'contain' }, resizeMode: 'center' }, 'center'],
+    [{ style: { resizeMode: 'center' }, resizeMode: 'cover' }, 'aspectFill'],
+    [{ style: { resizeMode: 'cover' }, resizeMode: 'contain' }, 'aspectFit'],
+    [{ style: { resizeMode: 'cover' }, resizeMode: 'stretch' }, 'scaleToFill'],
+    [{ style: { resizeMode: 'contain' }, resizeMode: null }, 'aspectFit'],
+    [{ style: { resizeMode: 'contain' }, resizeMode: '' }, 'aspectFit'],
+    [{ style: { resizeMode: 'none' } }, 'aspectFill'],
+    [{ style: { resizeMode: 'repeat' } }, 'aspectFill'],
+    [{ style: { resizeMode: 'contain' }, resizeMode: 'repeat' }, 'aspectFill'],
+  ];
+  for (const [props, expected] of cases) {
+    const writes: any[] = [];
+    const root = mount((createElement as any)(Image, { source: { uri: 'u', width: 30, height: 40 }, ...props }), (tree) => writes.push(tree));
+    const node = writes[0][0];
+    assert.equal(node.attributes.mode, expected, JSON.stringify(props));
+    assert.doesNotMatch(node.style, /resize-mode/);
+    assert.match(node.style, /height:40px/);
+    root.unmount();
+  }
+});
+
+test('ImageBackground style changes update the image mode in a Page patch', async (t) => {
+  let setMode;
+  function Screen(): any {
+    const [mode, update] = useState('cover');
+    setMode = update;
+    return (createElement as any)(ImageBackground, { source: { uri: 'u' }, imageStyle: [{ resizeMode: 'center' }, [false, { resizeMode: mode }]] });
+  }
+  const { page, calls } = loadPage(Screen);
+  t.after(() => page.onUnload());
+  assert.equal(calls[0].tree[0].children[0].attributes.mode, 'aspectFill');
+  runDiscreteWork(() => setMode('contain'));
+  await flushPage();
+  assert.equal(calls.at(-1)['tree[0].children[0].attributes'].mode, 'aspectFit');
+});
+
+test('TextInput maps blurOnSubmit and drops the textarea default padding', () => {
+  const attributesOf = (props) => {
+    const writes: any[] = [];
+    const root = mount((createElement as any)(TextInput, props), (tree) => writes.push(tree));
+    const attributes = writes[0][0].attributes;
+    root.unmount();
+    return attributes;
+  };
+  assert.equal(attributesOf({}) ['confirm-hold'], false);
+  assert.equal(attributesOf({ blurOnSubmit: false })['confirm-hold'], true);
+  assert.equal(attributesOf({ submitBehavior: 'submit' })['confirm-hold'], true);
+  assert.equal(attributesOf({ multiline: true })['disable-default-padding'], true);
+  assert.equal('disable-default-padding' in attributesOf({}), false);
+});

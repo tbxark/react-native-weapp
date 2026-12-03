@@ -7,27 +7,34 @@
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
-  "types": "./src/index.d.ts",
+  "types": "./types/index.d.ts",
   "exports": {
     ".": {
-      "types": "./src/index.d.ts",
-      "default": "./src/index.js"
+      "types": "./types/index.d.ts",
+      "default": "./dist/index.js"
     },
-    "./web": "./src/web.js"
+    "./web": {
+      "types": "./types/web.d.ts",
+      "default": "./dist/web.js"
+    }
   },
   "bin": {
     "react-native-weapp": "./bin/react-native-weapp.mjs"
   },
   "files": [
     "bin",
-    "src"
+    "dist",
+    "types"
   ],
   "scripts": {
     "build:example": "node bin/react-native-weapp.mjs weapp.config.mjs",
     "build:components": "node bin/react-native-weapp.mjs weapp.components.config.mjs",
     "build:showcase": "node bin/react-native-weapp.mjs weapp.showcase.config.mjs",
-    "test": "node --test test/*.test.mjs",
-    "test:types": "tsc --noEmit --strict --module NodeNext --lib ES2022,DOM --jsx react-jsx test/types.test.tsx"
+    "test": "npm run build && node --import tsx --test test/*.test.ts",
+    "test:types": "tsc --noEmit --strict --module NodeNext --lib ES2022,DOM --jsx react-jsx --ignoreConfig test/types.test.tsx",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json",
+    "prepare": "npm run build"
   },
   "peerDependencies": {
     "react": "19.3.0"
@@ -37,9 +44,11 @@
     "rolldown": "1.2.19"
   },
   "devDependencies": {
+    "@types/node": "20.19.43",
     "@types/react": "19.3.3",
     "jsdom": "27.2.0",
     "sharp": "0.35.5",
+    "tsx": "4.23.15",
     "typescript": "6.0.3"
   }
 }
