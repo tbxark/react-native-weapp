@@ -1,7 +1,17 @@
 import { createRef } from 'react';
-import { Animated, FlatList, Linking, ScrollView, Text, View, type ListHandle, type ScrollViewHandle } from 'react-native-weapp';
+import { Animated, FlatList, Linking, ScrollView, Text, View, type ListHandle, type ScrollViewHandle, type WeappBuildConfig } from 'react-native-weapp';
 import { mountDom } from 'react-native-weapp/web';
 import { WeappButton, login, checkSession, type WeappOpenType } from 'react-native-weapp/wx';
+
+const locationConfig: WeappBuildConfig = {
+  pages: { 'pages/index/index': './App.tsx' },
+  requiredPrivateInfos: ['getLocation'],
+  permission: { 'scope.userLocation': { desc: '用于显示附近门店' } },
+};
+void locationConfig;
+// @ts-expect-error Permission descriptions must be strings.
+const invalidPermissionConfig: WeappBuildConfig = { permission: { 'scope.userLocation': { desc: 42 } } };
+void invalidPermissionConfig;
 
 const phoneOpenType: WeappOpenType = 'getPhoneNumber|agreePrivacyAuthorization';
 <WeappButton openType={phoneOpenType} style={{ padding: 8 }} onPress={({ nativeEvent }) => nativeEvent.pageX?.toFixed(1)}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { Fragment, createElement, useState } from 'react';
+import { Component, Fragment, createElement, useState } from 'react';
 import { createPage } from '../src/runtime/page.js';
 import { Image, ImageBackground, ScrollView, TextInput } from '../src/components/primitives.js';
 import { StyleSheet } from '../src/components/styles.js';
@@ -31,6 +32,41 @@ const find = (tree, testID) => {
   }
   return undefined;
 };
+
+test('caught render errors retain the boundary fallback and are logged without rethrowing', (t) => {
+  const failure = new Error('caught render failure');
+  const logs: unknown[] = [];
+  const caught: unknown[] = [];
+  const writes: any[] = [];
+  t.mock.method(console, 'error', (error: unknown) => logs.push(error));
+  class Boundary extends Component<any, { error: Error | null }> {
+    state = { error: null as Error | null };
+    static getDerivedStateFromError(error: Error) { return { error }; }
+    componentDidCatch(error: Error) { caught.push(error); }
+    render() { return this.state.error ? createElement('text', null, 'fallback') : this.props.children; }
+  }
+  function Broken(): never { throw failure; }
+  const root = mount(createElement(Boundary, null, createElement(Broken)), (tree: any) => writes.push(tree));
+  try {
+    assert.deepEqual(caught, [failure]);
+    assert.deepEqual(logs, [failure]);
+    assert.equal(writes.at(-1)[0].children[0].text, 'fallback');
+  } finally {
+    root.unmount();
+  }
+});
+
+test('uncaught render errors still propagate out of the host', () => {
+  const program = `
+    import { createElement } from 'react';
+    import { mount } from ${JSON.stringify(new URL('../src/runtime/renderer.ts', import.meta.url).href)};
+    function Broken() { throw new Error('uncaught render failure'); }
+    mount(createElement(Broken), () => {});
+  `;
+  const result = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', program], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Error: uncaught render failure/);
+});
 
 test('detached segment callbacks never access discarded properties or query wx', (t) => {
   const previousWx = globalThis.wx;

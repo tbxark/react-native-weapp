@@ -267,6 +267,30 @@ test('invalid fixed aliases are rejected and false aliases build as stubs', asyn
   await run(process.execPath, [cli, good.configFile]);
 });
 
+test('private API declarations are explicit, validated and preserved in app.json', async (t) => {
+  const base = { pages: { 'pages/index/index': './App.tsx' } };
+  const declarations = {
+    requiredPrivateInfos: ['getLocation', 'startLocationUpdate', 'onLocationChange'],
+    permission: { 'scope.userLocation': { desc: '用于显示附近门店' } },
+  };
+  const { cwd, configFile } = await fixture(t, { 'App.tsx': 'export default function App() { return null; }' }, { ...base, ...declarations });
+  await run(process.execPath, [cli, configFile]);
+  const output = join(cwd, 'dist-weapp/app.json');
+  const original = JSON.parse(await readFile(output, 'utf8'));
+  assert.deepEqual(original, { pages: ['pages/index/index'], window: {}, ...declarations });
+  for (const requiredPrivateInfos of [null, 'getLocation', [42], ['']]) {
+    await assert.rejects(buildWeapp({ ...base, requiredPrivateInfos }, cwd), /requiredPrivateInfos must be/);
+  }
+  for (const permission of [null, [], { 'scope.userLocation': true }, { 'scope.userLocation': { desc: 42 } }, { 'scope.userLocation': { desc: ' ' } }, { 'scope.userLocation': { desc: 'x'.repeat(31) } }]) {
+    await assert.rejects(buildWeapp({ ...base, permission }, cwd), /permission must map/);
+  }
+  assert.deepEqual(JSON.parse(await readFile(output, 'utf8')), original, 'invalid declarations do not replace the last build');
+  await buildWeapp(base, cwd);
+  const omitted = JSON.parse(await readFile(output, 'utf8'));
+  assert.equal(Object.hasOwn(omitted, 'permission'), false);
+  assert.equal(Object.hasOwn(omitted, 'requiredPrivateInfos'), false);
+});
+
 test('env defines dotenv values safely and platform extension order wins', async (t) => {
   const { cwd, configFile } = await fixture(t, {
     'App.tsx': `

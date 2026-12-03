@@ -25,6 +25,7 @@ export const fixedAliases = new Set(['react-native', 'react', 'react/jsx-runtime
 export const shimLimitations: Record<string, string> = {
   'expo-secure-store': 'is unavailable; storage operations fail rather than use unencrypted storage',
   'expo-clipboard': 'supports plain text via wx clipboard APIs; HTML, sensitive flags, images, typed URLs and change listeners are unavailable; Web operations fail',
+  'expo-location': 'requires explicit location privacy declarations; foreground watches reacquire WGS84 fixes and require exclusive ownership of wx continuous location; native intervals, background tasks, geocoding and heading are unavailable; Web operations fail',
   'expo-image-picker': 'permission checks are placeholders',
   'react-native-gesture-handler': 'gestures do not fire',
   '@react-native-community/datetimepicker': 'supports declarative date and time modes; Android dialogs are unavailable',

@@ -18,6 +18,8 @@ export async function buildWeapp(config: any, cwd: any) {
     projectName = 'react-native-weapp',
     appid = 'touristappid',
     window = {},
+    requiredPrivateInfos,
+    permission,
     web,
     unit = 'px',
     rpxRatio = 2,
@@ -49,6 +51,13 @@ export async function buildWeapp(config: any, cwd: any) {
   }
   if (window?.backgroundColor != null && (typeof window.backgroundColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(window.backgroundColor))) {
     throw new Error('window.backgroundColor must be a #rrggbb color.');
+  }
+  if (requiredPrivateInfos !== undefined && (!Array.isArray(requiredPrivateInfos) || requiredPrivateInfos.some((name: any) => typeof name !== 'string' || !name.trim()))) {
+    throw new Error('requiredPrivateInfos must be an array of nonempty API names.');
+  }
+  if (permission !== undefined && (!permission || typeof permission !== 'object' || Array.isArray(permission) ||
+      Object.values(permission).some((entry: any) => !entry || typeof entry !== 'object' || Array.isArray(entry) || typeof entry.desc !== 'string' || !entry.desc.trim() || [...entry.desc].length > 30))) {
+    throw new Error('permission must map scopes to objects with a nonempty desc of at most 30 characters.');
   }
   if (typeof outDir !== 'string' || !namePattern.test(outDir)) {
     throw new Error('outDir must be a directory name next to the configuration file.');
@@ -150,7 +159,7 @@ export async function buildWeapp(config: any, cwd: any) {
       }
     }
     const options = { alias, exclude: mergedExclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, optimizeImages: optimizeImages === true ? {} : optimizeImages, renderOptimization };
-    await writeProject({ project: join(staging, 'project'), staging, cwd, pages: mergedPages, projectName, appid, window, unit, rpxRatio, tabBar: tabBarConfig, excludePaths: [staging, output, ...(webOutput ? [webOutput] : [])], ...options });
+    await writeProject({ project: join(staging, 'project'), staging, cwd, pages: mergedPages, projectName, appid, window, requiredPrivateInfos, permission, unit, rpxRatio, tabBar: tabBarConfig, excludePaths: [staging, output, ...(webOutput ? [webOutput] : [])], ...options });
     if (pendingTabIcons.length) {
       await mkdir(join(staging, 'project', 'assets', 'tabbar'), { recursive: true });
       for (const [source, filename] of pendingTabIcons) {

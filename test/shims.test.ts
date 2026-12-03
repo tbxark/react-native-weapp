@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
+import { Component, createElement } from 'react';
 import test from 'node:test';
 import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
 import { base64ToBytes } from '../src/shims/base64.js';
@@ -183,6 +183,832 @@ test('expo-clipboard exposes unsupported capabilities without simulating their s
   clipboard.removeClipboardListener({ remove() { removals++; } });
   assert.equal(removals, 1);
   assert.equal(clipboard.default.setStringAsync, clipboard.setStringAsync);
+});
+
+function flushLocationWork(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function fakeLocationWx(overrides = {}) {
+  const positions: any[] = [];
+  const starts: any[] = [];
+  const stops: any[] = [];
+  const changes = new Set<(event?: any) => void>();
+  const errors = new Set<(error: any) => void>();
+  const removedChanges: any[] = [];
+  const removedErrors: any[] = [];
+  const operations: string[] = [];
+  const api = {
+    getLocation(options: any) { positions.push(options); },
+    startLocationUpdate(options: any) { operations.push('start'); starts.push(options); },
+    stopLocationUpdate(options: any) { operations.push('stop'); stops.push(options); },
+    onLocationChange(callback: (event?: any) => void) { changes.add(callback); },
+    offLocationChange(callback: (event?: any) => void) {
+      assert.equal(typeof callback, 'function', 'never remove all native listeners');
+      removedChanges.push(callback);
+      changes.delete(callback);
+    },
+    onLocationChangeError(callback: (error: any) => void) { errors.add(callback); },
+    offLocationChangeError(callback: (error: any) => void) {
+      assert.equal(typeof callback, 'function', 'never remove all native error listeners');
+      removedErrors.push(callback);
+      errors.delete(callback);
+    },
+    ...overrides,
+  };
+  return {
+    api, positions, starts, stops, changes, errors, removedChanges, removedErrors, operations,
+    emit(event: any = { latitude: 31.2, longitude: 121.5 }) { for (const callback of [...changes]) callback(event); },
+    emitError(error: any) { for (const callback of [...errors]) callback(error); },
+  };
+}
+
+test('expo-location requests WGS84 with the accuracy threshold and timestamps callback receipt', async (t) => {
+  const location = await import('../src/shims/expo-location.js');
+  assert.deepEqual(location.Accuracy, { Lowest: 1, Low: 2, Balanced: 3, High: 4, Highest: 5, BestForNavigation: 6 });
+  let now = 100;
+  t.mock.method(Date, 'now', () => now);
+  const requests: any[] = [];
+  await withWx({ getLocation(options: any) { requests.push(options); } }, async () => {
+    for (const accuracy of [undefined, 1, 2, 3, 4, 5, 6]) {
+      now = 100;
+      let settled = false;
+      const pending = location.getCurrentPositionAsync(accuracy === undefined ? {} : { accuracy }).then((result) => { settled = true; return result; });
+      const request = requests.at(-1);
+      assert.equal(request.type, 'wgs84');
+      assert.equal(request.isHighAccuracy, (accuracy ?? 3) >= 4);
+      await Promise.resolve();
+      assert.equal(settled, false);
+      now = 250;
+      request.success({ latitude: 30, longitude: 120, horizontalAccuracy: 2, accuracy: 8, speed: 0, altitude: 50, altitudeAccuracy: 4, heading: 90, timestamp: 1 });
+      assert.deepEqual(await pending, {
+        coords: { latitude: 30, longitude: 120, accuracy: 2, speed: 0, altitude: null, altitudeAccuracy: null, heading: null },
+        timestamp: 250,
+      });
+    }
+  });
+});
+
+test('expo-location normalizes optional measurements without inventing unsupported fields', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  for (const [native, accuracy, speed] of [
+    [{}, null, null],
+    [{ horizontalAccuracy: 0, accuracy: 9, speed: 2.5 }, 0, 2.5],
+    [{ horizontalAccuracy: -1, accuracy: 4, speed: -1 }, 4, null],
+    [{ horizontalAccuracy: NaN, accuracy: 0, speed: Infinity }, 0, null],
+    [{ horizontalAccuracy: '2', accuracy: 3, speed: '1' }, 3, null],
+    [{ horizontalAccuracy: Infinity, accuracy: -1, speed: NaN }, null, null],
+    [{ horizontalAccuracy: null, accuracy: '3', speed: null }, null, null],
+  ] as const) {
+    await withWx({ getLocation({ success }: any) { queueMicrotask(() => success({ latitude: -90, longitude: 180, ...native })); } }, async () => {
+      const result = await location.getCurrentPositionAsync();
+      assert.deepEqual(result.coords, { latitude: -90, longitude: 180, accuracy, speed, altitude: null, altitudeAccuracy: null, heading: null });
+      assert.equal(typeof result.timestamp, 'number');
+    });
+  }
+});
+
+test('expo-location rejects missing, nonfinite, nonnumeric and out-of-range coordinates', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  for (const result of [
+    undefined, null, {}, { latitude: 0 }, { longitude: 0 },
+    ...[NaN, Infinity, -Infinity, '0', null, 90.01, -90.01].map((latitude) => ({ latitude, longitude: 0 })),
+    ...[NaN, Infinity, -Infinity, '0', null, 180.01, -180.01].map((longitude) => ({ latitude: 0, longitude })),
+  ]) {
+    await withWx({ getLocation({ success }: any) { queueMicrotask(() => success(result)); } }, async () => {
+      await assert.rejects(location.getCurrentPositionAsync(), /invalid coordinates/);
+    });
+  }
+});
+
+test('expo-location preserves native one-shot failures and synchronous throws', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const failure = { errMsg: 'getLocation:fail privacy authorization required', errCode: 102 };
+  await withWx({ getLocation({ fail }: any) { queueMicrotask(() => fail(failure)); } }, async () => {
+    await assert.rejects(location.getCurrentPositionAsync(), (error) => error === failure);
+  });
+  const thrown = new Error('location configuration missing');
+  await withWx({ getLocation() { throw thrown; } }, async () => {
+    await assert.rejects(location.getCurrentPositionAsync(), (error) => error === thrown);
+  });
+});
+
+test('expo-location validates accuracy and rejects unsupported options before native access', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  let accesses = 0;
+  const native = fakeLocationWx({ getLocation() { accesses++; }, startLocationUpdate() { accesses++; } });
+  await withWx(native.api, async () => {
+    for (const accuracy of [0, 7, -1, 3.5, NaN, Infinity, '4', null]) {
+      await assert.rejects(location.getCurrentPositionAsync({ accuracy } as any), TypeError);
+      await assert.rejects(location.watchPositionAsync({ accuracy } as any, () => {}), TypeError);
+    }
+    for (const options of [{ timeInterval: 1 }, { distanceInterval: 10 }, { mayShowUserSettingsDialog: true }]) {
+      await assert.rejects(location.getCurrentPositionAsync(options), { code: 'ERR_LOCATION_UNAVAILABLE' });
+      await assert.rejects(location.watchPositionAsync(options, () => {}), { code: 'ERR_LOCATION_UNAVAILABLE' });
+    }
+    await assert.rejects(location.watchPositionAsync({}, null as any), TypeError);
+    await assert.rejects(location.watchPositionAsync({}, () => {}, true as any), TypeError);
+    assert.equal(accesses, 0);
+    assert.equal(native.changes.size, 0);
+  });
+  await withWx({ getLocation({ success }: any) { success({ latitude: 0, longitude: 0 }); } }, async () => {
+    assert.equal((await location.getCurrentPositionAsync({ timeInterval: 0, distanceInterval: 0, mayShowUserSettingsDialog: false })).coords.latitude, 0);
+  });
+});
+
+test('expo-location queries actual foreground permission states without caching', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const requests: any[] = [];
+  await withWx({ getSetting(options: any) { requests.push(options); } }, async () => {
+    for (const [value, status, granted, canAskAgain] of [
+      [undefined, 'undetermined', false, true], [true, 'granted', true, true], [false, 'denied', false, false],
+    ] as const) {
+      const pending = location.getForegroundPermissionsAsync();
+      requests.at(-1).success({ authSetting: { 'scope.userLocation': value, 'scope.camera': true } });
+      assert.deepEqual(await pending, { status, granted, canAskAgain, expires: 'never' });
+    }
+    const missingScope = location.getForegroundPermissionsAsync();
+    requests.at(-1).success({ authSetting: {} });
+    assert.equal((await missingScope).status, 'undetermined');
+    assert.equal(requests.length, 4);
+  });
+});
+
+test('expo-location does not authorize already granted or refused foreground permission', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  for (const granted of [true, false]) {
+    let queries = 0;
+    let authorizations = 0;
+    await withWx({
+      getSetting({ success }: any) { queries++; queueMicrotask(() => success({ authSetting: { 'scope.userLocation': granted } })); },
+      authorize() { authorizations++; },
+    }, async () => {
+      assert.deepEqual(await location.requestForegroundPermissionsAsync(), { status: granted ? 'granted' : 'denied', granted, canAskAgain: granted, expires: 'never' });
+      assert.equal(queries, 1);
+      assert.equal(authorizations, 0);
+    });
+  }
+});
+
+test('expo-location authorizes only undetermined permission and verifies native success', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const queries: any[] = [];
+  const authorizations: any[] = [];
+  await withWx({ getSetting(options: any) { queries.push(options); }, authorize(options: any) { authorizations.push(options); } }, async () => {
+    let settled = false;
+    const pending = location.requestForegroundPermissionsAsync().then((permission) => { settled = true; return permission; });
+    assert.equal(queries.length, 1);
+    assert.equal(authorizations.length, 0);
+    queries[0].success({ authSetting: {} });
+    await flushLocationWork();
+    assert.equal(authorizations.length, 1);
+    assert.equal(authorizations[0].scope, 'scope.userLocation');
+    assert.equal(queries.length, 1);
+    authorizations[0].success();
+    await flushLocationWork();
+    assert.equal(queries.length, 2);
+    assert.equal(settled, false);
+    queries[1].success({ authSetting: { 'scope.userLocation': true } });
+    assert.deepEqual(await pending, { status: 'granted', granted: true, canAskAgain: true, expires: 'never' });
+  });
+});
+
+test('expo-location rejects authorize success that leaves permission undetermined or denied', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  for (const authSetting of [{}, { 'scope.userLocation': false }]) {
+    let queries = 0;
+    let authorizations = 0;
+    await withWx({
+      getSetting({ success }: any) { queueMicrotask(() => success({ authSetting: ++queries === 1 ? {} : authSetting })); },
+      authorize({ success }: any) { authorizations++; queueMicrotask(() => success()); },
+    }, async () => {
+      await assert.rejects(location.requestForegroundPermissionsAsync(), /succeeded without granting/);
+      assert.equal(queries, 2);
+      assert.equal(authorizations, 1);
+    });
+  }
+});
+
+test('expo-location preserves query, authorization and verification failures rather than fabricating denial', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  for (const stage of ['query', 'initial', 'authorize', 'verify']) {
+    for (const sync of [false, true]) {
+      const failure = sync ? new Error(`${stage}: native configuration threw`) : { errMsg: `${stage}: privacy agreement missing`, errCode: 200 };
+      const calls: string[] = [];
+      let queries = 0;
+      const failNative = (options: any) => {
+        if (sync) throw failure;
+        queueMicrotask(() => options.fail(failure));
+      };
+      await withWx({
+        getSetting(options: any) {
+          calls.push('getSetting');
+          queries++;
+          if (stage === 'query' || stage === 'initial' || (stage === 'verify' && queries === 2)) failNative(options);
+          else queueMicrotask(() => options.success({ authSetting: {} }));
+        },
+        authorize(options: any) {
+          calls.push('authorize');
+          if (stage === 'authorize') failNative(options);
+          else queueMicrotask(() => options.success());
+        },
+      }, async () => {
+        await assert.rejects(stage === 'query' ? location.getForegroundPermissionsAsync() : location.requestForegroundPermissionsAsync(), (error) => error === failure);
+        assert.deepEqual(calls, stage === 'verify' ? ['getSetting', 'authorize', 'getSetting'] : stage === 'authorize' ? ['getSetting', 'authorize'] : ['getSetting']);
+      });
+    }
+  }
+});
+
+test('expo-location rejects missing or malformed authorization settings, not just missing scope', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  for (const result of [undefined, null, {}, { authSetting: null }, { authSetting: [] }, { authSetting: 'yes' }, ...['true', 1, null].map((value) => ({ authSetting: { 'scope.userLocation': value } }))]) {
+    let authorizations = 0;
+    await withWx({
+      getSetting({ success }: any) { queueMicrotask(() => success(result)); },
+      authorize() { authorizations++; },
+    }, async () => {
+      await assert.rejects(location.getForegroundPermissionsAsync(), /invalid authorization settings/);
+      await assert.rejects(location.requestForegroundPermissionsAsync(), /invalid authorization settings/);
+      assert.equal(authorizations, 0);
+    });
+  }
+});
+
+test('expo-location fails closed without wx or each required native capability', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const operations = [
+    () => location.getCurrentPositionAsync(), () => location.getForegroundPermissionsAsync(),
+    () => location.requestForegroundPermissionsAsync(), () => location.hasServicesEnabledAsync(),
+    () => location.watchPositionAsync({}, () => {}),
+  ];
+  for (const api of [undefined, {}, { getLocation: true, getSetting: true, authorize: true, getSystemSetting: true }]) {
+    await withWx(api, async () => {
+      for (const operation of operations) await assert.rejects(operation(), { code: 'ERR_LOCATION_UNAVAILABLE' });
+    });
+  }
+  for (const method of ['getLocation', 'startLocationUpdate', 'stopLocationUpdate', 'onLocationChange', 'offLocationChange', 'onLocationChangeError', 'offLocationChangeError']) {
+    const native = fakeLocationWx({ [method]: undefined });
+    await withWx(native.api, async () => {
+      await assert.rejects(location.watchPositionAsync({}, () => {}), { code: 'ERR_LOCATION_UNAVAILABLE', message: new RegExp(`wx\\.${method}`) });
+      assert.equal(native.starts.length, 0);
+      assert.equal(native.changes.size, 0);
+      assert.equal(native.errors.size, 0);
+    });
+  }
+  await withWx({ getSetting() { assert.fail('missing authorize must fail before querying'); } }, async () => {
+    await assert.rejects(location.requestForegroundPermissionsAsync(), { code: 'ERR_LOCATION_UNAVAILABLE', message: /wx\.authorize/ });
+  });
+});
+
+test('expo-location Web guard denies native operations even with injected wx', async (t) => {
+  const location = await import('../src/shims/expo-location.js');
+  const previousWeb = globalThis.__RN_WEAPP_WEB__;
+  t.after(() => {
+    if (previousWeb === undefined) delete (globalThis as any).__RN_WEAPP_WEB__;
+    else globalThis.__RN_WEAPP_WEB__ = previousWeb;
+  });
+  globalThis.__RN_WEAPP_WEB__ = true;
+  let accesses = 0;
+  const native = fakeLocationWx({
+    getLocation() { accesses++; }, getSetting() { accesses++; }, authorize() { accesses++; }, getSystemSetting() { accesses++; },
+  });
+  await withWx(native.api, async () => {
+    for (const operation of [
+      () => location.getCurrentPositionAsync(), () => location.getForegroundPermissionsAsync(), () => location.requestForegroundPermissionsAsync(),
+      () => location.hasServicesEnabledAsync(), () => location.watchPositionAsync({}, () => {}),
+    ]) await assert.rejects(operation(), { code: 'ERR_LOCATION_UNAVAILABLE', message: /Web preview/ });
+    assert.equal(await location.isBackgroundLocationAvailableAsync(), false);
+    assert.equal(accesses, 0);
+    assert.equal(native.starts.length, 0);
+    assert.equal(native.changes.size, 0);
+  });
+});
+
+test('expo-location services availability uses only actual boolean system state', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  let enabled = true;
+  let queries = 0;
+  await withWx({ getSystemSetting() { queries++; return { locationEnabled: enabled }; } }, async () => {
+    assert.equal(await location.hasServicesEnabledAsync(), true);
+    enabled = false;
+    assert.equal(await location.hasServicesEnabledAsync(), false);
+    assert.equal(queries, 2);
+  });
+  for (const result of [undefined, null, {}, { locationEnabled: 'true' }, { locationEnabled: 1 }, { locationEnabled: null }]) {
+    await withWx({ getSystemSetting() { return result; } }, async () => {
+      await assert.rejects(location.hasServicesEnabledAsync(), { code: 'ERR_LOCATION_UNAVAILABLE' });
+    });
+  }
+  const failure = new Error('system settings failed');
+  await withWx({ getSystemSetting() { throw failure; } }, async () => {
+    await assert.rejects(location.hasServicesEnabledAsync(), (error) => error === failure);
+  });
+});
+
+test('expo-location exposes unsupported APIs as coded failures and background availability as false', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  let callbacks = 0;
+  for (const api of [undefined, fakeLocationWx().api]) {
+    await withWx(api, async () => {
+      for (const operation of [
+        () => location.getLastKnownPositionAsync(), () => location.getBackgroundPermissionsAsync(), () => location.requestBackgroundPermissionsAsync(),
+        () => location.startLocationUpdatesAsync('task'), () => location.stopLocationUpdatesAsync('task'), () => location.hasStartedLocationUpdatesAsync('task'),
+        () => location.geocodeAsync('address'), () => location.reverseGeocodeAsync({ latitude: 0, longitude: 0 }), () => location.getHeadingAsync(),
+        () => location.watchHeadingAsync(() => { callbacks++; }), () => location.getProviderStatusAsync(), () => location.enableNetworkProviderAsync(),
+        () => location.startGeofencingAsync('task', []), () => location.stopGeofencingAsync('task'), () => location.hasStartedGeofencingAsync('task'),
+      ]) await assert.rejects(operation(), { code: 'ERR_LOCATION_UNAVAILABLE' });
+      assert.throws(() => location.useBackgroundPermissions(), { code: 'ERR_LOCATION_UNAVAILABLE' });
+      assert.equal(await location.isBackgroundLocationAvailableAsync(), false);
+    });
+  }
+  assert.equal(callbacks, 0);
+  assert.equal(location.default.watchPositionAsync, location.watchPositionAsync);
+  assert.equal(location.default.useForegroundPermissions, location.useForegroundPermissions);
+});
+
+test('expo-location watchers share WGS84 reads, coalesce inflight triggers and use highest accuracy', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const native = fakeLocationWx();
+  const lowResults: any[] = [];
+  const highResults: any[] = [];
+  await withWx(native.api, async () => {
+    const pending = [location.watchPositionAsync({ accuracy: 2 }, (result) => lowResults.push(result)), location.watchPositionAsync({ accuracy: 6 }, (result) => highResults.push(result))];
+    await flushLocationWork();
+    assert.equal(native.starts.length, 1);
+    assert.equal(native.starts[0].type, 'wgs84');
+    native.starts[0].success();
+    const [low, high] = await Promise.all(pending);
+    assert.equal(native.changes.size, 1);
+    assert.equal(native.errors.size, 1);
+    assert.equal(native.positions.length, 0, 'starting a watch does not fabricate a fix');
+    native.emit({ latitude: 31.2, longitude: 121.5, timestamp: 1 });
+    native.emit();
+    native.emit();
+    assert.equal(native.positions.length, 1);
+    assert.equal(native.positions[0].type, 'wgs84');
+    assert.equal(native.positions[0].isHighAccuracy, true);
+    assert.equal(lowResults.length, 0);
+    native.positions[0].success({ latitude: 30, longitude: 120 });
+    await flushLocationWork();
+    assert.equal(lowResults.length, 1);
+    assert.equal(highResults.length, 1);
+    assert.equal(lowResults[0], highResults[0], 'one native fix is shared');
+    assert.deepEqual([lowResults[0].coords.latitude, lowResults[0].coords.longitude], [30, 120], 'continuous GCJ02 coordinates never escape');
+    assert.equal(native.positions.length, 1, 'inflight triggers are coalesced rather than queued');
+    high.remove();
+    native.emit();
+    assert.equal(native.positions.length, 2);
+    assert.equal(native.positions[1].isHighAccuracy, false);
+    native.positions[1].success({ latitude: 0, longitude: 0 });
+    await flushLocationWork();
+    assert.equal(lowResults.length, 2);
+    assert.equal(highResults.length, 1);
+    assert.equal(native.stops.length, 0);
+    low.remove();
+    await flushLocationWork();
+    native.stops[0].success();
+    await flushLocationWork();
+  });
+});
+
+test('expo-location removal is immediate and refcounted with callback-specific foreign-safe cleanup', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const native = fakeLocationWx();
+  const foreignChanges: any[] = [];
+  const foreignErrors: any[] = [];
+  const foreignChange = (event: any) => { foreignChanges.push(event); };
+  const foreignError = (error: any) => { foreignErrors.push(error); };
+  native.api.onLocationChange(foreignChange);
+  native.api.onLocationChangeError(foreignError);
+  const firstResults: any[] = [];
+  const secondResults: any[] = [];
+  const firstErrors: string[] = [];
+  const secondErrors: string[] = [];
+  await withWx(native.api, async () => {
+    const pending = [
+      location.watchPositionAsync({}, (result) => firstResults.push(result), (error) => firstErrors.push(error)),
+      location.watchPositionAsync({}, (result) => secondResults.push(result), (error) => secondErrors.push(error)),
+    ];
+    await flushLocationWork();
+    native.starts[0].success();
+    const [first, second] = await Promise.all(pending);
+    const ownChange = [...native.changes].find((callback) => callback !== foreignChange)!;
+    const ownError = [...native.errors].find((callback) => callback !== foreignError)!;
+    native.emit();
+    first.remove();
+    first.remove();
+    native.emitError({ errMsg: 'native update failed' });
+    native.positions[0].success({ latitude: 1, longitude: 2 });
+    await flushLocationWork();
+    assert.deepEqual(firstResults, []);
+    assert.deepEqual(firstErrors, []);
+    assert.equal(secondResults.length, 1);
+    assert.deepEqual(secondErrors, ['native update failed']);
+    assert.equal(native.stops.length, 0);
+    second.remove();
+    second.remove();
+    assert.equal(native.stops.length, 0, 'last removal queues stop asynchronously');
+    ownChange();
+    ownError(new Error('late error'));
+    assert.equal(native.positions.length, 1);
+    assert.deepEqual(secondErrors, ['native update failed']);
+    await flushLocationWork();
+    assert.equal(native.stops.length, 1);
+    assert.deepEqual(native.removedChanges, []);
+    assert.deepEqual(native.removedErrors, []);
+    native.stops[0].success();
+    await flushLocationWork();
+    assert.deepEqual(native.removedChanges, [ownChange]);
+    assert.deepEqual(native.removedErrors, [ownError]);
+    assert.deepEqual([...native.changes], [foreignChange]);
+    assert.deepEqual([...native.errors], [foreignError]);
+    native.emit({ latitude: 7, longitude: 8 });
+    native.emitError('foreign only');
+    assert.equal(foreignChanges.length, 2);
+    assert.deepEqual(foreignErrors, [{ errMsg: 'native update failed' }, 'foreign only']);
+    assert.equal(native.positions.length, 1);
+  });
+});
+
+test('expo-location serializes restart behind completion of the last watcher stop', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const native = fakeLocationWx();
+  await withWx(native.api, async () => {
+    const firstPending = location.watchPositionAsync({}, () => {});
+    await flushLocationWork();
+    native.starts[0].success();
+    const first = await firstPending;
+    first.remove();
+    await flushLocationWork();
+    assert.equal(native.stops.length, 1);
+    let restarted = false;
+    const nextPending = location.watchPositionAsync({ accuracy: 4 }, () => {}).then((watcher) => { restarted = true; return watcher; });
+    await flushLocationWork();
+    assert.equal(restarted, false);
+    assert.deepEqual(native.operations, ['start', 'stop']);
+    native.stops[0].success();
+    await flushLocationWork();
+    assert.deepEqual(native.operations, ['start', 'stop', 'start']);
+    assert.equal(native.removedChanges.length, 1);
+    assert.equal(native.changes.size, 1);
+    native.starts[1].success();
+    const next = await nextPending;
+    next.remove();
+    await flushLocationWork();
+    native.stops[1].success();
+    await flushLocationWork();
+    assert.equal(native.changes.size, 0);
+    assert.equal(native.errors.size, 0);
+  });
+});
+
+test('expo-location start failure unregisters listeners and allows a queued watcher to retry', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const native = fakeLocationWx();
+  const failure = { errMsg: 'startLocationUpdate:fail permission denied' };
+  await withWx(native.api, async () => {
+    const failedResults: any[] = [];
+    const retryResults: any[] = [];
+    const firstPending = location.watchPositionAsync({}, (result) => failedResults.push(result));
+    const rejected = assert.rejects(firstPending, (error) => error === failure);
+    const retryPending = location.watchPositionAsync({}, (result) => retryResults.push(result));
+    await flushLocationWork();
+    assert.equal(native.starts.length, 1);
+    native.starts[0].fail(failure);
+    await rejected;
+    await flushLocationWork();
+    assert.equal(native.removedChanges.length, 1);
+    assert.equal(native.removedErrors.length, 1);
+    assert.equal(native.starts.length, 2);
+    assert.equal(native.changes.size, 1);
+    assert.equal(native.errors.size, 1);
+    native.starts[1].success();
+    const retry = await retryPending;
+    native.emit();
+    native.positions[0].success({ latitude: 1, longitude: 2 });
+    await flushLocationWork();
+    assert.deepEqual(failedResults, []);
+    assert.equal(retryResults.length, 1);
+    retry.remove();
+    await flushLocationWork();
+    native.stops[0].success();
+    await flushLocationWork();
+  });
+});
+
+test('expo-location synchronous start throws preserve identity and do not poison retry', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const failure = new Error('native start configuration threw');
+  let broken = true;
+  const native = fakeLocationWx({ startLocationUpdate({ success }: any) { if (broken) throw failure; queueMicrotask(() => success()); } });
+  await withWx(native.api, async () => {
+    await assert.rejects(location.watchPositionAsync({}, () => {}), (error) => error === failure);
+    assert.equal(native.changes.size, 0);
+    assert.equal(native.errors.size, 0);
+    assert.equal(native.removedChanges.length, 1);
+    assert.equal(native.removedErrors.length, 1);
+    broken = false;
+    const watcher = await location.watchPositionAsync({}, () => {});
+    assert.equal(native.changes.size, 1);
+    watcher.remove();
+    await flushLocationWork();
+    native.stops[0].success();
+    await flushLocationWork();
+  });
+});
+
+test('expo-location failed stops report errors and retain started ownership until a successful retry', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  for (const sync of [false, true]) {
+    const failure = sync ? new Error('native stop threw') : { errMsg: 'stopLocationUpdate:fail busy' };
+    let broken = true;
+    const stopRequests: any[] = [];
+    const native = fakeLocationWx({ stopLocationUpdate(options: any) {
+      stopRequests.push(options);
+      if (broken && sync) throw failure;
+      if (broken) queueMicrotask(() => options.fail(failure));
+      else queueMicrotask(() => options.success());
+    } });
+    const reports: string[] = [];
+    await withWx(native.api, async () => {
+      const pending = location.watchPositionAsync({}, () => assert.fail('removed watcher received a fix'), (error) => reports.push(error));
+      await flushLocationWork();
+      native.starts[0].success();
+      const first = await pending;
+      first.remove();
+      await flushLocationWork();
+      assert.deepEqual(reports, [sync ? 'native stop threw' : 'stopLocationUpdate:fail busy']);
+      assert.equal(native.changes.size, 1);
+      assert.equal(native.errors.size, 1);
+      assert.deepEqual(native.removedChanges, []);
+      assert.deepEqual(native.removedErrors, []);
+      const results: any[] = [];
+      const next = await location.watchPositionAsync({}, (result) => results.push(result));
+      assert.equal(native.starts.length, 1, 'failed stop leaves the session started');
+      assert.equal(native.changes.size, 1);
+      native.emit();
+      native.positions[0].success({ latitude: 3, longitude: 4 });
+      await flushLocationWork();
+      assert.equal(results.length, 1);
+      broken = false;
+      next.remove();
+      await flushLocationWork();
+      assert.equal(stopRequests.length, 2);
+      assert.equal(native.changes.size, 0);
+      assert.equal(native.errors.size, 0);
+    });
+  }
+});
+
+test('expo-location watcher errors are strings and failed WGS84 reads recover without raw fixes', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const native = fakeLocationWx();
+  const reports: string[] = [];
+  const results: any[] = [];
+  await withWx(native.api, async () => {
+    const pending = location.watchPositionAsync({}, (result) => results.push(result), (error) => reports.push(error));
+    await flushLocationWork();
+    native.starts[0].success();
+    const watcher = await pending;
+    native.emitError({ errMsg: 'native permission denied' });
+    native.emitError(new Error('native configuration error'));
+    native.emitError('native string error');
+    native.emitError(42);
+    native.emit();
+    native.positions[0].fail({ errMsg: 'WGS84 read failed' });
+    await flushLocationWork();
+    native.emit();
+    native.positions[1].success({ latitude: NaN, longitude: 2 });
+    await flushLocationWork();
+    const thrown = new Error('WGS84 read threw');
+    const getLocation = native.api.getLocation;
+    native.api.getLocation = () => { throw thrown; };
+    native.emit();
+    await flushLocationWork();
+    native.api.getLocation = getLocation;
+    assert.deepEqual(reports.slice(0, 5), ['native permission denied', 'native configuration error', 'native string error', '42', 'WGS84 read failed']);
+    assert.match(reports[5], /invalid coordinates/);
+    assert.equal(reports[6], 'WGS84 read threw');
+    assert.deepEqual(results, []);
+    native.emit();
+    native.positions[2].success({ latitude: 5, longitude: 6 });
+    await flushLocationWork();
+    assert.equal(results.length, 1);
+    watcher.remove();
+    await flushLocationWork();
+    native.stops[0].success();
+    await flushLocationWork();
+  });
+});
+
+test('expo-location stale inflight success and failure cannot reach removed or replacement watchers', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  for (const fail of [false, true]) {
+    const native = fakeLocationWx();
+    const oldResults: any[] = [];
+    const newResults: any[] = [];
+    const reports: string[] = [];
+    await withWx(native.api, async () => {
+      const pending = location.watchPositionAsync({}, (result) => oldResults.push(result), (error) => reports.push(error));
+      await flushLocationWork();
+      native.starts[0].success();
+      const old = await pending;
+      native.emit();
+      old.remove();
+      await flushLocationWork();
+      native.stops[0].success();
+      await flushLocationWork();
+      const nextPending = location.watchPositionAsync({}, (result) => newResults.push(result), (error) => reports.push(error));
+      await flushLocationWork();
+      native.starts[1].success();
+      const next = await nextPending;
+      if (fail) native.positions[0].fail({ errMsg: 'stale failure' });
+      else native.positions[0].success({ latitude: 1, longitude: 2 });
+      await flushLocationWork();
+      assert.deepEqual(oldResults, []);
+      assert.equal(newResults.length, 0);
+      assert.deepEqual(reports, []);
+      native.emit();
+      native.positions[1].success({ latitude: 3, longitude: 4 });
+      await flushLocationWork();
+      assert.equal(newResults.length, 1);
+      assert.equal(newResults[0].coords.latitude, 3);
+      next.remove();
+      await flushLocationWork();
+      native.stops[1].success();
+      await flushLocationWork();
+    });
+  }
+});
+
+test('expo-location sessions are isolated per wx object, including reads after global wx changes', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const firstNative = fakeLocationWx();
+  const secondNative = fakeLocationWx();
+  await withWx(firstNative.api, async () => {
+    const firstPending = location.watchPositionAsync({}, () => {});
+    await flushLocationWork();
+    firstNative.starts[0].success();
+    const first = await firstPending;
+    await withWx(secondNative.api, async () => {
+      const secondPending = location.watchPositionAsync({}, () => {});
+      await flushLocationWork();
+      secondNative.starts[0].success();
+      const second = await secondPending;
+      firstNative.emit();
+      assert.equal(firstNative.positions.length, 1);
+      assert.equal(secondNative.positions.length, 0);
+      firstNative.positions[0].success({ latitude: 1, longitude: 2 });
+      await flushLocationWork();
+      first.remove();
+      await flushLocationWork();
+      firstNative.stops[0].success();
+      await flushLocationWork();
+      assert.equal(firstNative.changes.size, 0);
+      assert.equal(secondNative.changes.size, 1);
+      second.remove();
+      await flushLocationWork();
+      secondNative.stops[0].success();
+      await flushLocationWork();
+    });
+  });
+});
+
+test('expo-location foreground hook defaults to querying and exposes stable request/get callbacks', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  let granted: boolean | undefined;
+  let queries = 0;
+  let authorizations = 0;
+  let state: ReturnType<typeof location.useForegroundPermissions>;
+  const currentPermission = () => state[0];
+  function Probe() {
+    state = location.useForegroundPermissions();
+    return createElement('text', null, state[0]?.status ?? 'pending');
+  }
+  const writes: any[] = [];
+  await withWx({
+    getSetting({ success }: any) { queries++; queueMicrotask(() => success({ authSetting: granted === undefined ? {} : { 'scope.userLocation': granted } })); },
+    authorize({ success }: any) { authorizations++; granted = true; queueMicrotask(() => success()); },
+  }, async () => {
+    const root = mount(createElement(Probe), (tree: any) => writes.push(tree));
+    try {
+      assert.equal(currentPermission(), null);
+      assert.equal(state!.length, 3);
+      const [, request, get] = state!;
+      await flushLocationWork();
+      await flushLocationWork();
+      assert.equal(currentPermission()?.status, 'undetermined');
+      assert.equal(queries, 1);
+      assert.equal(authorizations, 0);
+      assert.equal(writes.at(-1)[0].children[0].text, 'undetermined');
+      assert.equal((await request()).granted, true);
+      await flushLocationWork();
+      await flushLocationWork();
+      assert.equal(currentPermission()?.status, 'granted');
+      assert.equal(authorizations, 1);
+      granted = false;
+      assert.equal((await get()).canAskAgain, false);
+      await flushLocationWork();
+      await flushLocationWork();
+      assert.equal(currentPermission()?.status, 'denied');
+      assert.equal(state![1], request);
+      assert.equal(state![2], get);
+    } finally {
+      root.unmount();
+    }
+  });
+});
+
+test('expo-location foreground hook honors disabled queries and request-on-mount options', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  for (const requestOnMount of [false, true]) {
+    let granted = false;
+    let queries = 0;
+    let authorizations = 0;
+    let state: ReturnType<typeof location.useForegroundPermissions>;
+    const currentPermission = () => state[0];
+    function Probe() {
+      state = location.useForegroundPermissions({ get: false, request: requestOnMount });
+      return null;
+    }
+    await withWx({
+      getSetting({ success }: any) { queries++; queueMicrotask(() => success({ authSetting: granted ? { 'scope.userLocation': true } : {} })); },
+      authorize({ success }: any) { authorizations++; granted = true; queueMicrotask(() => success()); },
+    }, async () => {
+      const root = mount(createElement(Probe), () => {});
+      try {
+        await flushLocationWork();
+        await flushLocationWork();
+        if (requestOnMount) {
+          assert.equal(currentPermission()?.status, 'granted');
+          assert.equal(queries, 2);
+          assert.equal(authorizations, 1);
+        } else {
+          assert.equal(currentPermission(), null);
+          assert.equal(queries, 0);
+          assert.equal(authorizations, 0);
+          assert.equal((await state![2]()).status, 'undetermined');
+          await flushLocationWork();
+          await flushLocationWork();
+          assert.equal(currentPermission()?.status, 'undetermined');
+        }
+      } finally {
+        root.unmount();
+      }
+    });
+  }
+});
+
+test('expo-location automatic permission failure reaches the error boundary without invented permission', async (t) => {
+  const location = await import('../src/shims/expo-location.js');
+  const failure = new Error('getSetting:fail privacy declaration missing');
+  const logs: unknown[] = [];
+  const caught: unknown[] = [];
+  const permissions: unknown[] = [];
+  const writes: any[] = [];
+  t.mock.method(console, 'error', (error: unknown) => logs.push(error));
+  class Boundary extends Component<any, { error: Error | null }> {
+    state = { error: null as Error | null };
+    static getDerivedStateFromError(error: Error) { return { error }; }
+    componentDidCatch(error: Error) { caught.push(error); }
+    render() { return this.state.error ? createElement('text', null, 'permission unavailable') : this.props.children; }
+  }
+  function Probe() { permissions.push(location.useForegroundPermissions()[0]); return null; }
+  await withWx({ getSetting({ fail }: any) { queueMicrotask(() => fail(failure)); } }, async () => {
+    const root = mount(createElement(Boundary, null, createElement(Probe)), (tree: any) => writes.push(tree));
+    try {
+      await flushLocationWork();
+      await flushLocationWork();
+      assert.deepEqual(caught, [failure]);
+      assert.deepEqual(logs, [failure]);
+      assert.ok(permissions.every((permission) => permission === null));
+      assert.equal(writes.at(-1)[0].children[0].text, 'permission unavailable');
+    } finally {
+      root.unmount();
+    }
+  });
+});
+
+test('expo-location foreground hook ignores a pending query after unmount', async () => {
+  const location = await import('../src/shims/expo-location.js');
+  const requests: any[] = [];
+  let renders = 0;
+  function Probe() { renders++; location.useForegroundPermissions(); return null; }
+  await withWx({ getSetting(options: any) { requests.push(options); } }, async () => {
+    const root = mount(createElement(Probe), () => {});
+    try {
+      await flushLocationWork();
+      assert.equal(requests.length, 1);
+    } finally {
+      root.unmount();
+    }
+    const before = renders;
+    requests[0].success({ authSetting: { 'scope.userLocation': true } });
+    await flushLocationWork();
+    await flushLocationWork();
+    assert.equal(renders, before);
+  });
 });
 
 test('expo-asset resolves module shapes and useAssets', async () => {

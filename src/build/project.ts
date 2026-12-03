@@ -39,7 +39,7 @@ function appScript(hideTabBar: any) {
 `;
 }
 
-export async function writeProject({ project, staging, cwd, pages, projectName, appid, window, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, tabBar, optimizeImages, renderOptimization, excludePaths }: any) {
+export async function writeProject({ project, staging, cwd, pages, projectName, appid, window, requiredPrivateInfos, permission, unit, rpxRatio, alias, exclude, define, env, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, expoDefines, routeData, manifest, tabBar, optimizeImages, renderOptimization, excludePaths }: any) {
   await mkdir(project);
   const entryFiles: Record<string, any> = {};
   const template = entrySource();
@@ -107,7 +107,7 @@ Component(createSegmentComponent());
     writeFile(join(project, 'templates/node.wxml'), templatesSource([...shapes.values()].sort((a: any, b: any) => a.id.localeCompare(b.id)))),
     writeFile(join(project, 'app.js'), appScript(manifest?.tabBarHidden)),
     writeFile(join(project, 'app.wxss'), appWxss(window?.backgroundColor)),
-    json(join(project, 'app.json'), { pages: pages.map(([route]: any) => route), window, ...(tabBar ? { tabBar } : {}) }),
+    json(join(project, 'app.json'), { pages: pages.map(([route]: any) => route), window, ...(tabBar ? { tabBar } : {}), ...(requiredPrivateInfos !== undefined ? { requiredPrivateInfos } : {}), ...(permission !== undefined ? { permission } : {}) }),
     json(join(project, 'project.config.json'), { appid, projectname: projectName, compileType: 'miniprogram' }),
     writeFile(join(project, generatedMarker), ''),
   ]);

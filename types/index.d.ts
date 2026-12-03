@@ -15,6 +15,8 @@ export interface WeappBuildConfig {
   projectName?: string;
   appid?: string;
   window?: Record<string, unknown>;
+  requiredPrivateInfos?: string[];
+  permission?: Record<string, { desc: string }>;
   web?: boolean | { outDir?: string; title?: string };
   unit?: 'px' | 'rpx';
   rpxRatio?: number;

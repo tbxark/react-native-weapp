@@ -327,7 +327,8 @@ const renderer = Reconciler({
 export function mount(element: any, write: any): any {
   const container: any = { children: [], closed: false, events: new Map(), segments: new Map(), layouts: new Map(), owners: new Map(), layoutPending: new Set(), write, isContainer: true };
   const report = (error: any) => { throw error; };
-  const root = renderer.createContainer(container, ConcurrentRoot, null, false, null, '', report, report, report, null);
+  const reportCaught = (error: any) => { console.error(error); };
+  const root = renderer.createContainer(container, ConcurrentRoot, null, false, null, '', report, reportCaught, report, null);
   if (typeof __RN_WEAPP_METRICS__ !== 'undefined' && __RN_WEAPP_METRICS__) {
     const { createElement, Profiler } = require('react');
     element = createElement(Profiler, {

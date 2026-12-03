@@ -170,6 +170,155 @@ test('compiled expo-asset hook exposes temporary downloads and failures', { time
   }
 });
 
+test('compiled expo-location preserves explicit declarations, real permissions and WGS84 reads', { timeout: 20000 }, async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import { Component, useState } from 'react';
+      import { View, Text } from 'react-native';
+      import * as Location from 'expo-location';
+      const probe = typeof getApp === 'function' ? getApp() : globalThis.__LOCATION_INTEGRATION__;
+      Object.assign(probe, Location);
+      class Boundary extends Component {
+        state = { error: null };
+        static getDerivedStateFromError(error) { return { error }; }
+        render() { return this.state.error ? <Text testID="location-error">{this.state.error.message}</Text> : this.props.children; }
+      }
+      function LocationPanel() {
+        const [automatic, setAutomatic] = useState(false);
+        const [permission, request, get] = Location.useForegroundPermissions({ get: automatic });
+        Object.assign(probe, { requestHookPermission: request, getHookPermission: get, enableAutoQuery: () => setAutomatic(true) });
+        return <View><Text testID="location">{permission?.status ?? 'not requested'}</Text></View>;
+      }
+      export default function App() { return <Boundary><LocationPanel /></Boundary>; }
+    `,
+    'Empty.tsx': 'export default function Empty() { return null; }',
+  }, 'export default { pages: { "pages/index/index": "./App.tsx", "pages/empty/index": "./Empty.tsx" }, web: true, define: { __RN_WEAPP_WEB__: false }, requiredPrivateInfos: ["getLocation", "startLocationUpdate", "onLocationChange"], permission: { "scope.userLocation": { desc: "用于显示附近门店" } } };');
+  const built = await run(process.execPath, [cli, configFile], { cwd });
+  assert.match(built.stderr, /expo-location: requires explicit location privacy declarations/);
+  const output = join(cwd, 'dist-weapp');
+  const appJson = JSON.parse(await readFile(join(output, 'app.json'), 'utf8'));
+  assert.deepEqual(appJson.requiredPrivateInfos, ['getLocation', 'startLocationUpdate', 'onLocationChange']);
+  assert.deepEqual(appJson.permission, { 'scope.userLocation': { desc: '用于显示附近门店' } });
+  const reads: any[] = [];
+  const settings: any[] = [];
+  const listeners = new Set<any>();
+  const errors = new Set<any>();
+  const starts: any[] = [];
+  const stops: any[] = [];
+  const probe: any = {};
+  let settingRequested: (() => void) | undefined;
+  const wx = {
+    getLocation: (options) => reads.push(options), getSetting(options) { settings.push(options); settingRequested?.(); },
+    startLocationUpdate(options) { starts.push(options); options.success(); },
+    stopLocationUpdate(options) { stops.push(options); options.success(); },
+    onLocationChange: (fn) => listeners.add(fn), offLocationChange: (fn) => listeners.delete(fn),
+    onLocationChangeError: (fn) => errors.add(fn), offLocationChangeError: (fn) => errors.delete(fn),
+    authorize: () => assert.fail('an existing denied permission must not prompt again'),
+  };
+  const page = executePage(output, 'pages/index/index', wx, probe);
+  t.after(() => page.onUnload());
+  page.setData = function(change, callback) {
+    for (const [path, value] of Object.entries(structuredClone(change))) {
+      const parts = path.match(/[^.[\]]+/g)!;
+      let parent = this.data;
+      for (const part of parts.slice(0, -1)) parent = parent[part];
+      parent[parts.at(-1)!] = value;
+    }
+    callback?.();
+  };
+  await new Promise(setImmediate);
+  assert.equal(settings.length, 0, 'get:false does not request permission on mount');
+  const permission = probe.getHookPermission();
+  settings[0].success({ authSetting: { 'scope.userLocation': false } });
+  assert.equal((await permission).status, 'denied');
+  await new Promise(setImmediate);
+  assert.equal(allNodes(page.data.tree).find((node) => node.testID === 'location').children[0].text, 'denied');
+  const refusal = probe.requestHookPermission();
+  settings[1].success({ authSetting: { 'scope.userLocation': false } });
+  assert.equal((await refusal).canAskAgain, false);
+  const current = probe.getCurrentPositionAsync({ accuracy: probe.Accuracy.High });
+  assert.equal(reads[0].type, 'wgs84');
+  assert.equal(reads[0].isHighAccuracy, true);
+  reads[0].success({ latitude: 12, longitude: 34, speed: 2, horizontalAccuracy: 3, altitude: 900, verticalAccuracy: 0 });
+  const location = await current;
+  assert.deepEqual({ ...location.coords }, { latitude: 12, longitude: 34, speed: 2, accuracy: 3, altitude: null, altitudeAccuracy: null, heading: null });
+  assert.equal(typeof location.timestamp, 'number');
+  const positions: any[] = [];
+  const failures: any[] = [];
+  const subscription = await probe.watchPositionAsync({}, (value) => positions.push(value), (reason) => failures.push(reason));
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].type, 'wgs84');
+  for (const fn of listeners) fn({ latitude: 81, longitude: 82 });
+  assert.equal(positions.length, 0, 'possibly GCJ02 event coordinates are not forwarded');
+  assert.equal(reads[1].type, 'wgs84');
+  reads[1].success({ latitude: 23, longitude: 45, accuracy: 4 });
+  await new Promise(setImmediate);
+  assert.equal(positions[0].coords.latitude, 23);
+  for (const fn of errors) fn({ errMsg: 'location stream denied' });
+  assert.deepEqual(failures, ['location stream denied']);
+  subscription.remove();
+  await new Promise(setImmediate);
+  assert.equal(stops.length, 1);
+  assert.equal(listeners.size, 0);
+  assert.equal(errors.size, 0);
+
+  const reported: unknown[] = [];
+  const failure = new Error('getSetting:fail privacy declaration missing');
+  t.mock.method(console, 'error', (error: unknown) => reported.push(error));
+  const automaticQuery = new Promise<void>((resolve) => { settingRequested = resolve; });
+  const renderedFailure = new Promise<void>((resolve) => {
+    const apply = page.setData;
+    page.setData = function(change, callback) {
+      apply.call(this, change, callback);
+      if (allNodes(this.data.tree).some((node) => node.testID === 'location-error')) resolve();
+    };
+  });
+  probe.enableAutoQuery();
+  await automaticQuery;
+  assert.equal(settings.length, 3);
+  settings[2].fail(failure);
+  await renderedFailure;
+  assert.deepEqual(reported, [failure]);
+  assert.equal(allNodes(page.data.tree).find((node) => node.testID === 'location-error').children[0].text, failure.message);
+
+  const web = join(cwd, 'dist-web');
+  const dom = new JSDOM(await readFile(join(web, 'index.html'), 'utf8'), { runScripts: 'outside-only', url: 'http://localhost/' });
+  t.after(() => { dom.window.__RN_WEAPP__?.navigate('pages/empty/index'); dom.window.close(); });
+  const browserProbe: any = {};
+  const browserLogs: any[] = [];
+  const browserErrorReported = new Promise<void>((resolve) => {
+    dom.window.console.error = (error: any) => { browserLogs.push(error); resolve(); };
+  });
+  let nativeCalls = 0;
+  const browserWx = Object.fromEntries(['getLocation', 'getSetting', 'authorize', 'getSystemSetting', 'startLocationUpdate', 'stopLocationUpdate', 'onLocationChange', 'offLocationChange', 'onLocationChangeError', 'offLocationChangeError']
+    .map((name) => [name, () => { nativeCalls++; }]));
+  Object.assign(dom.window, { __LOCATION_INTEGRATION__: browserProbe, wx: browserWx });
+  dom.window.eval(await readFile(join(web, 'app.js'), 'utf8'));
+  for (const operation of [browserProbe.getCurrentPositionAsync, browserProbe.getForegroundPermissionsAsync, browserProbe.requestForegroundPermissionsAsync, browserProbe.hasServicesEnabledAsync, browserProbe.getHookPermission, () => browserProbe.watchPositionAsync({}, () => {})]) {
+    await assert.rejects(operation(), /Web preview/);
+  }
+  assert.equal(await browserProbe.isBackgroundLocationAvailableAsync(), false);
+  browserProbe.enableAutoQuery();
+  await browserErrorReported;
+  assert.match(dom.window.document.querySelector('[data-testid="location-error"]')!.textContent!, /Web preview/);
+  assert.equal(browserLogs.length, 1);
+  assert.equal(browserLogs[0].code, 'ERR_LOCATION_UNAVAILABLE');
+  assert.equal(nativeCalls, 0, 'Web and define overrides cannot access injected native location');
+});
+
+test('expo-location supports explicit alias and per-package disabling', async (t) => {
+  const app = 'import { getCurrentPositionAsync } from "expo-location"; getApp().getPosition = getCurrentPositionAsync; export default function App() { return null; }';
+  const disabled = await fixture(t, { 'App.tsx': app }, 'export default { pages: { "pages/index/index": "./App.tsx" }, shims: { "expo-location": false } };');
+  await assert.rejects(run(process.execPath, [cli, disabled.configFile]), /expo-location/);
+  const aliased = await fixture(t, { 'App.tsx': app, 'location.js': 'export async function getCurrentPositionAsync() { return "explicit alias"; }' }, 'export default { pages: { "pages/index/index": "./App.tsx" }, alias: { "expo-location": "./location.js" } };');
+  const built = await run(process.execPath, [cli, aliased.configFile]);
+  assert.doesNotMatch(built.stderr, /expo-location: requires explicit/);
+  const probe: any = {};
+  const page = executePage(join(aliased.cwd, 'dist-weapp'), 'pages/index/index', {}, probe);
+  t.after(() => page.onUnload());
+  assert.equal(await probe.getPosition(), 'explicit alias');
+});
+
 test('compiled expo-clipboard uses native callbacks and rejects unsupported and Web operations', { timeout: 20000 }, async (t) => {
   const { cwd, configFile } = await fixture(t, {
     'App.tsx': `
@@ -266,6 +415,7 @@ import { useState } from 'react';
 import { View, Text } from 'react-native';
 import Constants from 'expo-constants';
 import * as Clipboard from 'expo-clipboard';
+import * as Location from 'expo-location';
 import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
@@ -300,7 +450,7 @@ export default function App() {
     <Image testID="ximg" source={{ uri: 'https://x/y.png' }} contentFit="contain" style={{ width: 10, height: 10 }} />
     <Svg testID="icon" width={24} height={24} color="#123456"><G><Path d="M1 2" stroke="currentColor" /><Circle cx={3} cy={3} r={2} /></G></Svg>
     <GlassView><Screen><View>
-      <Text testID="info">{Constants.expoConfig?.name ?? 'none'}:{String(fontsLoaded)}:{ExpoLinking.createURL('/a')}:{Clipboard.StringFormat.PLAIN_TEXT}</Text>
+      <Text testID="info">{Constants.expoConfig?.name ?? 'none'}:{String(fontsLoaded)}:{ExpoLinking.createURL('/a')}:{Clipboard.StringFormat.PLAIN_TEXT}:{Location.Accuracy.Balanced}</Text>
     </View></Screen></GlassView>
     <DateTimePicker testID="date" value={date} minimumDate={new Date(2025, 0, 1)} maximumDate={new Date(2025, 11, 31)} onValueChange={(_, next) => setDate(next)} />
   </SafeAreaView></SafeAreaProvider></GestureHandlerRootView>;
