@@ -19,6 +19,23 @@ const dashboard = fileURLToPath(new URL('./fixtures/dashboard.tsx', import.meta.
 const components = fileURLToPath(new URL('../examples/Components.tsx', import.meta.url));
 const run = promisify(execFile);
 
+test('Web camera host displays an unavailable notice without native lifecycle events', (t) => {
+  const dom = new JSDOM('<div id="root"></div>');
+  t.after(() => dom.window.close());
+  let events = 0;
+  const host = createElement('camera', { testID: 'camera', attributes: { 'device-position': 'front', flash: 'torch' },
+    events: { initdone: () => events++, error: () => events++, stop: () => events++ } });
+  const root = mountDom(host, dom.window.document.querySelector('#root'), { document: dom.window.document });
+  t.after(() => root.unmount());
+  const element = dom.window.document.querySelector('[data-testid="camera"]');
+  assert.equal(element.textContent, '微信相机在 Web 预览不可用');
+  assert.equal(element.getAttribute('role'), 'note');
+  assert.equal(element.hasAttribute('data-weapp-camera'), true);
+  for (const type of ['initdone', 'error', 'stop']) element.dispatchEvent(new dom.window.Event(type, { bubbles: true }));
+  assert.equal(events, 0);
+  assert.match(renderToHTML([{ type: 'camera', attributes: {}, children: [] }]), /微信相机在 Web 预览不可用/);
+});
+
 test('web preview receives the same Expo configuration as the WeChat build', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-expo-web-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));

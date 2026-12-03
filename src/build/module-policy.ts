@@ -26,7 +26,8 @@ export const shimLimitations: Record<string, string> = {
   'expo-secure-store': 'is unavailable; storage operations fail rather than use unencrypted storage',
   'expo-clipboard': 'supports plain text via wx clipboard APIs; HTML, sensitive flags, images, typed URLs and change listeners are unavailable; Web operations fail',
   'expo-location': 'requires explicit location privacy declarations; foreground watches reacquire WGS84 fixes and require exclusive ownership of wx continuous location; native intervals, background tasks, geocoding and heading are unavailable; Web operations fail',
-  'expo-image-picker': 'permission checks are placeholders',
+  'expo-camera': 'embeds one ready camera in the active Page outside segments; raw photos require skipProcessing; recording requires an explicit 1–300 second limit; processing, scanners, zoom, lenses and Web camera access are unavailable',
+  'expo-image-picker': 'camera permissions check scope and WeChat APP settings; library read permission, editing, EXIF/base64 and exact compression are unavailable; video capture requires an explicit 3–60 second limit; Web operations fail',
   'react-native-gesture-handler': 'gestures do not fire',
   '@react-native-community/datetimepicker': 'supports declarative date and time modes; Android dialogs are unavailable',
 };

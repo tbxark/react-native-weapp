@@ -74,7 +74,7 @@ function createWxMock(): any {
 async function mountRoute(output?, route?, { query = {}, timeout = 450 } = {}): Promise<any> {
   const wx = createWxMock();
   const modules = new Map<any, any>();
-  const errors = { sync: [] as any[], async: [] as any[] };
+  const errors = { sync: [] as any[], async: [] as any[], caught: [] as any[] };
   const unhandled = (error: any) => errors.async.push(error instanceof Error ? error : new Error(String(error)));
   process.on('unhandledRejection', unhandled);
   let pageDef;
@@ -99,7 +99,7 @@ async function mountRoute(output?, route?, { query = {}, timeout = 450 } = {}): 
       App() {},
       getApp: () => ({}),
       getCurrentPages: () => pages,
-      console,
+      console: { ...console, error: (error: any) => errors.caught.push(error) },
       wx,
       setTimeout,
       clearTimeout,
@@ -307,6 +307,11 @@ test('pawdays surface: expo-router dependency surface builds, mounts, and naviga
   const home = await mountRoute(output, 'pages/index/index');
   assert.deepEqual(home.errors.sync.map(String), []);
   assert.deepEqual(home.errors.async.map(String), []);
+  assert.equal(home.errors.caught.length, 1);
+  assert.equal(home.errors.caught[0].code, 'ERR_IMAGE_PICKER_UNAVAILABLE');
+  assert.match(home.errors.caught[0].message, /library read access/);
+  assert.ok(home.findTestID('surface-media-error'), 'media error boundary preserves the rest of the page');
+  assert.equal(home.findTestID('surface-media-permission'), undefined, 'library read permission is not fabricated');
   assert.ok(home.count() > 10, `home rendered ${home.count()} nodes`);
   assert.ok(home.findTestID('surface-gradient'), 'expo-linear-gradient rendered');
   assert.ok(home.findTestID('surface-image'), 'expo-image rendered');
@@ -351,12 +356,14 @@ test('pawdays surface: expo-router dependency surface builds, mounts, and naviga
   const detail = await mountRoute(output, 'pages/detail/_id_', { query: { id: 'abc', from: 'home' } });
   assert.deepEqual(detail.errors.sync.map(String), []);
   assert.deepEqual(detail.errors.async.map(String), []);
+  assert.deepEqual(detail.errors.caught, []);
   assert.ok(detail.text().includes('{"id":"abc","from":"home"}'), detail.text());
   assert.ok(detail.text().includes('/detail/abc'), detail.text());
 
   const redirect = await mountRoute(output, 'pages/redirect/index');
   assert.deepEqual(redirect.errors.sync.map(String), []);
   assert.deepEqual(redirect.errors.async.map(String), []);
+  assert.deepEqual(redirect.errors.caught, []);
   const redirectCall = redirect.wx.__calls.find((call) => call.api === 'redirectTo');
   assert.equal(redirectCall?.options?.url, '/pages/detail/_id_?id=abc&from=redirect');
 

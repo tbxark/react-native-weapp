@@ -19,6 +19,7 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[] }>
     attributes: ['disabled', 'hover-class', 'open-type', 'lang', 'session-from', 'send-message-title', 'send-message-path', 'send-message-img', 'show-message-card', 'app-parameter'],
     events: ['tap', 'getphonenumber', 'getuserinfo', 'chooseavatar', 'contact', 'launchapp', 'opensetting', 'error'],
   },
+  camera: { attributes: ['mode', 'device-position', 'flash'], events: ['initdone', 'error', 'stop', 'rendererror'] },
   progress: { attributes: ['percent', 'stroke-width', 'activeColor', 'backgroundColor', 'show-info'] },
   'scroll-view': {
     attributes: ['enable-flex', 'scroll-x', 'scroll-y', 'scroll-top', 'scroll-left', 'scroll-with-animation', 'lower-threshold', 'refresher-enabled', 'refresher-triggered', 'refresher-background', 'refresher-default-style', 'enhanced', 'show-scrollbar', 'bounces', 'paging-enabled'],

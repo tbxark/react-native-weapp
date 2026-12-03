@@ -1,6 +1,6 @@
 # PawDays × react-native-weapp 兼容性报告
 
-本文记录下列旧版本的基线。当前兼容范围见 [README](../README.md)，持续回归见 [PawDays 依赖面用例](../test/pawdays-surface.test.ts)。该用例覆盖提取的页面和依赖，完整 PawDays 应用的结果仍需单独验证。
+本文记录下列旧版本的基线。当前兼容范围见 [README](../README.md)，持续回归见 [PawDays 依赖面用例](../test/pawdays-surface.test.ts)。该用例覆盖提取的页面和依赖，完整 PawDays 应用的结果仍需单独验证。2026-12-03 的媒体适配已取消固定权限成功；样本将非等价的相册读权限查询放入独立错误边界，断言明确的不可用提示及路由仍可操作。该处理属于提取样本的适配，不证明原应用无需修改，也不证明真机授权可用。
 
 - 日期：2026-12-01
 - 被测应用：[PawDays](/Users/tbxark/Repos/jiuchongyuan/pawdays)（Expo SDK 58 / React Native 0.88.1 / React 19.3.0，commit `cbb146e`）

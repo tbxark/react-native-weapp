@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
-import { Component, createElement } from 'react';
+import { Component, createElement, createRef } from 'react';
+import { createRequire } from 'node:module';
 import test from 'node:test';
+import { createPage } from '../src/runtime/page.js';
+import { templateDepth } from '../src/runtime/host.js';
 import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
+import { Camera, CameraView, PictureRef } from '../src/shims/expo-camera.js';
 import { base64ToBytes } from '../src/shims/base64.js';
 
 function fakeWx(overrides = {}): any {
@@ -1244,30 +1248,31 @@ test('expo-image maps contentFit and reshapes onLoad', async () => {
   assert.equal(await Image.clearDiskCache(), true);
 });
 
-test('expo-image-picker success cancel failure and permissions', async () => {
+test('expo-image-picker preserves successful selections, genuine cancellation and native failure identity', async () => {
   const picker: any = await import('../src/shims/expo-image-picker.js');
+  const failure = { errMsg: 'chooseMedia:fail boom' };
   const scenarios = {
     success: (options) => options.success({ tempFiles: [{ tempFilePath: '/tmp/a.jpg', size: 10, fileType: 'image' }] }),
     cancel: (options) => options.fail({ errMsg: 'chooseMedia:fail cancel' }),
-    error: (options) => options.fail({ errMsg: 'chooseMedia:fail boom' }),
+    error: (options) => options.fail(failure),
   };
-  const run = (behavior, fn) => withWx(fakeWx({ chooseMedia: behavior, getImageInfo: ({ success }) => success({ width: 30, height: 40 }) }), fn);
+  const run = (behavior, fn) => withWx(fakeWx({ chooseMedia: behavior, getImageInfo: ({ success }) => success({ width: 30, height: 40, type: 'jpeg' }) }), fn);
   await run(scenarios.success, async () => {
     const result = await picker.launchImageLibraryAsync({ allowsMultipleSelection: true, selectionLimit: 3 });
     assert.equal(result.canceled, false);
     assert.equal(result.assets[0].width, 30);
     assert.equal(result.assets[0].height, 40);
     assert.equal(result.assets[0].mimeType, 'image/jpeg');
-    assert.equal(result.assets[0].fileName, 'a.jpg');
+    assert.equal(result.assets[0].fileName, null);
   });
   await run(scenarios.cancel, async () => {
     assert.deepEqual(await picker.launchImageLibraryAsync(), { canceled: true, assets: null });
   });
   await run(scenarios.error, async () => {
-    await assert.rejects(picker.launchCameraAsync(), /boom/);
+    await assert.rejects(picker.launchCameraAsync(), (error) => error === failure);
   });
-  assert.equal((await picker.requestCameraPermissionsAsync()).granted, true);
-  await assert.rejects(withoutWx(() => picker.launchImageLibraryAsync()), /not available outside WeChat/);
+  await assert.rejects(withoutWx(() => picker.requestCameraPermissionsAsync()), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+  await assert.rejects(withoutWx(() => picker.launchImageLibraryAsync()), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
 });
 test('expo-image-picker maps modern media types and preserves video dimensions', async () => {
   const picker: any = await import('../src/shims/expo-image-picker.js');
@@ -1299,6 +1304,890 @@ test('expo-image-picker maps modern media types and preserves video dimensions',
     await assert.rejects(picker.launchImageLibraryAsync(), /image info failed/);
   });
 });
+test('expo-image-picker camera capture passes facing and explicit video duration without claiming unknown units', async () => {
+  const picker = await import('../src/shims/expo-image-picker.js');
+  const requests: any[] = [];
+  await withWx({ chooseMedia(options: any) { requests.push(options); } }, async () => {
+    const photo = picker.launchCameraAsync({ cameraType: picker.CameraType.front });
+    assert.deepEqual({ ...requests[0], success: undefined, fail: undefined }, { count: 1, mediaType: ['image'], sourceType: ['camera'], sizeType: ['original'], camera: 'front', success: undefined, fail: undefined });
+    requests[0].success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/photo', fileType: 'image' }] });
+    assert.equal((await photo).assets[0].duration, null);
+    const video = picker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration: 30 });
+    assert.equal(requests[1].maxDuration, 30);
+    assert.equal(requests[1].camera, 'back');
+    requests[1].success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/video.mp4', fileType: 'video', duration: 12, width: 640, height: 480, size: 25 }] });
+    const asset = (await video).assets[0];
+    assert.deepEqual([asset.width, asset.height, asset.fileSize], [640, 480, 25]);
+    assert.equal(asset.fileName, null);
+    assert.equal(Object.hasOwn(asset, 'duration'), false);
+    assert.equal(Object.hasOwn(asset, 'mimeType'), false);
+  });
+});
+
+test('expo-image-picker permission responses combine fresh scope and OS camera settings', async () => {
+  const picker = await import('../src/shims/expo-image-picker.js');
+  for (const [scope, system, status] of [
+    [undefined, 'authorized', 'undetermined'], [undefined, 'not determined', 'undetermined'],
+    [false, 'authorized', 'denied'], [true, 'authorized', 'granted'],
+    [true, 'denied', 'denied'], [true, 'not determined', 'undetermined'],
+  ] as const) {
+    let queries = 0;
+    let authorizations = 0;
+    await withWx({
+      getSetting({ success }: any) { queries++; success({ authSetting: { 'scope.camera': scope } }); },
+      getAppAuthorizeSetting() { return { cameraAuthorized: system }; },
+      authorize() { authorizations++; },
+    }, async () => {
+      const result = await picker.getCameraPermissionsAsync();
+      assert.deepEqual(result, { status, granted: status === 'granted', canAskAgain: status !== 'denied', expires: 'never' });
+      assert.equal(queries, 1);
+      if (scope !== undefined) {
+        assert.deepEqual(await picker.requestCameraPermissionsAsync(), result);
+        assert.equal(queries, 2);
+      }
+      assert.equal(authorizations, 0);
+    });
+  }
+});
+
+test('expo-image-picker camera requests verify scope and do not invent OS authorization or hide failures', async () => {
+  const picker = await import('../src/shims/expo-image-picker.js');
+  for (const system of ['authorized', 'not determined']) {
+    let granted = false;
+    const scopes: string[] = [];
+    await withWx({
+      getSetting({ success }: any) { success({ authSetting: granted ? { 'scope.camera': true } : {} }); },
+      getAppAuthorizeSetting() { return { cameraAuthorized: system }; },
+      authorize({ scope, success }: any) { scopes.push(scope); granted = true; success(); },
+    }, async () => {
+      const result = await picker.requestCameraPermissionsAsync();
+      assert.equal(result.granted, system === 'authorized');
+      assert.deepEqual(scopes, ['scope.camera']);
+    });
+  }
+  const failure = { errno: 103, errMsg: 'authorize:fail privacy agreement missing' };
+  await withWx({
+    getSetting({ success }: any) { success({ authSetting: {} }); },
+    getAppAuthorizeSetting() { return { cameraAuthorized: 'authorized' }; },
+    authorize({ fail }: any) { fail(failure); },
+  }, async () => { await assert.rejects(picker.requestCameraPermissionsAsync(), (error) => error === failure); });
+  await withWx({
+    getSetting({ success }: any) { success({ authSetting: {} }); },
+    getAppAuthorizeSetting() { return { cameraAuthorized: 'authorized' }; },
+    authorize({ success }: any) { success(); },
+  }, async () => { await assert.rejects(picker.requestCameraPermissionsAsync(), /without granting scope.camera/); });
+  for (const value of [undefined, true, 'unknown']) {
+    await withWx({ getSetting({ success }: any) { success({ authSetting: { 'scope.camera': true } }); }, getAppAuthorizeSetting() { return { cameraAuthorized: value }; } }, async () => {
+      await assert.rejects(picker.getCameraPermissionsAsync(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+    });
+  }
+});
+
+test('expo-image-picker distinguishes write-only album scopes from unavailable library read access', async () => {
+  const picker = await import('../src/shims/expo-image-picker.js');
+  let granted = false;
+  const scopes: string[] = [];
+  let queries = 0;
+  await withWx({
+    getSetting({ success }: any) { queries++; success({ authSetting: granted ? { 'scope.writePhotosAlbum': true } : {} }); },
+    authorize({ scope, success }: any) { scopes.push(scope); granted = true; success(); },
+  }, async () => {
+    await assert.rejects(picker.getMediaLibraryPermissionsAsync(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+    await assert.rejects(picker.requestMediaLibraryPermissionsAsync(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+    assert.equal(queries, 0);
+    assert.equal((await picker.getMediaLibraryPermissionsAsync(true)).status, 'undetermined');
+    const response = await picker.requestMediaLibraryPermissionsAsync(true);
+    assert.equal(response.granted, true);
+    assert.equal(Object.hasOwn(response, 'accessPrivileges'), false);
+    assert.deepEqual(scopes, ['scope.writePhotosAlbum']);
+  });
+});
+
+test('expo-image-picker selection limits use native capabilities and mixed selection never silently degrades', async () => {
+  const picker = await import('../src/shims/expo-image-picker.js');
+  for (const [version, maximum] of [['2.10.0', 9], ['2.25.0', 20], ['3.0.0', 20]] as const) {
+    const requests: any[] = [];
+    await withWx({ getAppBaseInfo: () => ({ SDKVersion: version }), chooseMedia(options: any) { requests.push(options); options.success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/image', fileType: 'image' }] }); } }, async () => {
+      await picker.launchImageLibraryAsync({ allowsMultipleSelection: true });
+      assert.equal(requests[0].count, maximum);
+      await assert.rejects(picker.launchImageLibraryAsync({ allowsMultipleSelection: true, selectionLimit: maximum + 1 }), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+      const mixed = () => picker.launchImageLibraryAsync({ allowsMultipleSelection: true, mediaTypes: ['images', 'videos'] });
+      if (maximum === 9) await assert.rejects(mixed(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+      else { await mixed(); assert.deepEqual(requests[1].mediaType, ['mix']); }
+    });
+  }
+});
+
+test('expo-image-picker rejects unsupported options and unbounded camera video before opening the chooser', async () => {
+  const picker = await import('../src/shims/expo-image-picker.js');
+  let calls = 0;
+  await withWx({ chooseMedia() { calls++; } }, async () => {
+    for (const options of [{ allowsEditing: true }, { aspect: [4, 3] }, { quality: 0.5 }, { base64: true }, { exif: true }, { orderedSelection: true }, { videoQuality: 0 }, { videoExportPreset: 0 }, { legacy: true }, { mediaTypes: ['livePhotos'] }]) {
+      await assert.rejects(picker.launchImageLibraryAsync(options), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+    }
+    for (const videoMaxDuration of [undefined, 0, 2, 61, Infinity]) {
+      await assert.rejects(picker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration }), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+    }
+    await assert.rejects(picker.launchCameraAsync({ allowsMultipleSelection: true }), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+    for (const options of [{ mediaTypes: [] }, { mediaTypes: ['image'] }, { selectionLimit: -1 }, { quality: NaN }, { cameraType: 'other' }]) await assert.rejects(picker.launchImageLibraryAsync(options), TypeError);
+    assert.equal(calls, 0);
+  });
+});
+
+test('expo-image-picker only normalizes genuine cancellation and rejects malformed native selections', async () => {
+  const picker = await import('../src/shims/expo-image-picker.js');
+  for (const failure of [{ errno: 3, errMsg: 'chooseMedia:fail cancel' }, { errno: 103, errMsg: 'privacy authorization canceled' }, { errMsg: 'chooseMedia:fail authorization cancel' }]) {
+    await withWx({ chooseMedia({ fail }: any) { fail(failure); } }, async () => { await assert.rejects(picker.launchImageLibraryAsync(), (error) => error === failure); });
+  }
+  await withWx({ chooseMedia({ fail }: any) { fail({ errno: 1 }); } }, async () => { assert.deepEqual(await picker.launchImageLibraryAsync(), { canceled: true, assets: null }); });
+  for (const result of [undefined, {}, { tempFiles: [] }, { tempFiles: [{}] }, { tempFiles: [{ tempFilePath: 'a' }, { tempFilePath: 'b' }] }]) {
+    await withWx({ chooseMedia({ success }: any) { success(result); } }, async () => { await assert.rejects(picker.launchImageLibraryAsync(), /invalid/); });
+  }
+  await withWx({ chooseMedia({ success }: any) { success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/not-a-jpeg.jpg', fileType: 'image' }] }); }, getImageInfo({ success }: any) { success({ type: 42, width: NaN, height: -1 }); } }, async () => {
+    const asset = (await picker.launchImageLibraryAsync()).assets[0];
+    assert.deepEqual([asset.width, asset.height], [0, 0]);
+    assert.equal(Object.hasOwn(asset, 'mimeType'), false);
+  });
+});
+
+test('expo-image-picker guards Web before all injected wx access and exposes exact runtime enum values', async (t) => {
+  const picker = await import('../src/shims/expo-image-picker.js');
+  const previousWeb = globalThis.__RN_WEAPP_WEB__;
+  t.after(() => { if (previousWeb === undefined) delete (globalThis as any).__RN_WEAPP_WEB__; else globalThis.__RN_WEAPP_WEB__ = previousWeb; });
+  globalThis.__RN_WEAPP_WEB__ = true;
+  let calls = 0;
+  await withWx(Object.fromEntries(['chooseMedia', 'getSetting', 'authorize', 'getAppAuthorizeSetting', 'getImageInfo'].map((name) => [name, () => { calls++; }])), async () => {
+    for (const operation of [() => picker.launchCameraAsync(), () => picker.launchImageLibraryAsync(), picker.getCameraPermissionsAsync, picker.requestCameraPermissionsAsync, () => picker.getMediaLibraryPermissionsAsync(true), () => picker.requestMediaLibraryPermissionsAsync(true), picker.getPendingResultAsync]) await assert.rejects(operation(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+    assert.equal(calls, 0);
+  });
+  assert.deepEqual(picker.PermissionStatus, { GRANTED: 'granted', DENIED: 'denied', UNDETERMINED: 'undetermined' });
+  assert.equal(picker.UIImagePickerControllerQualityType.High, 0);
+  assert.equal(picker.UIImagePickerPresentationStyle.AUTOMATIC, 'automatic');
+  assert.equal(picker.VideoExportPreset.HEVC_3840x2160, 10);
+});
+
+// Observable native requests avoid guessing when asynchronous permission checks finish.
+function cameraRequests() {
+  const items: any[] = [];
+  const waiters = new Map<number, (options: any) => void>();
+  return {
+    items,
+    push(options: any) {
+      const index = items.push(options) - 1;
+      waiters.get(index)?.(options);
+      waiters.delete(index);
+    },
+    at(index: number): Promise<any> {
+      if (index < items.length) return Promise.resolve(items[index]);
+      return new Promise((resolve) => { waiters.set(index, resolve); });
+    },
+  };
+}
+
+function fakeCameraWx() {
+  const photos = cameraRequests();
+  const starts = cameraRequests();
+  const stops = cameraRequests();
+  const images = cameraRequests();
+  const settings = { 'scope.camera': true as boolean | undefined, 'scope.record': true as boolean | undefined };
+  const system = { cameraAuthorized: 'authorized', microphoneAuthorized: 'authorized' };
+  const authorizations: string[] = [];
+  const camera = {
+    takePhoto(options: any) { photos.push(options); },
+    startRecord(options: any) { starts.push(options); },
+    stopRecord(options: any) { stops.push(options); },
+  };
+  const native = {
+    photos, starts, stops, images, settings, system, authorizations, camera,
+    contextCalls: 0, settingCalls: 0,
+    api: fakeWx({
+      canIUse(feature: string) { assert.equal(feature, 'camera'); return true; },
+      createCameraContext(...args: any[]) {
+        assert.deepEqual(args, [], 'a Page camera must not receive an rn-segment context');
+        native.contextCalls++;
+        return camera;
+      },
+      getSetting({ success }: any) { native.settingCalls++; success({ authSetting: { ...settings } }); },
+      getAppAuthorizeSetting() { return { ...system }; },
+      authorize({ scope, success }: any) { authorizations.push(scope); settings[scope] = true; success(); },
+      getImageInfo(options: any) { images.push(options); },
+    }),
+  };
+  return native;
+}
+
+async function withCameraPage(native: ReturnType<typeof fakeCameraWx>, Screen: any, run: (page: any, writes: any[]) => any, active = true) {
+  const previousPages = Object.getOwnPropertyDescriptor(globalThis, 'getCurrentPages');
+  await withWx(native.api, async () => {
+    const writes: any[] = [];
+    const page: any = {
+      ...createPage(Screen),
+      data: { tree: [] },
+      setData(patch: any, callback?: () => void) {
+        writes.push(patch);
+        for (const [path, value] of Object.entries(patch)) {
+          const keys = path.match(/[^.[\]]+/g)!;
+          let target = this.data;
+          for (const key of keys.slice(0, -1)) target = target[key];
+          target[keys.at(-1)!] = structuredClone(value);
+        }
+        callback?.();
+      },
+    };
+    Object.defineProperty(globalThis, 'getCurrentPages', { configurable: true, writable: true, value: () => active ? [page] : [{}] });
+    try {
+      page.onLoad({});
+      await run(page, writes);
+    } finally {
+      page.onUnload();
+      if (previousPages) Object.defineProperty(globalThis, 'getCurrentPages', previousPages);
+      else delete (globalThis as any).getCurrentPages;
+    }
+  });
+}
+
+async function withCamera(native: ReturnType<typeof fakeCameraWx>, props: any, run: (view: CameraView, page: any, init: () => void, writes: any[]) => any) {
+  const ref = createRef<CameraView>();
+  await withCameraPage(native, () => createElement(CameraView, { ...props, ref, testID: 'unit-camera' }), async (page, writes) => {
+    const node = allNodes(page.data.tree).find((item: any) => item.type === 'camera');
+    assert.ok(node, 'CameraView must render a real native camera host');
+    assert.ok(ref.current, 'capture operations must use the mounted CameraView ref');
+    const init = () => page.onWeappEvent({ type: 'initdone', detail: {}, currentTarget: { dataset: { nodeId: node.id } } });
+    await run(ref.current!, page, init, writes);
+  });
+}
+
+// An event-loop checkpoint flushes promise adoption and React work, not wall time.
+const cameraTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+const rawCameraPhoto = { skipProcessing: true, quality: 1 };
+const cameraPermissionResult = (status: string) => ({ status, granted: status === 'granted', canAskAgain: status !== 'denied', expires: 'never' });
+const cameraPermissionCases = [undefined, false, true].flatMap((scope) => ['authorized', 'denied', 'not determined'].map((system) => ({
+  scope, system, status: scope === false || system === 'denied' ? 'denied' : scope === true && system === 'authorized' ? 'granted' : 'undetermined',
+})));
+
+class CameraErrorBoundary extends Component<any, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error) { this.props.onError(error); }
+  render() { return this.state.error ? createElement('text', { testID: 'camera-error' }, this.state.error.message) : this.props.children; }
+}
+
+async function expectCameraMountError(t: any, native: ReturnType<typeof fakeCameraWx>, element: any, expected: RegExp, active = true, errorType = Error) {
+  const caught: Error[] = [];
+  const logs: unknown[] = [];
+  const logger = t.mock.method(console, 'error', (error: unknown) => logs.push(error));
+  try {
+    await withCameraPage(native, () => createElement(CameraErrorBoundary, { onError: (error: Error) => caught.push(error) }, element), async (page) => {
+      assert.equal(caught.length, 1);
+      assert.ok(caught[0] instanceof errorType);
+      assert.match(caught[0].message, expected);
+      assert.deepEqual(logs, caught, 'only the expected caught error is logged; nothing is uncaught');
+      assert.ok(allNodes(page.data.tree).some((node: any) => node.testID === 'camera-error'));
+      assert.equal(native.contextCalls, 0);
+      assert.equal(native.photos.items.length + native.starts.items.length, 0);
+    }, active);
+  } finally { logger.mock.restore(); }
+}
+
+test('expo-camera combines the complete fresh camera and microphone scope/APP permission matrix', async () => {
+  for (const [scopeName, field, get, request] of [
+    ['scope.camera', 'cameraAuthorized', Camera.getCameraPermissionsAsync, Camera.requestCameraPermissionsAsync],
+    ['scope.record', 'microphoneAuthorized', Camera.getMicrophonePermissionsAsync, Camera.requestMicrophonePermissionsAsync],
+  ] as const) {
+    for (const entry of cameraPermissionCases) {
+      const native = fakeCameraWx();
+      native.settings[scopeName] = entry.scope;
+      native.system[field] = entry.system;
+      await withWx(native.api, async () => {
+        assert.deepEqual(await get(), cameraPermissionResult(entry.status));
+        const shouldAsk = entry.scope === undefined && entry.system !== 'denied';
+        const requestedStatus = shouldAsk && entry.system === 'authorized' ? 'granted' : entry.status;
+        assert.deepEqual(await request(), cameraPermissionResult(requestedStatus));
+        assert.deepEqual(native.authorizations, shouldAsk ? [scopeName] : []);
+        assert.equal(native.settingCalls, shouldAsk ? 3 : 2, 'requests re-read actual scope after authorize success');
+        native.settings[scopeName] = false;
+        assert.deepEqual(await get(), cameraPermissionResult('denied'), 'permissions are not cached');
+      });
+    }
+  }
+});
+
+test('expo-camera permissions reject malformed settings and preserve native query/authorize failure identity', async () => {
+  for (const [scopeName, get, request] of [
+    ['scope.camera', Camera.getCameraPermissionsAsync, Camera.requestCameraPermissionsAsync],
+    ['scope.record', Camera.getMicrophonePermissionsAsync, Camera.requestMicrophonePermissionsAsync],
+  ] as const) {
+    for (const authSetting of [undefined, null, [], { [scopeName]: 'true' }, { [scopeName]: 1 }]) {
+      await withWx({ getSetting({ success }: any) { success({ authSetting }); }, getAppAuthorizeSetting: () => ({ cameraAuthorized: 'authorized', microphoneAuthorized: 'authorized' }) }, async () => {
+        await assert.rejects(get(), /invalid .* authorization settings/);
+      });
+    }
+    for (const system of [undefined, true, 'unknown']) {
+      await withWx({ getSetting({ success }: any) { success({ authSetting: { [scopeName]: true } }); }, getAppAuthorizeSetting: () => ({ cameraAuthorized: system, microphoneAuthorized: system }) }, async () => {
+        await assert.rejects(get(), { code: 'ERR_CAMERA_UNAVAILABLE' });
+      });
+    }
+    for (const method of ['getSetting', 'authorize']) {
+      for (const throws of [false, true]) {
+        const failure = throws ? new Error(`${method}:threw`) : { errMsg: `${method}:fail privacy denied`, errno: 103 };
+        const native = fakeCameraWx();
+        native.settings[scopeName] = undefined;
+        native.api[method] = ({ fail }: any) => { if (throws) throw failure; fail(failure); };
+        await withWx(native.api, async () => { await assert.rejects(request(), (error) => error === failure); });
+      }
+    }
+    const native = fakeCameraWx();
+    native.settings[scopeName] = undefined;
+    native.api.authorize = ({ success }: any) => success();
+    await withWx(native.api, async () => { await assert.rejects(request(), new RegExp(`without granting ${scopeName}`)); });
+  }
+});
+
+test('expo-camera denies capture before native initdone and returns only original raw photo path and getImageInfo dimensions', async () => {
+  const native = fakeCameraWx();
+  native.settings['scope.record'] = false;
+  let ready = 0;
+  await withCamera(native, { onCameraReady: () => ready++ }, async (view, page, init) => {
+    await assert.rejects(view.takePictureAsync(rawCameraPhoto), /wait for onCameraReady/);
+    assert.equal(native.contextCalls, 0);
+    assert.equal(native.settingCalls, 0);
+    assert.equal(native.photos.items.length, 0);
+    init();
+    assert.equal(ready, 1);
+    assert.equal(native.contextCalls, 1);
+    let settled = false;
+    const photo = view.takePictureAsync(rawCameraPhoto).then((value) => { settled = true; return value; });
+    const capture = await native.photos.at(0);
+    assert.deepEqual({ quality: capture.quality, selfieMirror: capture.selfieMirror }, { quality: 'original', selfieMirror: false });
+    assert.equal(settled, false);
+    await assert.rejects(view.takePictureAsync(rawCameraPhoto), /another capture/);
+    capture.success({ tempImagePath: 'wxfile://tmp/raw.jpg', width: 999, height: 999, base64: 'not returned' });
+    const info = await native.images.at(0);
+    assert.equal(info.src, 'wxfile://tmp/raw.jpg');
+    await cameraTurn();
+    assert.equal(settled, false, 'takePhoto success is not enough without validated image dimensions');
+    info.success({ width: 4032, height: 3024, orientation: 'right', type: 'jpeg' });
+    assert.deepEqual(await photo, { uri: 'wxfile://tmp/raw.jpg', width: 4032, height: 3024, format: 'jpg' });
+    assert.deepEqual(native.authorizations, [], 'capture never prompts or fabricates microphone authorization');
+    assert.equal(allNodes(page.data.tree)[0].attributes['device-position'], 'back');
+  });
+});
+
+test('expo-camera capture enforces the real camera/microphone permission matrix without authorizing implicitly', async () => {
+  const native = fakeCameraWx();
+  await withCamera(native, {}, async (view, _page, init) => {
+    init();
+    for (const entry of cameraPermissionCases) {
+      native.settings['scope.camera'] = entry.scope;
+      native.system.cameraAuthorized = entry.system;
+      const count = native.photos.items.length;
+      const photo = view.takePictureAsync(rawCameraPhoto);
+      if (entry.status !== 'granted') await assert.rejects(photo, /camera authorization is not granted/);
+      else {
+        const capture = await native.photos.at(count);
+        capture.success({ tempImagePath: 'wxfile://tmp/granted.jpg' });
+        (await native.images.at(0)).success({ width: 1, height: 2, type: 'jpeg' });
+        assert.deepEqual(await photo, { uri: 'wxfile://tmp/granted.jpg', width: 1, height: 2, format: 'jpg' });
+      }
+      assert.equal(native.photos.items.length, count + Number(entry.status === 'granted'));
+    }
+  });
+  await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
+    await assert.rejects(view.recordAsync({ maxDuration: 1 }), /wait for onCameraReady/);
+    init();
+    for (const camera of cameraPermissionCases) for (const mic of cameraPermissionCases) {
+      native.settings['scope.camera'] = camera.scope;
+      native.system.cameraAuthorized = camera.system;
+      native.settings['scope.record'] = mic.scope;
+      native.system.microphoneAuthorized = mic.system;
+      const count = native.starts.items.length;
+      const video = view.recordAsync({ maxDuration: 1 });
+      const granted = camera.status === 'granted' && mic.status === 'granted';
+      if (!granted) await assert.rejects(video, /camera and microphone authorization must be granted/);
+      else {
+        (await native.starts.at(count)).timeoutCallback({ tempVideoPath: 'wxfile://tmp/granted.mp4' });
+        assert.deepEqual(await video, { uri: 'wxfile://tmp/granted.mp4' });
+      }
+      assert.equal(native.starts.items.length, count + Number(granted));
+    }
+    assert.deepEqual(native.authorizations, []);
+  });
+});
+
+test('expo-camera unsupported photo options and non-raw processing fail before capture or permission access', async () => {
+  const native = fakeCameraWx();
+  await withCamera(native, {}, async (view, _page, init) => {
+    init();
+    for (const options of [null, [], true, 'raw']) await assert.rejects(view.takePictureAsync(options), TypeError);
+    for (const options of [{}, { skipProcessing: false }, { skipProcessing: 1 }, ...[0, 0.5, 2, NaN, Infinity, null, '1'].map((quality) => ({ skipProcessing: true, quality }))]) {
+      await assert.rejects(view.takePictureAsync(options), { code: 'ERR_CAMERA_UNAVAILABLE' });
+    }
+    for (const [key, value] of Object.entries({ base64: true, exif: true, pictureRef: true, onPictureSaved: () => {}, additionalExif: {}, mirror: true, shutterSound: true, scale: 0.5, imageType: 'png', isImageMirror: true, id: 'photo', fastMode: true, maxDownsampling: 2 })) {
+      await assert.rejects(view.takePictureAsync({ ...rawCameraPhoto, [key]: value }), new RegExp(`${key}.*(no equivalent|unsupported)`));
+    }
+    assert.equal(native.settingCalls, 0);
+    assert.equal(native.photos.items.length, 0);
+  });
+  await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
+    init();
+    await assert.rejects(view.takePictureAsync(rawCameraPhoto), /mode must be picture/);
+    assert.equal(native.photos.items.length, 0);
+  });
+});
+
+test('expo-camera explicit false-valued unsupported photo controls fail closed without native capture', async () => {
+  const native = fakeCameraWx();
+  // An unexpected capture must fail an assertion instead of hanging.
+  native.camera.takePhoto = (options: any) => {
+    native.photos.push(options);
+    options.success({ tempImagePath: 'wxfile://tmp/unsupported-control.jpg' });
+  };
+  native.api.getImageInfo = ({ success }: any) => success({ width: 30, height: 40 });
+  await withCamera(native, { mirror: true }, async (view, _page, init) => {
+    init();
+    const outcomes: any[] = [];
+    for (const options of [{ shutterSound: false }, { mirror: false }]) {
+      outcomes.push(await view.takePictureAsync({ ...rawCameraPhoto, ...options }).then(
+        (value) => ({ value }), (error: any) => ({ code: error.code }),
+      ));
+    }
+    assert.equal(native.photos.items.length, 0, 'shutterSound:false and per-photo mirror:false must not silently dispatch capture');
+    assert.deepEqual(outcomes, [{ code: 'ERR_CAMERA_UNAVAILABLE' }, { code: 'ERR_CAMERA_UNAVAILABLE' }]);
+  });
+});
+
+test('expo-camera photo native failures retain identity and malformed artifacts never manufacture dimensions', async () => {
+  for (const method of ['takePhoto', 'getImageInfo']) for (const throws of [false, true]) {
+    const native = fakeCameraWx();
+    const failure = throws ? new Error(`${method} threw`) : { errMsg: `${method}:fail`, errno: 103 };
+    if (throws) (method === 'takePhoto' ? native.camera : native.api)[method] = () => { throw failure; };
+    await withCamera(native, {}, async (view, _page, init) => {
+      init();
+      const photo = view.takePictureAsync(rawCameraPhoto);
+      const rejected = assert.rejects(photo, (error) => error === failure);
+      if (method !== 'takePhoto' || !throws) {
+        const capture = await native.photos.at(0);
+        if (method === 'takePhoto') capture.fail(failure);
+        else {
+          capture.success({ tempImagePath: 'wxfile://tmp/photo.jpg' });
+          if (!throws) (await native.images.at(0)).fail(failure);
+        }
+      }
+      await rejected;
+    });
+  }
+  for (const result of [undefined, {}, { tempImagePath: '' }, { tempImagePath: 42 }]) {
+    const native = fakeCameraWx();
+    await withCamera(native, {}, async (view, _page, init) => {
+      init();
+      const rejected = assert.rejects(view.takePictureAsync(rawCameraPhoto), /no image path/);
+      (await native.photos.at(0)).success(result);
+      await rejected;
+      assert.equal(native.images.items.length, 0);
+    });
+  }
+  for (const info of [undefined, {}, { width: 0, height: 10 }, { width: 10, height: -1 }, { width: NaN, height: 10 }, { width: 10, height: Infinity }, { width: '10', height: 10 }]) {
+    const native = fakeCameraWx();
+    await withCamera(native, {}, async (view, _page, init) => {
+      init();
+      const rejected = assert.rejects(view.takePictureAsync(rawCameraPhoto), /invalid photo dimensions/);
+      (await native.photos.at(0)).success({ tempImagePath: 'wxfile://tmp/photo.jpg' });
+      (await native.images.at(0)).success(info);
+      await rejected;
+    });
+  }
+});
+
+test('expo-camera photo format comes from getImageInfo and unknown native formats fail closed', async () => {
+  for (const type of ['jpeg', 'jpg', 'png', undefined, 'gif', 'heic', 42]) {
+    const native = fakeCameraWx();
+    await withCamera(native, {}, async (view, _page, init) => {
+      init();
+      const photo = view.takePictureAsync(rawCameraPhoto);
+      const supported = type === 'jpeg' || type === 'jpg' || type === 'png';
+      const rejected = supported ? undefined : assert.rejects(photo, /unsupported photo format/);
+      (await native.photos.at(0)).success({ tempImagePath: 'wxfile://tmp/not-a-format-hint.jpg' });
+      (await native.images.at(0)).success({ width: 30, height: 40, type });
+      if (rejected) await rejected;
+      else assert.deepEqual(await photo, { uri: 'wxfile://tmp/not-a-format-hint.jpg', width: 30, height: 40, format: type === 'png' ? 'png' : 'jpg' });
+    });
+  }
+});
+
+test('expo-camera recording starts do not complete the promise and stopRecording completes only on stop success', async () => {
+  for (const maxDuration of [1, 300]) {
+    const native = fakeCameraWx();
+    await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
+      init();
+      let settled = false;
+      const video = view.recordAsync({ maxDuration }).then((value) => { settled = true; return value; });
+      const start = await native.starts.at(0);
+      assert.equal(start.timeout, maxDuration);
+      assert.equal(start.selfieMirror, false);
+      start.success({ errMsg: 'startRecord:ok', tempVideoPath: 'not-a-completed-video' });
+      await cameraTurn();
+      assert.equal(settled, false, 'startRecord success acknowledges start, not a recorded artifact');
+      await assert.rejects(view.recordAsync({ maxDuration }), /another capture/);
+      assert.equal(view.stopRecording(), undefined);
+      const stop = await native.stops.at(0);
+      view.stopRecording();
+      await cameraTurn();
+      assert.equal(settled, false, 'issuing stopRecord is not promise completion');
+      assert.equal(native.stops.items.length, 1, 'duplicate stopRecording calls are coalesced');
+      stop.success({ tempVideoPath: 'wxfile://tmp/stopped.mp4', tempThumbPath: 'not exposed' });
+      assert.deepEqual(await video, { uri: 'wxfile://tmp/stopped.mp4' });
+      start.timeoutCallback({ tempVideoPath: 'wxfile://tmp/stale.mp4' });
+      start.fail({ errMsg: 'stale start failure' });
+      stop.fail({ errMsg: 'stale stop failure' });
+      assert.equal(view.stopRecording(), undefined);
+      assert.equal(native.stops.items.length, 1);
+    });
+  }
+});
+
+test('expo-camera a stale stop failure after timeout completion cannot invalidate the next capture', async () => {
+  const native = fakeCameraWx();
+  await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
+    init();
+    const video = view.recordAsync({ maxDuration: 1 });
+    const start = await native.starts.at(0);
+    start.success();
+    view.stopRecording();
+    const stop = await native.stops.at(0);
+    start.timeoutCallback({ tempVideoPath: 'wxfile://tmp/already-completed.mp4' });
+    assert.deepEqual(await video, { uri: 'wxfile://tmp/already-completed.mp4' });
+    // The completed recording no longer owns CameraView readiness.
+    stop.fail({ errMsg: 'stopRecord:fail recording already ended' });
+    const nextVideo = view.recordAsync({ maxDuration: 1 });
+    const nextStart = await native.starts.at(1);
+    nextStart.success();
+    start.success();
+    stop.fail({ errMsg: 'stale failure during the next recording' });
+    assert.equal(native.stops.items.length, 1, 'a completed start callback must not stop a later recording');
+    view.stopRecording();
+    (await native.stops.at(1)).success({ tempVideoPath: 'wxfile://tmp/next.mp4' });
+    assert.deepEqual(await nextVideo, { uri: 'wxfile://tmp/next.mp4' });
+    assert.equal(native.starts.items.length, 2);
+  });
+});
+
+test('expo-camera early stop during the start race waits for start acknowledgement and then the stop artifact', async () => {
+  const native = fakeCameraWx();
+  await withCamera(native, { mode: 'video', mirror: true }, async (view, _page, init) => {
+    init();
+    let settled = false;
+    const video = view.recordAsync({ maxDuration: 30 }).then((value) => { settled = true; return value; });
+    const start = await native.starts.at(0);
+    assert.equal(start.selfieMirror, true);
+    view.stopRecording();
+    view.stopRecording();
+    assert.equal(native.stops.items.length, 0);
+    start.success();
+    const stop = await native.stops.at(0);
+    await cameraTurn();
+    assert.equal(settled, false);
+    stop.success({ tempVideoPath: 'wxfile://tmp/early-stop.mp4' });
+    assert.deepEqual(await video, { uri: 'wxfile://tmp/early-stop.mp4' });
+    assert.equal(native.stops.items.length, 1);
+  });
+});
+
+test('expo-camera timeoutCallback supplies the completed recording and rejects missing timeout or stop artifacts', async () => {
+  const native = fakeCameraWx();
+  await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
+    init();
+    const video = view.recordAsync({ maxDuration: 30 });
+    const start = await native.starts.at(0);
+    start.success();
+    start.timeoutCallback({ tempVideoPath: 'wxfile://tmp/timeout.mp4', tempThumbPath: 'thumb', duration: 30000 });
+    assert.deepEqual(await video, { uri: 'wxfile://tmp/timeout.mp4' });
+    assert.equal(native.stops.items.length, 0);
+  });
+  for (const finish of ['timeout', 'stop']) for (const artifact of [undefined, {}, { tempVideoPath: '' }, { tempVideoPath: 42 }]) {
+    const native = fakeCameraWx();
+    await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
+      init();
+      const rejected = assert.rejects(view.recordAsync({ maxDuration: 1 }), /no recorded video path/);
+      const start = await native.starts.at(0);
+      start.success();
+      if (finish === 'timeout') start.timeoutCallback(artifact);
+      else { view.stopRecording(); (await native.stops.at(0)).success(artifact); }
+      await rejected;
+    });
+  }
+});
+
+test('expo-camera recording requires mode video and explicit bounded duration and rejects unsupported options without starting', async () => {
+  const native = fakeCameraWx();
+  await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
+    init();
+    for (const options of [null, [], true, 'video']) await assert.rejects(view.recordAsync(options), TypeError);
+    for (const maxDuration of [undefined, 0, -1, 0.9, 300.1, 301, Infinity, NaN, '30', null]) {
+      await assert.rejects(view.recordAsync({ maxDuration }), /explicit maxDuration of 1–300/);
+    }
+    for (const [key, value] of Object.entries({ maxFileSize: 100, codec: 'h264', mirror: true, videoBitrate: 1000, progressUpdateInterval: 100 })) {
+      await assert.rejects(view.recordAsync({ maxDuration: 30, [key]: value }), new RegExp(`${key}.*(no equivalent|unsupported)`));
+    }
+    assert.equal(native.settingCalls, 0);
+    assert.equal(native.starts.items.length, 0);
+  });
+  await withCamera(native, {}, async (view, _page, init) => {
+    init();
+    await assert.rejects(view.recordAsync({ maxDuration: 30 }), /mode must be video/);
+    assert.equal(native.starts.items.length, 0);
+  });
+});
+
+test('expo-camera start and stop failures or throws preserve identity and stop failure invalidates readiness', async () => {
+  for (const method of ['startRecord', 'stopRecord']) for (const throws of [false, true]) {
+    const native = fakeCameraWx();
+    const failure = throws ? new Error(`${method} threw`) : { errMsg: `${method}:fail`, errno: 103 };
+    if (throws) native.camera[method] = () => { throw failure; };
+    await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
+      init();
+      const rejected = assert.rejects(view.recordAsync({ maxDuration: 30 }), (error) => error === failure);
+      let start: any;
+      if (method !== 'startRecord' || !throws) {
+        start = await native.starts.at(0);
+        if (method === 'startRecord') start.fail(failure);
+        else {
+          start.success();
+          view.stopRecording();
+          if (!throws) (await native.stops.at(0)).fail(failure);
+        }
+      }
+      await rejected;
+      if (method === 'stopRecord') {
+        await assert.rejects(view.recordAsync({ maxDuration: 30 }), /wait for onCameraReady/);
+        assert.equal(native.starts.items.length, 1);
+      } else if (!throws) {
+        const retry = view.recordAsync({ maxDuration: 1 });
+        (await native.starts.at(1)).timeoutCallback({ tempVideoPath: 'wxfile://tmp/retry.mp4' });
+        assert.deepEqual(await retry, { uri: 'wxfile://tmp/retry.mp4' });
+      }
+    });
+  }
+});
+
+test('expo-camera unmount rejects pending photos and ignores stale photo/image callbacks without resurrection', async () => {
+  for (const waitingFor of ['photo', 'image']) {
+    const native = fakeCameraWx();
+    await withCamera(native, {}, async (view, page, init, writes) => {
+      init();
+      const rejected = assert.rejects(view.takePictureAsync(rawCameraPhoto), /camera was unmounted/);
+      const photo = await native.photos.at(0);
+      let info: any;
+      if (waitingFor === 'image') {
+        photo.success({ tempImagePath: 'wxfile://tmp/pending.jpg' });
+        info = await native.images.at(0);
+      }
+      page.onUnload();
+      await rejected;
+      const count = writes.length;
+      photo.success({ tempImagePath: 'wxfile://tmp/stale.jpg' });
+      photo.fail({ errMsg: 'stale photo failure' });
+      info?.success({ width: 30, height: 40 });
+      info?.fail({ errMsg: 'stale image failure' });
+      init();
+      await assert.rejects(view.takePictureAsync(rawCameraPhoto), /must be mounted directly/);
+      await cameraTurn();
+      assert.equal(writes.length, count);
+      assert.equal(native.images.items.length, Number(waitingFor === 'image'));
+      assert.equal(native.contextCalls, 1);
+      assert.equal(page.weappRoot, undefined);
+    });
+  }
+});
+
+test('expo-camera unmount rejects pending recordings across start/stop races and stale callbacks cannot revive them', async () => {
+  for (const stage of ['starting', 'recording', 'stopping']) {
+    const native = fakeCameraWx();
+    await withCamera(native, { mode: 'video' }, async (view, page, init, writes) => {
+      init();
+      const rejected = assert.rejects(view.recordAsync({ maxDuration: 30 }), /camera was unmounted/);
+      const start = await native.starts.at(0);
+      if (stage !== 'starting') start.success();
+      if (stage === 'stopping') view.stopRecording();
+      page.onUnload();
+      await rejected;
+      assert.equal(native.stops.items.length, Number(stage !== 'starting'));
+      const count = writes.length;
+      if (stage === 'starting') start.success();
+      assert.equal(native.stops.items.length, 1, 'late start success must stop native recording, not resurrect the promise');
+      const stop = await native.stops.at(0);
+      start.timeoutCallback({ tempVideoPath: 'wxfile://tmp/stale-timeout.mp4' });
+      start.fail({ errMsg: 'stale start failure' });
+      stop.success({ tempVideoPath: 'wxfile://tmp/stale-stop.mp4' });
+      stop.fail({ errMsg: 'stale stop failure' });
+      init();
+      view.stopRecording();
+      await assert.rejects(view.recordAsync({ maxDuration: 30 }), /must be mounted directly/);
+      await cameraTurn();
+      assert.equal(writes.length, count);
+      assert.equal(native.contextCalls, 1);
+      assert.equal(native.starts.items.length, 1);
+      assert.equal(native.stops.items.length, 1);
+    });
+  }
+});
+
+test('expo-camera native error/stop dispatch rejects in-flight captures with detail identity and stopped readiness', async () => {
+  for (const type of ['error', 'stop']) {
+    const native = fakeCameraWx();
+    const failure = { errMsg: `camera:${type}`, errno: 103 };
+    const mountErrors: any[] = [];
+    await withCamera(native, { mode: 'video', onMountError: (error: any) => mountErrors.push(error) }, async (view, page, init) => {
+      init();
+      const rejected = assert.rejects(view.recordAsync({ maxDuration: 30 }), (error) => error === failure);
+      const start = await native.starts.at(0);
+      start.success();
+      const node = allNodes(page.data.tree).find((node: any) => node.type === 'camera');
+      page.onWeappEvent({ type, detail: failure, currentTarget: { dataset: { nodeId: node.id } } });
+      await rejected;
+      assert.deepEqual(mountErrors, [{ message: failure.errMsg }]);
+      assert.equal(native.stops.items.length, 1);
+      await assert.rejects(view.recordAsync({ maxDuration: 30 }), /wait for onCameraReady/);
+      start.timeoutCallback({ tempVideoPath: 'wxfile://tmp/stale.mp4' });
+    });
+  }
+});
+
+test('expo-camera validates facing/mirror/flash/torch props and maps supported preview attributes and photo mirroring', async () => {
+  for (const facing of ['front', 'back']) for (const flash of ['off', 'on', 'auto']) for (const enableTorch of [false, true]) {
+    const native = fakeCameraWx();
+    await withCamera(native, { facing, flash, enableTorch, mirror: true }, async (view, page, init) => {
+      const node = allNodes(page.data.tree).find((node: any) => node.type === 'camera');
+      assert.deepEqual(node.attributes, { mode: 'normal', 'device-position': facing, flash: enableTorch ? 'torch' : flash });
+      init();
+      const photo = view.takePictureAsync(rawCameraPhoto);
+      const capture = await native.photos.at(0);
+      assert.equal(capture.selfieMirror, true);
+      assert.equal(capture.quality, 'original');
+      capture.success({ tempImagePath: 'wxfile://tmp/mirror.jpg' });
+      (await native.images.at(0)).success({ width: 100, height: 200, type: 'jpeg' });
+      assert.deepEqual(await photo, { uri: 'wxfile://tmp/mirror.jpg', width: 100, height: 200, format: 'jpg' });
+    });
+  }
+});
+
+test('expo-camera invalid props and paused/lens/scanner features fail closed through an ErrorBoundary with expected logs', async (t) => {
+  for (const props of [{ facing: 'sideways' }, { flash: 'torch' }, { mode: 'scanner' }, { mirror: 1 }, { mirror: null }, { enableTorch: 'true' }, { enableTorch: null }]) {
+    await expectCameraMountError(t, fakeCameraWx(), createElement(CameraView, props), /Invalid CameraView|must be booleans/, true, TypeError);
+  }
+  for (const [key, value] of Object.entries({
+    autofocus: 'on', ratio: '4:3', pictureSize: '640x480', videoQuality: '1080p', videoBitrate: 1000, selectedLens: 'wide',
+    barcodeScannerSettings: {}, onBarcodeScanned: () => {}, onAvailableLensesChanged: () => {}, responsiveOrientationWhenOrientationLocked: true,
+    onResponsiveOrientationChanged: () => {}, onRecordingProgress: () => {}, poster: 'photo.jpg', animateShutter: true, videoStabilizationMode: 'auto',
+  })) {
+    await expectCameraMountError(t, fakeCameraWx(), createElement(CameraView, { [key]: value }), new RegExp(`${key}.*(no equivalent|unsupported)`));
+  }
+  for (const props of [{ children: createElement('view') }, { mute: true }, { active: false }, { zoom: 0.5 }]) {
+    await expectCameraMountError(t, fakeCameraWx(), createElement(CameraView, props), /children, mute, active=false and nonzero zoom are unsupported/);
+  }
+  const native = fakeCameraWx();
+  await withCamera(native, {}, async (view) => {
+    for (const operation of [() => view.pausePreview(), () => view.resumePreview(), () => view.getAvailableLensesAsync(), () => view.getAvailablePictureSizesAsync(), () => view.toggleRecordingAsync()]) {
+      await assert.rejects(operation(), { code: 'ERR_CAMERA_UNAVAILABLE' });
+    }
+    assert.deepEqual(view.getSupportedFeatures(), { isModernBarcodeScannerAvailable: false, toggleRecordingAsyncAvailable: false });
+    assert.equal(native.contextCalls, 0);
+  });
+  assert.equal(CameraView.isModernBarcodeScannerAvailable, false);
+  assert.equal(CameraView.isDocumentScannerAvailable, false);
+  for (const operation of [CameraView.isAvailableAsync, CameraView.getAvailableVideoCodecsAsync, CameraView.launchScanner, CameraView.dismissScanner, CameraView.scanDocumentAsync, Camera.scanFromURLAsync]) {
+    await assert.rejects(operation(), { code: 'ERR_CAMERA_UNAVAILABLE' });
+  }
+  assert.throws(() => CameraView.onModernBarcodeScanned(), { code: 'ERR_CAMERA_UNAVAILABLE' });
+  assert.throws(() => new PictureRef(), { code: 'ERR_CAMERA_UNAVAILABLE' });
+});
+
+test('expo-camera rejects current-Page mismatch, deep rn-segment ownership and multiple cameras without uncaught errors', async (t) => {
+  await expectCameraMountError(t, fakeCameraWx(), createElement(CameraView), /different or unavailable active Page/, false);
+  let deep: any = createElement(CameraView);
+  for (let depth = 0; depth < templateDepth; depth++) deep = createElement('view', null, deep);
+  await expectCameraMountError(t, fakeCameraWx(), deep, /mounted directly in the Page, outside rn-segment/);
+  await expectCameraMountError(t, fakeCameraWx(), createElement('view', null, createElement(CameraView), createElement(CameraView)), /only one camera may be mounted per Page/);
+  const native = fakeCameraWx();
+  await withCamera(native, {}, async (view, _page, init) => {
+    init();
+    globalThis.getCurrentPages = () => [{}];
+    await assert.rejects(view.takePictureAsync(rawCameraPhoto), /different or unavailable active Page/);
+    assert.equal(native.photos.items.length, 0);
+    assert.equal(native.settingCalls, 0);
+  });
+});
+
+test('expo-camera rejects unsupported native libraries/capabilities and unavailable context methods before capture', async (t) => {
+  for (const version of ['2.21.9', '1.99.99', '2.22', 'unknown', undefined]) {
+    const native = fakeCameraWx();
+    native.api.getAppBaseInfo = () => ({ SDKVersion: version });
+    await expectCameraMountError(t, native, createElement(CameraView), /base library 2.22.0\+/);
+  }
+  const incapable = fakeCameraWx();
+  incapable.api.canIUse = () => false;
+  await expectCameraMountError(t, incapable, createElement(CameraView), /camera support/);
+  for (const method of ['createCameraContext', 'getAppBaseInfo', 'canIUse']) {
+    const native = fakeCameraWx();
+    delete native.api[method];
+    await expectCameraMountError(t, native, createElement(CameraView), new RegExp(`wx.${method} is not supported`));
+  }
+  for (const method of ['takePhoto', 'startRecord', 'stopRecord', 'getImageInfo']) {
+    const native = fakeCameraWx();
+    delete (method === 'getImageInfo' ? native.api : native.camera)[method];
+    await withCamera(native, { mode: method === 'startRecord' || method === 'stopRecord' ? 'video' : 'picture' }, async (view, _page, init) => {
+      init();
+      await assert.rejects(method === 'takePhoto' || method === 'getImageInfo' ? view.takePictureAsync(rawCameraPhoto) : view.recordAsync({ maxDuration: 1 }), new RegExp(`${method}.*(unsupported|not supported)`));
+      assert.equal(native.photos.items.length + native.starts.items.length, 0);
+    });
+  }
+  const native = fakeCameraWx();
+  native.api.getAppBaseInfo = () => ({ SDKVersion: '2.22.0' });
+  native.api.createCameraContext = () => undefined;
+  const errors: any[] = [];
+  await withCamera(native, { onMountError: (error: any) => errors.push(error) }, async (view, _page, init) => {
+    init();
+    assert.match(errors[0].message, /returned no context/);
+    await assert.rejects(view.takePictureAsync(rawCameraPhoto), /wait for onCameraReady/);
+  });
+});
+
+test('expo-camera Web compile constant true rejects before injected wx access even with a false runtime flag', async (t) => {
+  const { rolldown } = await import('rolldown');
+  const bundle = await rolldown({
+    input: new URL('../src/shims/expo-camera.ts', import.meta.url).pathname,
+    external: ['react'],
+    transform: { define: { __RN_WEAPP_WEB__: 'true' } },
+  });
+  let web: any;
+  try {
+    const { output } = await bundle.generate({ format: 'cjs' });
+    const module = { exports: {} };
+    new Function('require', 'module', 'exports', output[0].code)(createRequire(import.meta.url), module, module.exports);
+    web = module.exports;
+  } finally { await bundle.close(); }
+  const previousWeb = Object.getOwnPropertyDescriptor(globalThis, '__RN_WEAPP_WEB__');
+  Object.defineProperty(globalThis, '__RN_WEAPP_WEB__', { configurable: true, writable: true, value: false });
+  try {
+    const native = fakeCameraWx();
+    let accesses = 0;
+    native.api = new Proxy(native.api, { get() { accesses++; throw new Error('Web must never touch wx'); } });
+    await withWx(native.api, async () => {
+      for (const operation of [web.Camera.getCameraPermissionsAsync, web.Camera.requestCameraPermissionsAsync, web.Camera.getMicrophonePermissionsAsync, web.Camera.requestMicrophonePermissionsAsync]) {
+        await assert.rejects(operation(), (error: any) => error.code === 'ERR_CAMERA_UNAVAILABLE' && /Web preview/.test(error.message));
+      }
+      assert.throws(() => new web.CameraView({}).render(), /Web preview/);
+      assert.equal(accesses, 0);
+    });
+    // Page resize probes are separate from forbidden native media access.
+    const mounted = fakeCameraWx();
+    await expectCameraMountError(t, mounted, createElement(web.CameraView), /Web preview/);
+    assert.equal(mounted.settingCalls, 0);
+  } finally {
+    if (previousWeb) Object.defineProperty(globalThis, '__RN_WEAPP_WEB__', previousWeb);
+    else delete (globalThis as any).__RN_WEAPP_WEB__;
+  }
+});
+
 function withoutWx(fn?): any {
   const previous = globalThis.wx;
   delete globalThis.wx;

@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { diffTree } from './diff.js';
 import { mount } from './renderer.js';
+import { PageContext } from './page-context.js';
 import { measureAllLayouts, measureLayouts, publish, registry } from './segments.js';
 import { emitMetric, metricBytes, metricObserver, metricTime } from './metrics.js';
 
@@ -55,7 +56,8 @@ export function createPage(Screen: any, options: any = {}): any {
       };
       this.weappHolder = holder;
       this.weappOwnedSegments = owned;
-      this.weappRoot = mount(createElement(Screen, { query, ...(options.extraProps ? options.extraProps(this) : {}) }), (next: any, segments: any) => {
+      this.weappRoot = mount(createElement(PageContext.Provider, { value: this },
+        createElement(Screen, { query, ...(options.extraProps ? options.extraProps(this) : {}) })), (next: any, segments: any) => {
         pending = [next, segments];
         if (mounted && !queued) {
           queued = true;

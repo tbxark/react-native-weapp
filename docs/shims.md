@@ -18,7 +18,8 @@
 | `expo-glass-effect` | `GlassView`/`GlassContainer` 透传为普通 `View`，液态玻璃能力查询返回 false。 |
 | `expo-linear-gradient` | 按 start/end 向量计算 CSS 角度，渲染为 `backgroundImage` 渐变。 |
 | `expo-image` | `contentFit` 映射小程序 image mode，事件 reshape；prefetch/缓存清理为占位实现。 |
-| `expo-image-picker` | 走 `wx.chooseMedia`（相册/相机），支持 `images`/`videos` 媒体类型及其数组；图片尺寸经 `wx.getImageInfo` 尽力补全，视频尺寸使用微信返回值。权限接口恒 granted，视频时长单位和真机行为仍需验证。 |
+| `expo-camera` | 原生 camera 嵌入式预览，不以系统选择器冒充；限定当前 Page 唯一、已就绪且不跨 segment 的相机。相机/麦克风权限读取 scope 与微信 APP 状态。原始拍照需显式 skipProcessing，录像需显式 1–300 秒上限；压缩/旋转裁剪、暂停、扫码、焦距和镜头枚举报错。Web 拒绝相机及权限操作；真机和上下文绑定未验证。 |
+| `expo-image-picker` | `wx.chooseMedia` 系统相册/拍摄选择器，支持图片/视频、相机朝向及显式 3–60 秒视频录制上限；不是嵌入式相机预览。相机权限查询 scope 与微信 APP 系统权限，不固定 granted；相册仅能映射显式 write-only，读权限报错。编辑、Live Photos、EXIF/base64、精确压缩及原生外观选项报错。图片尺寸/格式从 getImageInfo 尽力读取，视频尺寸来自微信；原始文件名未知为 null，未核实单位的视频时长省略。Web 拒绝操作，真机未验证。 |
 | `expo-file-system`、`expo-file-system/legacy` | 新 API（`File`/`Directory`/`Paths`/`FileMode`）与 legacy 函数 API 基于 `wx.getFileSystemManager()`；`File.write` 与旧版 `writeAsStringAsync` 均支持通过 `append: true` 追加内容，也支持 base64 写入。`Paths.document` 和 `Paths.cache` 返回 `Directory`。`Paths` 保留微信虚拟根路径，并归一化 `.` 和 `..`。`Paths.relative` 在同一根路径内返回相对路径，跨根时返回归一化后的目标路径。目录复制与移动会先检查源目录，并拒绝相同路径或互相包含的路径。`File.copy` 与 `File.move` 接受已有的 `Directory`，并在其中沿用源文件名。两者默认保护已有目标文件，传入 `{ overwrite: true }` 时允许底层文件系统替换目标。自动创建父目录时，若路径被文件占用或创建失败，操作会停止并报错。下载遇非 2xx 状态会报错。新 API 在允许覆盖时须显式传入 `idempotent: true`，默认会在写入前再次检查原目标路径。下载目标须为文件。`File.open()` 提供同步与 Promise 版的字节读写，检查读写模式、偏移量及关闭状态。句柄按打开时的路径读写完整文件。无 wx 或文件操作失败时，异步方法返回拒绝的 Promise，同步方法抛错。 |
 | `expo-image-manipulator` | 按顺序使用 `wx.createOffscreenCanvas` 绘制；多步变换会产生中间 PNG 文件并尽力删除，清理失败时可能残留图片。提供假 canvas 回归测试，真机格式及几何行为尚未验证。 |
 | `expo-secure-store` | 微信端没有等价的安全存储。`isAvailableAsync()` 返回 `false`，读写和删除操作会报错；不会访问或删除旧版存入普通存储的 `rnw-secure:` 数据。 |
@@ -61,6 +62,64 @@ try {
 Web 预览明确拒绝所有剪贴板读写，即使存在注入的 wx 也不调用；不会访问浏览器系统剪贴板或使用内存数据冒充成功。缺失对应 wx 方法同样拒绝。应用可用 `alias` 显式接入自己的浏览器适配，或按包关闭 shim。单测与编译后 Node VM 用 fake wx 验证映射、失败及敏感写入阻断，真实微信权限/平台提示/系统剪贴板行为仍 **未验证**；不以模拟数据替代真机验证。
 
 2026-12-03 验收：Node v26.14.0 下 `npm test` 388/388、`npm run typecheck` 通过；真实浏览器预览逐项点击读取、写入、非空检查、敏感写入、HTML、图片、类型化 URL、监听均报告不可用，注入的 wx 调用数为 0，无浏览器异常。构建集成覆盖 shim 关闭和用户 alias 优先。未读写本机真实系统剪贴板。
+
+## 相机与系统媒体选择
+
+`expo-image-picker` 的 `launchCameraAsync` 打开微信系统拍摄界面，`launchImageLibraryAsync` 打开系统相册；它们不是 `CameraView`。`expo-camera` 的 `CameraView` 则生成真正的 WXML `camera`，提供受限预览、原始拍照和有时限录像，不会以选择器代替预览。
+
+### 权限与隐私
+
+相机权限同时读取 `getSetting().authSetting['scope.camera']` 与 `getAppAuthorizeSetting().cameraAuthorized`；麦克风使用 `scope.record` 与 `microphoneAuthorized`。仅两者明确授权才为 granted，任一拒绝为 denied，未知或系统尚未决定为 undetermined。申请仅对未决定的 scope 调用 authorize，并重新读取核验；已拒绝时不会反复弹窗，也不以启动相机来偷偷申请系统权限。缺失/异常权限数据报错。
+
+权限 hook 默认查询、不自动请求；`{ get: false }` 关闭初始查询，仍可手动使用返回的 get/request。自动查询错误抛给 React 错误边界，建议用独立边界包裹媒体功能。`getMediaLibraryPermissionsAsync(true)` / `requestMediaLibraryPermissionsAsync(true)` 仅表示微信 `scope.writePhotosAlbum` 的 write-only 状态，不证明相册读权限或完整系统访问；默认读权限请求报错，不伪造 `accessPrivileges: 'all'`。
+
+微信隐私指引、接口准入与设备系统权限是独立条件；开发者须按实际业务在微信后台声明并完成准入。系统选择器的授权流程也不能证明嵌入式相机已经获准。Web/Node 不模拟授权；Web 编译即使配置 `define.__RN_WEAPP_WEB__ = false` 或注入 wx 也拒绝媒体调用。
+
+### 系统选择器的选项和结果
+
+- 图片默认单选；支持 `mediaTypes: ['images', 'videos']`，不支持 Live Photos。相册多选依据实际基础库版本限制为 9 个或 20 个（2.25.0+）；`selectionLimit: 0` 使用对应上限，超限报错而非静默截断。混合多选只在现代基础库映射 `mix`。
+- 相机朝向支持 `cameraType: 'back' | 'front'`。含视频的拍摄必须显式设置 `videoMaxDuration: 3..60` 秒；Expo 默认 0 表示无限，而微信默认 10 秒，不能静默替代。相册不通过录制上限裁剪视频。
+- 请求原图；`quality: 1` 可用，连续压缩质量不等价。编辑、裁剪形状/比例、EXIF/base64、排序、原生外观、视频编码质量、representation mode、legacy 与网络下载选项报错。
+- 图片尺寸和 MIME 从 getImageInfo 尽力读取；视频尺寸/字节数使用微信结果。未知尺寸为 0，未知类型为 null，原始文件名和 assetId 为 null。图片 duration 为 null；微信视频 duration 文档没有明确单位，因此省略，不能把秒数冒充 Expo 毫秒数。MIME 不从临时文件扩展名猜测。
+- 仅明确的选择器取消（errno 1 或精确旧版 cancel 消息）返回 `{ canceled: true, assets: null }`；权限/隐私拒绝和原生失败保留原始错误，Android pending-result 恢复报错。
+
+### 嵌入式相机的约束
+
+```tsx
+import { Camera, CameraView, useCameraPermissions } from 'expo-camera';
+
+// 权限未获准时展示说明/请求按钮，不渲染 CameraView。
+// 等待 onCameraReady 后才使用 ref；前置镜像默认 false。
+<CameraView ref={cameraRef} facing="back" mode="picture" onCameraReady={onReady} />;
+await cameraRef.current.takePictureAsync({ skipProcessing: true, quality: 1 });
+// 录像另用 mode="video"，先核验 Camera 的相机与麦克风权限。
+const result = cameraRef.current.recordAsync({ maxDuration: 30 });
+cameraRef.current.stopRecording();
+await result;
+```
+
+限定当前活动 Page 中唯一、可见、已就绪且不在 rn-segment 内的相机；跨页面、卸载后、隐藏及深层 segment 的 ref 调用拒绝。createCameraContext 的官方签名没有组件 ID 参数，shim 不猜测 `(id, component)` 重载。前后镜头切换重建原生节点并使旧拍摄失效，必须再次等待 ready；后台 stop/error/同层 rendererror 会使 ref 失效，需条件卸载并重新挂载。
+
+拍照显式要求 `skipProcessing: true`，返回原始临时图片、getImageInfo 尺寸及实际 jpg/png format；不承诺 Expo 的旋转、预览裁剪、JPEG 格式、精确压缩或 EXIF。`mirror` 映射 selfieMirror；微信默认 true，而 Expo 默认 false，shim 显式传值。非等价的 base64、PictureRef、onPictureSaved、处理/压缩选项报错。闪光支持 off/on/auto，enableTorch 映射 torch。
+
+录像必须使用 `mode="video"` 和显式 `maxDuration: 1..300` 秒，不把微信默认 30 秒冒充无限录像。startRecord success 只表示开始，Promise 等到 stopRecord 或 timeoutCallback 提供有效文件才完成。timeoutCallback 同时用于异常退出，有文件仅证明产生了媒体文件，不能推断正常录制结束。开始/停止失败保留错误；停止失败后不能宣称设备已停止，ref 失效，原生最多仍可能录制到声明的上限。卸载/切换/原生中断拒绝待处理拍摄，迟到回调不能重新完成它。暂停预览/录像、mute、大小/码率/codec、镜头/尺寸枚举、非零 zoom、扫码/文档扫描均不具备等价实现，明确报错或报告 false 的能力标志。
+
+camera 使用同层渲染时可以与普通节点叠加，但内部仍是原生渲染；同层失败或旧运行环境中普通 z-index 无法覆盖原生层，CSS 动画、fixed、父 overflow 裁剪也不可靠。当前不支持 CameraView children，覆盖内容请放在外部兄弟节点；叠层与后台恢复必须真机验证。Web CameraView 抛出 ERR_CAMERA_UNAVAILABLE，错误边界可降级；低层 camera 宿主仅显示不可用提示，不打开浏览器摄像头。
+
+### 版本与待验证项目
+
+选择器 chooseMedia 要求 2.10.0+，20 项选择要求 2.25.0+；系统权限查询 getAppAuthorizeSetting 要求 2.20.1+。camera/context 起于 1.6.0、initdone 起于 2.7.0、torch 起于 2.8.0；该 CameraView 子集整体要求 2.22.0+，以明确控制镜像及最长 300 秒录制。公开 RN/wx 导出未变化；shim 保持 Expo SDK 58 root 的 Camera/CameraView/hooks/PictureRef/PermissionStatus 导入面，使用上游 Expo 类型而非新增 RN 公共组件声明。
+
+| 验证项 | 状态 |
+| --- | --- |
+| 真实权限弹窗、系统拒绝、微信隐私准入 | 未验证 |
+| iOS/Android 真实预览、页面上下文绑定、镜像与照片方向 | 未验证 |
+| 真机录制时长、切页/后台中断、停止失败后的设备状态 | 未验证 |
+| 真机同层渲染、叠层、裁剪与镜头切换 | 未验证 |
+
+2026-12-03 验收：Node v26.14.0 下 `npm test` 455/455、`npm run typecheck`、`npm run test:types` 通过；单测/编译 VM 覆盖实际权限矩阵、原图元数据、录像开始与完成的区别、提前停止/卸载/迟到回调、页面与 segment 归属、按包关闭和 alias 优先。PawDays 提取样本将非等价相册读权限查询置于独立错误边界，降级后仍能导航；不代表完整原应用无需修改。重建后的真实浏览器逐项点击八项媒体/权限操作均明确拒绝，自动权限 hook 进入错误边界，注入 wx 调用数为 0，普通计数按钮仍可用，无全局浏览器异常。未使用本机真实摄像头、麦克风或相册，上表真机项目仍未验证。
+
+依据：[Expo SDK 58 Camera root](https://github.com/expo/expo/blob/sdk-58/packages/expo-camera/src/index.ts)、[Expo CameraView](https://github.com/expo/expo/blob/sdk-58/packages/expo-camera/src/CameraView.tsx)、[Expo ImagePicker](https://docs.expo.dev/versions/latest/sdk/imagepicker/)、[chooseMedia](https://developers.weixin.qq.com/miniprogram/dev/api/media/video/wx.chooseMedia.html)、[camera](https://developers.weixin.qq.com/miniprogram/dev/component/camera.html)、[createCameraContext](https://developers.weixin.qq.com/miniprogram/dev/api/media/camera/wx.createCameraContext.html)、[takePhoto](https://developers.weixin.qq.com/miniprogram/dev/api/media/camera/CameraContext.takePhoto.md)、[startRecord](https://developers.weixin.qq.com/miniprogram/dev/api/media/camera/CameraContext.startRecord.md)、[stopRecord](https://developers.weixin.qq.com/miniprogram/dev/api/media/camera/CameraContext.stopRecord.md)、[微信 APP 权限](https://developers.weixin.qq.com/miniprogram/dev/api/base/system/wx.getAppAuthorizeSetting.md)、[原生组件限制](https://developers.weixin.qq.com/miniprogram/dev/component/native-component.md)。
 
 ## 前台定位与权限
 

@@ -1,7 +1,7 @@
 import { hosts } from '../runtime/host.js';
 import { mount } from '../runtime/renderer.js';
 
-const tags: Record<string, string> = { view: 'div', text: 'span', image: 'img', input: 'input', textarea: 'textarea', switch: 'input', picker: 'input', button: 'button', progress: 'progress', 'scroll-view': 'div' };
+const tags: Record<string, string> = { view: 'div', text: 'span', image: 'img', input: 'input', textarea: 'textarea', switch: 'input', picker: 'input', button: 'button', camera: 'div', progress: 'progress', 'scroll-view': 'div' };
 const objectFit: Record<string, string> = { aspectFill: 'cover', aspectFit: 'contain', scaleToFill: 'fill', center: 'none' };
 const voidTags = new Set(['img', 'input']);
 const pressTypes = new Set(['tap', 'longpress', 'touchstart', 'touchend', 'touchcancel']);
@@ -68,6 +68,10 @@ function describe(node: any, assetBase: any) {
       attrs.title = `微信能力 ${attributes['open-type']} 在 Web 预览不可用；普通点击不代表授权成功。`;
       attrs['aria-description'] = attrs.title;
     }
+  } else if (node.type === 'camera') {
+    attrs.role = 'note';
+    attrs['data-weapp-camera'] = true;
+    content = '微信相机在 Web 预览不可用';
   } else if (node.type === 'progress') {
     attrs.max = 100;
     attrs.value = attributes.percent ?? 0;
@@ -193,7 +197,8 @@ export function mountDom(element: any, container: any, { document = globalThis.d
     seen.add(node.id);
     sync(node, el, record?.node);
     byId.set(node.id, { el, node, segmentChildren });
-    if (node.type !== '#text') reconcile(el, children, segments);
+    if (node.type === 'camera') el.textContent = describe(node, assetBase).content;
+    else if (node.type !== '#text') reconcile(el, children, segments);
     return el;
   }
 

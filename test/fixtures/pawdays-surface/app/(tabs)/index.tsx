@@ -17,7 +17,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect } from 'react';
+import { Component, useEffect } from 'react';
 import { AppState, Pressable, Text, View } from 'react-native';
 import PlatformDeep from 'react-native/Libraries/Utilities/Platform';
 import { enableScreens, Screen } from 'react-native-screens';
@@ -30,6 +30,19 @@ import { surfaceAliasValue } from '@/fixture-lib';
 enableScreens();
 void SplashScreen.preventAutoHideAsync();
 
+class MediaPermissionBoundary extends Component<any, { error: any }> {
+  state = { error: null };
+  static getDerivedStateFromError(error: any) { return { error }; }
+  render() {
+    return this.state.error ? <Text testID="surface-media-error">{this.state.error.code}</Text> : this.props.children;
+  }
+}
+
+function MediaPermissions() {
+  const [permission] = ImagePicker.useMediaLibraryPermissions();
+  return <Text testID="surface-media-permission">{permission?.status ?? 'not requested'}</Text>;
+}
+
 export default function SurfaceHome() {
   const [fontsLoaded] = useFonts({ SurfaceFont: fontUrl });
   const insets = useSafeAreaInsets();
@@ -39,7 +52,6 @@ export default function SurfaceHome() {
     void AsyncStorage.setItem('surface-key', '1');
     void SecureStore.isAvailableAsync().then((available) => available && SecureStore.setItemAsync('surface-secret', '1'));
     void Haptics.selectionAsync();
-    void ImagePicker.getMediaLibraryPermissionsAsync();
     void SystemUI.setBackgroundColorAsync('#ffffff');
     void SplashScreen.hideAsync();
   }, []);
@@ -71,6 +83,7 @@ export default function SurfaceHome() {
           <SurfaceIcon testID="surface-icon" color="#123456" size={24} />
           <DateTimePicker testID="surface-date" mode="date" value={new Date(2025, 4, 10)} />
           <Text testID="surface-summary">{summary}</Text>
+          <MediaPermissionBoundary><MediaPermissions /></MediaPermissionBoundary>
           <Pressable
             testID="push-object"
             onPress={() => router.push({ pathname: '/detail/[id]', params: { id: 'abc', from: 'home' } })}
