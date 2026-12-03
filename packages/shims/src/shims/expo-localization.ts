@@ -30,14 +30,20 @@ export function useLocales() {
 }
 function uses24() {
   try {
-    return !new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).formatToParts(0).some((part: any) => part.type === 'dayPeriod');
+    return !new Intl.DateTimeFormat(undefined, { hour: 'numeric' })
+      .formatToParts(0)
+      .some((part: any) => part.type === 'dayPeriod');
   } catch {
     return true;
   }
 }
 export function getCalendars() {
   let timeZone: any = null;
-  try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? null; } catch { /* noop */ }
+  try {
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? null;
+  } catch {
+    /* noop */
+  }
   return [{ calendar: 'gregory', uses24hourClock: uses24(), firstWeekday: 1, timeZone }];
 }
 export function useCalendars() {
@@ -49,8 +55,18 @@ export const locales = [locale];
 export const timezone = getCalendars()[0].timeZone;
 
 export default {
-  getLocales, useLocales, getCalendars, useCalendars, isRTL,
-  get locale() { return currentLocale().languageTag; },
-  get locales() { return [currentLocale().languageTag]; },
-  get timezone() { return getCalendars()[0].timeZone; },
+  getLocales,
+  useLocales,
+  getCalendars,
+  useCalendars,
+  isRTL,
+  get locale() {
+    return currentLocale().languageTag;
+  },
+  get locales() {
+    return [currentLocale().languageTag];
+  },
+  get timezone() {
+    return getCalendars()[0].timeZone;
+  },
 };

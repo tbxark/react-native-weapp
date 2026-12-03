@@ -12,7 +12,8 @@ import { JSDOM } from 'jsdom';
 import { createReactCompilerPlugin } from '../packages/cli/src/build/react-compiler.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
-const pinnedReact = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).peerDependencies.react;
+const pinnedReact = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'))
+  .peerDependencies.react;
 const run = promisify(execFile);
 const route = 'pages/index/index';
 
@@ -96,7 +97,11 @@ async function project(t: TestContext) {
     'fallback.native.jsx': 'export const fallback = "native";',
     'fallback.jsx': 'export const fallback = "wrong-generic";',
     'generic.js': 'export const generic = "generic";',
-    'node_modules/compiler-probe/package.json': JSON.stringify({ name: 'compiler-probe', main: 'index.jsx', type: 'module' }),
+    'node_modules/compiler-probe/package.json': JSON.stringify({
+      name: 'compiler-probe',
+      main: 'index.jsx',
+      type: 'module',
+    }),
     'node_modules/compiler-probe/index.jsx': `
       import { useState } from 'react';
       import { View, Text, Pressable } from 'react-native';
@@ -141,13 +146,28 @@ function executePage(output: string, probe: Record<string, number>) {
     if (modules.has(path)) return modules.get(path)!.exports;
     const module = { exports: {} };
     modules.set(path, module);
-    runInNewContext(readFileSync(path, 'utf8'), {
-      module, exports: module.exports,
-      require: (id: string) => load(resolve(dirname(path), id)),
-      Page: (value: any) => { definition = value; },
-      Component: (value: any) => { component = value; },
-      __compilerProbe: probe, wx: {}, console, performance, setTimeout, clearTimeout, queueMicrotask,
-    }, { filename: path });
+    runInNewContext(
+      readFileSync(path, 'utf8'),
+      {
+        module,
+        exports: module.exports,
+        require: (id: string) => load(resolve(dirname(path), id)),
+        Page: (value: any) => {
+          definition = value;
+        },
+        Component: (value: any) => {
+          component = value;
+        },
+        __compilerProbe: probe,
+        wx: {},
+        console,
+        performance,
+        setTimeout,
+        clearTimeout,
+        queueMicrotask,
+      },
+      { filename: path },
+    );
     return module.exports;
   }
   load(join(output, 'components/rn-segment/index.js'));
@@ -172,11 +192,11 @@ function executePage(output: string, probe: Record<string, number>) {
 }
 
 function nodes(tree: any[]): any[] {
-  return tree.flatMap(node => [node, ...nodes(node.children ?? [])]);
+  return tree.flatMap((node) => [node, ...nodes(node.children ?? [])]);
 }
 
 function pageNode(page: any, testID: string) {
-  const node = nodes(page.data.tree).find(item => item.testID === testID);
+  const node = nodes(page.data.tree).find((item) => item.testID === testID);
   assert.ok(node, `missing Mini Program node ${testID}`);
   return node;
 }
@@ -188,14 +208,24 @@ function nodeText(node: any): string {
 let eventTime = 0;
 function tap(page: any, testID: string) {
   const node = pageNode(page, testID);
-  page.onWeappEvent({ type: 'tap', timeStamp: ++eventTime, currentTarget: { dataset: { nodeId: String(node.id) } }, detail: {} });
+  page.onWeappEvent({
+    type: 'tap',
+    timeStamp: ++eventTime,
+    currentTarget: { dataset: { nodeId: String(node.id) } },
+    detail: {},
+  });
 }
 
 function islandWithText(page: any, text: string) {
-  return nodes(page.data.tree).find(node => node.shape && node.slots.some((slot: any) => slot.text === text));
+  return nodes(page.data.tree).find((node) => node.shape && node.slots.some((slot: any) => slot.text === text));
 }
 
-function checkInteractions(readText: (id: string) => string, press: (id: string) => void, probe: Record<string, number>, compiled: boolean) {
+function checkInteractions(
+  readText: (id: string) => string,
+  press: (id: string) => void,
+  probe: Record<string, number>,
+  compiled: boolean,
+) {
   assert.equal(readText('config'), 'Compiler fixture:1.2.3:shared');
   assert.equal(readText('react-version'), pinnedReact);
   assert.equal(readText('selection'), 'weapp:native:generic');
@@ -227,9 +257,14 @@ async function checkWeb(cwd: string, compiled: boolean) {
       assert.ok(element, `missing Web node ${id}`);
       return element;
     };
-    checkInteractions(id => get(id).textContent ?? '', id => {
-      get(id).dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
-    }, probe, compiled);
+    checkInteractions(
+      (id) => get(id).textContent ?? '',
+      (id) => {
+        get(id).dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      },
+      probe,
+      compiled,
+    );
   } finally {
     dom.window.close();
   }
@@ -240,7 +275,12 @@ test('CLI compiler opt-in preserves both renderers, extension selection, and sta
     { name: 'default off', options: {}, compiled: false, islands: false },
     { name: 'explicitly off', options: { reactCompiler: false }, compiled: false, islands: false },
     { name: 'compiler on', options: { reactCompiler: true }, compiled: true, islands: false },
-    { name: 'compiler and static islands', options: { reactCompiler: true, renderOptimization: { staticIslands: true } }, compiled: true, islands: true },
+    {
+      name: 'compiler and static islands',
+      options: { reactCompiler: true, renderOptimization: { staticIslands: true } },
+      compiled: true,
+      islands: true,
+    },
   ];
   for (const mode of modes) {
     await t.test(mode.name, async (subtest) => {
@@ -254,7 +294,10 @@ test('CLI compiler opt-in preserves both renderers, extension selection, and sta
       const probe: Record<string, number> = {};
       const page = executePage(output, probe);
       subtest.after(() => page.onUnload());
-      assert.ok(nodes(page.data.tree).every(node => !node.segment), 'fixture fits in the page VM');
+      assert.ok(
+        nodes(page.data.tree).every((node) => !node.segment),
+        'fixture fits in the page VM',
+      );
       if (mode.islands) {
         const island = islandWithText(page, 'island:0');
         assert.ok(island, 'static island exists before the compiler runs');
@@ -262,7 +305,12 @@ test('CLI compiler opt-in preserves both renderers, extension selection, and sta
       } else {
         assert.doesNotMatch(template, /<template name="s[0-9a-f]+"/);
       }
-      checkInteractions(id => nodeText(pageNode(page, id)), id => tap(page, id), probe, mode.compiled);
+      checkInteractions(
+        (id) => nodeText(pageNode(page, id)),
+        (id) => tap(page, id),
+        probe,
+        mode.compiled,
+      );
       if (mode.islands) assert.ok(islandWithText(page, 'island:2'), 'static island reflects updated state');
       await checkWeb(cwd, mode.compiled);
       await assert.rejects(access(join(cwd, 'babel-ran')), { code: 'ENOENT' });
@@ -275,10 +323,10 @@ test('omitting the compiler option preserves the explicitly disabled output', as
   const config = await configure(cwd);
   await build(cwd, config);
   const files = ['dist-weapp/pages/index/index.js', 'dist-weapp/templates/node.wxml', 'dist-web/app.js'];
-  const before = await Promise.all(files.map(file => readFile(join(cwd, file))));
+  const before = await Promise.all(files.map((file) => readFile(join(cwd, file))));
   await configure(cwd, { reactCompiler: false });
   await build(cwd, config);
-  const after = await Promise.all(files.map(file => readFile(join(cwd, file))));
+  const after = await Promise.all(files.map((file) => readFile(join(cwd, file))));
   assert.deepEqual(after, before);
 });
 
@@ -290,7 +338,8 @@ test('compiler transforms only eligible real project paths and emits a source ma
   const staging = join(cwd, '.staging');
   await Promise.all([mkdir(output), mkdir(staging)]);
   const code = `import React from 'react'; export function Card({ value }) { return <span>{value}</span>; }`;
-  for (const path of [join(output, 'File.tsx'), join(staging, 'File.tsx'), join(outside, 'File.tsx')]) await writeFile(path, code);
+  for (const path of [join(output, 'File.tsx'), join(staging, 'File.tsx'), join(outside, 'File.tsx')])
+    await writeFile(path, code);
   const outsideLink = join(cwd, 'outside.tsx');
   const dependencyLink = join(cwd, 'dependency.jsx');
   await symlink(join(outside, 'File.tsx'), outsideLink);
@@ -301,18 +350,32 @@ test('compiler transforms only eligible real project paths and emits a source ma
   assert.match(app.code, /react\/compiler-runtime/);
   assert.equal(app.map.version, 3);
   assert.ok(app.map.sources.length > 0);
-  for (const path of [join(output, 'File.tsx'), join(staging, 'File.tsx'), outsideLink, dependencyLink, join(cwd, 'node_modules/compiler-probe/index.jsx'), '\0virtual', `${join(cwd, 'App.tsx')}?query`]) {
+  for (const path of [
+    join(output, 'File.tsx'),
+    join(staging, 'File.tsx'),
+    outsideLink,
+    dependencyLink,
+    join(cwd, 'node_modules/compiler-probe/index.jsx'),
+    '\0virtual',
+    `${join(cwd, 'App.tsx')}?query`,
+  ]) {
     assert.equal(await plugin.transform(code, path), null, path);
   }
   const root = fileURLToPath(new URL('../', import.meta.url));
   const ownRuntime = createReactCompilerPlugin({ cwd: root, excludePaths: [] });
-  assert.equal(await ownRuntime.transform(code, fileURLToPath(new URL('../packages/components/src/index.ts', import.meta.url))), null);
+  assert.equal(
+    await ownRuntime.transform(code, fileURLToPath(new URL('../packages/components/src/index.ts', import.meta.url))),
+    null,
+  );
 });
 
 test('compiler does not add JSX support to plain .js files', async (t) => {
   for (const enabled of [false, true]) {
     const cwd = await project(t);
-    await writeFile(join(cwd, 'App.js'), `import { Text } from 'react-native'; export default function App() { return <Text>not supported</Text>; }`);
+    await writeFile(
+      join(cwd, 'App.js'),
+      `import { Text } from 'react-native'; export default function App() { return <Text>not supported</Text>; }`,
+    );
     const config = await configure(cwd, { pages: { [route]: './App.js' }, reactCompiler: enabled });
     await assert.rejects(build(cwd, config));
   }
@@ -337,8 +400,14 @@ test('Flow dependencies still fail with actionable diagnostics when the compiler
       const dependency = join(cwd, 'node_modules/flow-probe');
       await mkdir(dependency, { recursive: true });
       await writeFile(join(dependency, 'package.json'), JSON.stringify({ name: 'flow-probe', main: 'index.js' }));
-      await writeFile(join(dependency, 'index.js'), '// @flow\nopaque type Value: number = number;\nexport const value = 1;');
-      await writeFile(join(cwd, 'App.tsx'), 'import { value } from "flow-probe"; export default function App() { return value; }');
+      await writeFile(
+        join(dependency, 'index.js'),
+        '// @flow\nopaque type Value: number = number;\nexport const value = 1;',
+      );
+      await writeFile(
+        join(cwd, 'App.tsx'),
+        'import { value } from "flow-probe"; export default function App() { return value; }',
+      );
       const config = await configure(cwd, { reactCompiler: enabled });
       await assert.rejects(build(cwd, config), (error: any) => {
         const message = `${error.message}\n${error.stdout}\n${error.stderr}`;
@@ -372,7 +441,12 @@ test('compiler runtime cannot be hijacked or stubbed by alias and exclude rules'
       const probe: Record<string, number> = {};
       const page = executePage(join(cwd, 'dist-weapp'), probe);
       subtest.after(() => page.onUnload());
-      checkInteractions(id => nodeText(pageNode(page, id)), id => tap(page, id), probe, true);
+      checkInteractions(
+        (id) => nodeText(pageNode(page, id)),
+        (id) => tap(page, id),
+        probe,
+        true,
+      );
       await checkWeb(cwd, true);
       await assert.rejects(access(join(cwd, 'babel-ran')), { code: 'ENOENT' });
     });

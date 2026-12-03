@@ -85,14 +85,21 @@ test('island updates, non-text fallbacks and shape restoration apply complete pa
 
 test('islands do not cross segment depth or text ancestry', () => {
   let tree;
-  const tooDeep = Array.from({ length: 14 }).reduce((child) => (createElement as any)(View, null, child), island('deep'));
-  const root = mount(tooDeep, (next) => { tree = next; });
+  const tooDeep = Array.from({ length: 14 }).reduce(
+    (child) => (createElement as any)(View, null, child),
+    island('deep'),
+  );
+  const root = mount(tooDeep, (next) => {
+    tree = next;
+  });
   let current = tree[0];
   for (let index = 0; index < 14; index++) current = current.children[0];
   assert.equal(current.shape, undefined);
   root.unmount();
 
-  const nested = mount((createElement as any)(Text, null, island('nested')), (next) => { tree = next; });
+  const nested = mount((createElement as any)(Text, null, island('nested')), (next) => {
+    tree = next;
+  });
   assert.equal(tree[0].children[0].shape, undefined);
   nested.unmount();
 });
@@ -101,7 +108,9 @@ test('text ancestry remains in effect across segment boundaries', () => {
   let content = island('nested');
   for (let i = 0; i < 15; i++) content = (createElement as any)(View, null, content);
   let segments;
-  const root = mount((createElement as any)(Text, null, content), (_tree, next) => { segments = new Map(next); });
+  const root = mount((createElement as any)(Text, null, content), (_tree, next) => {
+    segments = new Map(next);
+  });
   assert.equal(segments.size, 1);
   const [children] = segments.values();
   assert.equal(children[0].shape, undefined);
@@ -114,8 +123,11 @@ test('multiple keyed islands preserve identity across updates and reordering', (
   function App(): any {
     const [items, update] = useState(['one', 'two']);
     setItems = update;
-    return (createElement as any)(View, null, items.map((item) =>
-      (createElement as any)(View, { key: item }, island(item))));
+    return (createElement as any)(
+      View,
+      null,
+      items.map((item) => (createElement as any)(View, { key: item }, island(item))),
+    );
   }
   const root = mount((createElement as any)(App), (tree) => commits.push(tree));
   const ids = commits[0][0].children.map((wrapper) => wrapper.children[0].id);
@@ -123,8 +135,14 @@ test('multiple keyed islands preserve identity across updates and reordering', (
   runDiscreteWork(() => setItems(['two', 'one', 'three']));
   const previous = commits[0];
   const next = commits[1];
-  assert.deepEqual(next[0].children.map((wrapper) => wrapper.children[0].slots[2].text), ['two', 'one', 'three']);
-  assert.deepEqual(next[0].children.slice(0, 2).map((wrapper) => wrapper.children[0].id), ids.toReversed());
+  assert.deepEqual(
+    next[0].children.map((wrapper) => wrapper.children[0].slots[2].text),
+    ['two', 'one', 'three'],
+  );
+  assert.deepEqual(
+    next[0].children.slice(0, 2).map((wrapper) => wrapper.children[0].id),
+    ids.toReversed(),
+  );
   assert.deepEqual(applyPatch(previous, diffTree(previous, next, 'tree')), next);
   root.unmount();
 });

@@ -6,7 +6,11 @@ import { packageRoots } from './paths.js';
 const require = createRequire(import.meta.url);
 
 function realPath(path: string) {
-  try { return realpathSync(path); } catch { return null; }
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
 }
 
 function containsPath(parent: string, path: string) {
@@ -21,7 +25,7 @@ function hasNodeModules(path: string) {
 export function createReactCompilerPlugin({ cwd, excludePaths }: { cwd: string; excludePaths: string[] }) {
   const project = realPath(cwd);
   if (!project) throw new Error('cwd must exist');
-  const excluded = [...excludePaths, ...packageRoots].map(path => {
+  const excluded = [...excludePaths, ...packageRoots].map((path) => {
     const logical = resolve(cwd, path);
     return [logical, realPath(logical) ?? logical];
   });
@@ -32,8 +36,13 @@ export function createReactCompilerPlugin({ cwd, excludePaths }: { cwd: string; 
     async transform(code: string, id: string) {
       if (!isAbsolute(id) || /[?#\0]/.test(id) || !/\.(?:jsx?|tsx?)$/i.test(id) || hasNodeModules(id)) return null;
       const actual = realPath(id);
-      if (!actual || !containsPath(project, actual) || hasNodeModules(actual) ||
-          excluded.some(([logical, physical]) => containsPath(logical, id) || containsPath(physical, actual))) return null;
+      if (
+        !actual ||
+        !containsPath(project, actual) ||
+        hasNodeModules(actual) ||
+        excluded.some(([logical, physical]) => containsPath(logical, id) || containsPath(physical, actual))
+      )
+        return null;
       babel ??= require('@babel/core');
       compiler ??= require('babel-plugin-react-compiler').default;
       const plugins = ['jsx', ...(/\.tsx?$/i.test(id) ? ['typescript'] : [])];

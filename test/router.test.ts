@@ -6,8 +6,21 @@ import { test } from 'node:test';
 import { createElement, Suspense, useContext } from 'react';
 import { mount } from '../packages/runtime/src/runtime/renderer.js';
 import { scanAppDir } from '../packages/cli/src/router/scan.js';
-import { matchRoute, resolveHref, buildWeappUrl, normalizePath, navigation, setManifest, getManifest } from '../packages/runtime/src/router/router.js';
-import { createRouteScreen, currentRoute, pendingParamsStore, RouteContext } from '../packages/runtime/src/router/page.js';
+import {
+  matchRoute,
+  resolveHref,
+  buildWeappUrl,
+  normalizePath,
+  navigation,
+  setManifest,
+  getManifest,
+} from '../packages/runtime/src/router/router.js';
+import {
+  createRouteScreen,
+  currentRoute,
+  pendingParamsStore,
+  RouteContext,
+} from '../packages/runtime/src/router/page.js';
 
 async function appFixture(t?, files?): Promise<any> {
   const cwd = await mkdtemp(join(tmpdir(), 'rnweapp-scan-'));
@@ -56,20 +69,37 @@ test('scanAppDir maps a PawDays-like app directory to routes and pages', async (
   assert.ok(!byName['components.web'], 'web variant ignored');
   assert.ok(!byName['foo.test'], 'test file ignored');
   assert.ok(!byName._helpers, 'underscore ignored');
-  assert.deepEqual(byName['(tabs)/pets'].layouts.map((file) => file.split('/').slice(-2).join('/')), ['app/_layout.tsx', '(tabs)/_layout.tsx']);
+  assert.deepEqual(
+    byName['(tabs)/pets'].layouts.map((file) => file.split('/').slice(-2).join('/')),
+    ['app/_layout.tsx', '(tabs)/_layout.tsx'],
+  );
   assert.equal(byName['pet/[id]'].layouts.length, 1);
-  assert.deepEqual(byName['pet/[id]'].segments, [{ type: 'static', value: 'pet' }, { type: 'param', name: 'id' }]);
+  assert.deepEqual(byName['pet/[id]'].segments, [
+    { type: 'static', value: 'pet' },
+    { type: 'param', name: 'id' },
+  ]);
   assert.equal(manifest.notFound, 'pages/_not-found/index');
   assert.equal(manifest.routes[0].pattern, '/', 'initial route first');
-  const staticBeforeDynamic = manifest.routes.findIndex((r) => r.pattern === '/pet/create') < manifest.routes.findIndex((r) => r.pattern === '/pet/[id]');
+  const staticBeforeDynamic =
+    manifest.routes.findIndex((r) => r.pattern === '/pet/create') <
+    manifest.routes.findIndex((r) => r.pattern === '/pet/[id]');
   assert.ok(staticBeforeDynamic, 'static sorts before dynamic');
 });
 
 test('scanAppDir selects route and layout extensions in build resolution order', async (t) => {
   const extensions = [
-    '.weapp.tsx', '.weapp.ts', '.weapp.jsx', '.weapp.js',
-    '.native.tsx', '.native.ts', '.native.jsx', '.native.js',
-    '.tsx', '.ts', '.jsx', '.js',
+    '.weapp.tsx',
+    '.weapp.ts',
+    '.weapp.jsx',
+    '.weapp.js',
+    '.native.tsx',
+    '.native.ts',
+    '.native.jsx',
+    '.native.js',
+    '.tsx',
+    '.ts',
+    '.jsx',
+    '.js',
   ];
   const files = {
     '_layout.js': '',
@@ -185,7 +215,10 @@ test('scanAppDir preserves explicit and fallback initial route selection', async
   assert.equal(explicit.initial.file, join(appDir, 'docs', '[id].weapp.js'));
   assert.equal(explicit.manifest.routes[0].pattern, '/docs/[id]');
   assert.equal(explicit.routes.find((route) => route.notFound).file, join(appDir, '+not-found.weapp.js'));
-  assert.equal(explicit.routes.find((route) => route.name === 'docs/[...rest]').file, join(appDir, 'docs', '[...rest].native.js'));
+  assert.equal(
+    explicit.routes.find((route) => route.name === 'docs/[...rest]').file,
+    join(appDir, 'docs', '[...rest].native.js'),
+  );
   assert.equal(explicit.manifest.notFound, 'pages/_not-found/index');
   const fallback = await scanAppDir(appDir, { initialRoute: '/missing' });
   assert.equal(fallback.initial.pattern, '/static');
@@ -208,21 +241,48 @@ test('scanAppDir still reports grouped page collisions using selected variants',
     '(right)/index.tsx': '',
     '(right)/index.native.js': '',
   });
-  await assert.rejects(() => scanAppDir(appDir), (error: any) => {
-    assert.match(error.message, /same WeChat page pages\/index\/index/);
-    assert.ok(error.message.includes(join(appDir, '(left)', 'index.weapp.js')));
-    assert.ok(error.message.includes(join(appDir, '(right)', 'index.native.js')));
-    return true;
-  });
+  await assert.rejects(
+    () => scanAppDir(appDir),
+    (error: any) => {
+      assert.match(error.message, /same WeChat page pages\/index\/index/);
+      assert.ok(error.message.includes(join(appDir, '(left)', 'index.weapp.js')));
+      assert.ok(error.message.includes(join(appDir, '(right)', 'index.native.js')));
+      return true;
+    },
+  );
 });
 
 const manifest = {
   routes: [
     { name: 'index', pattern: '/', segments: [], page: 'pages/index/index' },
     { name: 'pets', pattern: '/pets', segments: [{ type: 'static', value: 'pets' }], page: 'pages/pets/index' },
-    { name: 'pet/create', pattern: '/pet/create', segments: [{ type: 'static', value: 'pet' }, { type: 'static', value: 'create' }], page: 'pages/pet/create' },
-    { name: 'pet/[id]', pattern: '/pet/[id]', segments: [{ type: 'static', value: 'pet' }, { type: 'param', name: 'id' }], page: 'pages/pet/_id_' },
-    { name: 'docs/[...rest]', pattern: '/docs/[...rest]', segments: [{ type: 'static', value: 'docs' }, { type: 'rest', name: 'rest' }], page: 'pages/docs/_rest_rest' },
+    {
+      name: 'pet/create',
+      pattern: '/pet/create',
+      segments: [
+        { type: 'static', value: 'pet' },
+        { type: 'static', value: 'create' },
+      ],
+      page: 'pages/pet/create',
+    },
+    {
+      name: 'pet/[id]',
+      pattern: '/pet/[id]',
+      segments: [
+        { type: 'static', value: 'pet' },
+        { type: 'param', name: 'id' },
+      ],
+      page: 'pages/pet/_id_',
+    },
+    {
+      name: 'docs/[...rest]',
+      pattern: '/docs/[...rest]',
+      segments: [
+        { type: 'static', value: 'docs' },
+        { type: 'rest', name: 'rest' },
+      ],
+      page: 'pages/docs/_rest_rest',
+    },
   ],
   notFound: 'pages/_not-found/index',
   tabs: [],
@@ -274,7 +334,11 @@ test('overlapping routes compare specificity from the first segment, independent
     assert.equal(resolveHref('/user/other/deep', '/', options).route.name, 'user/[...rest]');
     assert.equal(resolveHref('/other/other/deep', '/', options).route.name, '[id]/[...rest]');
     assert.equal(resolveHref('/user', '/', options).route.name, 'user/index');
-    assert.equal(resolveHref({ pathname: '/[id]/settings', params: { id: 'user' } }, '/', options).route.name, '[id]/settings', 'an explicit template still wins');
+    assert.equal(
+      resolveHref({ pathname: '/[id]/settings', params: { id: 'user' } }, '/', options).route.name,
+      '[id]/settings',
+      'an explicit template still wins',
+    );
   }
 });
 
@@ -311,22 +375,44 @@ test('nonterminal catch-alls match the entire suffix and reject ambiguous multip
     assert.equal(withParam.route.name, 'foo/[...rest]/[leaf]/view');
     assert.deepEqual(withParam.restParams.rest, ['a', 'b']);
     assert.equal(withParam.params.leaf, 'leaf');
-    assert.deepEqual(resolveHref('/foo', '/', options).restParams.rest, [], 'a trailing rest still accepts zero segments');
+    assert.deepEqual(
+      resolveHref('/foo', '/', options).restParams.rest,
+      [],
+      'a trailing rest still accepts zero segments',
+    );
     assert.deepEqual(resolveHref('/foo/a/b', '/', options).restParams.rest, ['a', 'b']);
   }
 
-  const encoded = resolveHref({ pathname: '/foo/[...rest]/[leaf]/view', params: {
-    rest: ['a/b', '%2F', '中文'], leaf: 'x/y', source: 'q&v',
-  } }, '/', scanned);
+  const encoded = resolveHref(
+    {
+      pathname: '/foo/[...rest]/[leaf]/view',
+      params: {
+        rest: ['a/b', '%2F', '中文'],
+        leaf: 'x/y',
+        source: 'q&v',
+      },
+    },
+    '/',
+    scanned,
+  );
   assert.deepEqual(encoded.restParams.rest, ['a/b', '%2F', '中文']);
   assert.equal(encoded.params.leaf, 'x/y');
   assert.equal(encoded.pathname, '/foo/a%2Fb/%252F/%E4%B8%AD%E6%96%87/x%2Fy/view');
-  assert.equal(buildWeappUrl(encoded), '/pages/foo/_rest_/_leaf_/view?rest=a%2Fb/%252F/%E4%B8%AD%E6%96%87&leaf=x%2Fy&source=q%26v');
+  assert.equal(
+    buildWeappUrl(encoded),
+    '/pages/foo/_rest_/_leaf_/view?rest=a%2Fb/%252F/%E4%B8%AD%E6%96%87&leaf=x%2Fy&source=q%26v',
+  );
   assert.deepEqual(resolveHref(encoded.pathname, '/', scanned).restParams.rest, encoded.restParams.rest);
 
   const previousEntry = currentRoute.entry;
   let screenInfo;
-  const Root = createRouteScreen({ route: edit, Screen() { screenInfo = useContext(RouteContext); return null; } });
+  const Root = createRouteScreen({
+    route: edit,
+    Screen() {
+      screenInfo = useContext(RouteContext);
+      return null;
+    },
+  });
   const root = mount((createElement as any)(Root, { query: { rest: '' } }), () => {});
   assert.equal(screenInfo.pathname, '/foo/edit', 'an empty interior catch-all has no extra slash on screen');
   root.unmount();
@@ -344,7 +430,12 @@ test('object dynamic values remain one segment and are decoded exactly once', ()
   assert.equal(href.params.id, id, 'resolution does not mutate the href');
   assert.deepEqual(resolveHref(resolved.pathname, '/', manifest).params, { id });
 
-  for (const [value, encoded] of [['(tabs)', '%28tabs%29'], ['.', '%2E'], ['..', '%2E%2E'], ['%2F', '%252F']]) {
+  for (const [value, encoded] of [
+    ['(tabs)', '%28tabs%29'],
+    ['.', '%2E'],
+    ['..', '%2E%2E'],
+    ['%2F', '%252F'],
+  ]) {
     const result = resolveHref({ pathname: '[id]', params: { id: value } }, '/pet/old', manifest);
     assert.equal(result.page, 'pages/pet/_id_');
     assert.equal(result.pathname, `/pet/${encoded}`);
@@ -390,7 +481,9 @@ test('a suspended or abandoned route render does not publish context or consume 
   const page = { weappVisible: true };
   const request = { from: 'tab' };
   let resolveSuspended;
-  const suspended = new Promise<void>((resolve) => { resolveSuspended = resolve; });
+  const suspended = new Promise<void>((resolve) => {
+    resolveSuspended = resolve;
+  });
   let ready = false;
   let seen;
   t.after(() => {
@@ -408,7 +501,11 @@ test('a suspended or abandoned route render does not publish context or consume 
     return null;
   }
   const Root = createRouteScreen({ route, Screen });
-  const element = (createElement as any)(Suspense, { fallback: null }, (createElement as any)(Root, { routePage: page, query: {} }));
+  const element = (createElement as any)(
+    Suspense,
+    { fallback: null },
+    (createElement as any)(Root, { routePage: page, query: {} }),
+  );
   const abandoned = mount(element, () => {});
   assert.equal(currentRoute.entry, prior);
   assert.equal(currentRoute.pages.has(page), false);
@@ -423,7 +520,8 @@ test('a suspended or abandoned route render does not publish context or consume 
   ready = true;
   resolveSuspended();
   const deadline = Date.now() + 2000;
-  while (!currentRoute.pages.has(page) && Date.now() < deadline) await new Promise<void>((resolve) => setTimeout(() => resolve(), 0));
+  while (!currentRoute.pages.has(page) && Date.now() < deadline)
+    await new Promise<void>((resolve) => setTimeout(() => resolve(), 0));
   assert.deepEqual(seen?.params, { from: 'newer' }, 'a retried render reads the latest request');
   assert.equal(currentRoute.pages.get(page)?.pathname, '/pets');
   assert.equal(pendingParamsStore[route.page], undefined);
@@ -444,7 +542,10 @@ test('an explicit page query does not consume a pending switchTab request', (t) 
     else pendingParamsStore[route.page] = previousPending;
   });
   pendingParamsStore[route.page] = request;
-  function Screen(): any { seen = useContext(RouteContext); return null; }
+  function Screen(): any {
+    seen = useContext(RouteContext);
+    return null;
+  }
   const Root = createRouteScreen({ route, Screen });
   const root = mount((createElement as any)(Root, { query: { source: 'a%2Fb' } }), () => {});
   assert.deepEqual(seen.params, { source: 'a/b' });
@@ -459,11 +560,17 @@ test('synchronous tab errors discard their own request without deleting a reentr
   const previousPending = pendingParamsStore[page];
   t.after(() => {
     setManifest(previousManifest);
-    if (previousWx === undefined) delete globalThis.wx; else globalThis.wx = previousWx;
-    if (previousPending === undefined) delete pendingParamsStore[page]; else pendingParamsStore[page] = previousPending;
+    if (previousWx === undefined) delete globalThis.wx;
+    else globalThis.wx = previousWx;
+    if (previousPending === undefined) delete pendingParamsStore[page];
+    else pendingParamsStore[page] = previousPending;
   });
   setManifest({ ...manifest, tabs: [page] });
-  globalThis.wx = { switchTab() { throw new Error('switch failed'); } };
+  globalThis.wx = {
+    switchTab() {
+      throw new Error('switch failed');
+    },
+  };
   assert.throws(() => navigation.push('/pets?from=failed'), /switch failed/);
   assert.equal(pendingParamsStore[page], undefined);
 
@@ -486,8 +593,10 @@ test('navigate uses registered instances and compares complete parameter values'
   const previousEntries = new Map(currentRoute.pages);
   t.after(() => {
     setManifest(previousManifest);
-    if (previousWx === undefined) delete globalThis.wx; else globalThis.wx = previousWx;
-    if (previousPages === undefined) delete globalThis.getCurrentPages; else globalThis.getCurrentPages = previousPages;
+    if (previousWx === undefined) delete globalThis.wx;
+    else globalThis.wx = previousWx;
+    if (previousPages === undefined) delete globalThis.getCurrentPages;
+    else globalThis.getCurrentPages = previousPages;
     currentRoute.entry = previousEntry;
     currentRoute.pages.clear();
     for (const [page, entry] of previousEntries) currentRoute.pages.set(page, entry);
@@ -541,7 +650,11 @@ test('navigate uses registered instances and compares complete parameter values'
   navigation.navigate({ pathname: '/docs/[...rest]', params: { rest: ['a', 'b/c'] } });
   assert.deepEqual(calls.pop(), ['back', 1]);
   navigation.navigate('/docs/a/b/c');
-  assert.deepEqual(calls.pop(), ['push', '/pages/docs/_rest_rest?rest=a/b/c'], 'different catch-all boundaries are different targets');
+  assert.deepEqual(
+    calls.pop(),
+    ['push', '/pages/docs/_rest_rest?rest=a/b/c'],
+    'different catch-all boundaries are different targets',
+  );
   stack.length = 0;
   navigation.navigate('/pet/new');
   assert.deepEqual(calls.pop(), ['push', '/pages/pet/_id_?id=new'], 'an empty stack is not the current page');
@@ -550,5 +663,8 @@ test('navigate uses registered instances and compares complete parameter values'
 test('normalizePath handles empty relative and grouped input', () => {
   assert.equal(normalizePath(''), '/');
   assert.equal(normalizePath('/(tabs)/pets'), '/pets');
-  assert.equal(buildWeappUrl({ page: 'pages/pet/_id_', params: { id: 'a b', x: '1' } }), '/pages/pet/_id_?id=a%20b&x=1');
+  assert.equal(
+    buildWeappUrl({ page: 'pages/pet/_id_', params: { id: 'a b', x: '1' } }),
+    '/pages/pet/_id_?id=a%20b&x=1',
+  );
 });

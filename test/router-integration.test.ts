@@ -120,7 +120,10 @@ async function fixture(t?, extraFiles = {}, configExtra = ''): Promise<any> {
 }
 
 function makeWx(calls?): any {
-  const record = (name) => (args) => { calls.push([name, args?.url ?? args]); args?.success?.(); };
+  const record = (name) => (args) => {
+    calls.push([name, args?.url ?? args]);
+    args?.success?.();
+  };
   return {
     resizeListeners: new Set<any>(),
     navigateTo: record('navigateTo'),
@@ -129,9 +132,18 @@ function makeWx(calls?): any {
     reLaunch: record('reLaunch'),
     navigateBack: record('navigateBack'),
     setNavigationBarTitle: (args) => calls.push(['setNavigationBarTitle', args?.title]),
-    getWindowInfo: () => ({ windowWidth: 400, windowHeight: 800, safeArea: { top: 0, left: 0, right: 400, bottom: 800 }, statusBarHeight: 0 }),
-    onWindowResize(callback) { this.resizeListeners.add(callback); },
-    offWindowResize(callback) { this.resizeListeners.delete(callback); },
+    getWindowInfo: () => ({
+      windowWidth: 400,
+      windowHeight: 800,
+      safeArea: { top: 0, left: 0, right: 400, bottom: 800 },
+      statusBarHeight: 0,
+    }),
+    onWindowResize(callback) {
+      this.resizeListeners.add(callback);
+    },
+    offWindowResize(callback) {
+      this.resizeListeners.delete(callback);
+    },
   };
 }
 
@@ -143,19 +155,27 @@ function loadProject(output?, wxMock?, pages?, scheduleTimeout = setTimeout): an
     if (modules.has(path)) return modules.get(path).exports;
     const module = { exports: {} };
     modules.set(path, module);
-    runInNewContext(readFileSync(path, 'utf8'), {
-      module,
-      exports: module.exports,
-      require: (id) => load(resolve(dirname(path), id)),
-      Page: (pageDef) => { pageDefinitions.set(path, pageDef); },
-      Component: (component) => { componentDefinition = component; },
-      console,
-      wx: wxMock,
-      getCurrentPages: () => pages,
-      setTimeout: scheduleTimeout,
-      clearTimeout,
-      queueMicrotask,
-    }, { filename: path });
+    runInNewContext(
+      readFileSync(path, 'utf8'),
+      {
+        module,
+        exports: module.exports,
+        require: (id) => load(resolve(dirname(path), id)),
+        Page: (pageDef) => {
+          pageDefinitions.set(path, pageDef);
+        },
+        Component: (component) => {
+          componentDefinition = component;
+        },
+        console,
+        wx: wxMock,
+        getCurrentPages: () => pages,
+        setTimeout: scheduleTimeout,
+        clearTimeout,
+        queueMicrotask,
+      },
+      { filename: path },
+    );
     return module.exports;
   }
   function assignPatch(target?, change?): any {
@@ -175,13 +195,22 @@ function loadProject(output?, wxMock?, pages?, scheduleTimeout = setTimeout): an
     let page;
     function selectorQuery(): any {
       return {
-        select() { return this; },
-        boundingClientRect() { return this; },
-        exec(callback) { queueMicrotask(() => callback([])); },
+        select() {
+          return this;
+        },
+        boundingClientRect() {
+          return this;
+        },
+        exec(callback) {
+          queueMicrotask(() => callback([]));
+        },
       };
     }
     function requestSync(): any {
-      if (syncing) { syncAgain = true; return; }
+      if (syncing) {
+        syncAgain = true;
+        return;
+      }
       syncing = true;
       do {
         syncAgain = false;
@@ -241,11 +270,12 @@ function loadProject(output?, wxMock?, pages?, scheduleTimeout = setTimeout): an
 }
 
 function nodes(tree?, instances?): any {
-  const walk = (items, entered = new Set<any>()) => items.flatMap((node) => {
-    const instance = node.segment ? instances?.get(node.id) : undefined;
-    const nested = instance && !entered.has(node.id) ? walk(instance.data.tree, new Set([...entered, node.id])) : [];
-    return [node, ...walk(node.children, entered), ...nested];
-  });
+  const walk = (items, entered = new Set<any>()) =>
+    items.flatMap((node) => {
+      const instance = node.segment ? instances?.get(node.id) : undefined;
+      const nested = instance && !entered.has(node.id) ? walk(instance.data.tree, new Set([...entered, node.id])) : [];
+      return [node, ...walk(node.children, entered), ...nested];
+    });
   return walk(tree ?? []);
 }
 
@@ -256,13 +286,20 @@ function getNode(page?, testID?): any {
 function textOf(page?, testID?): any {
   const node = getNode(page, testID);
   if (!node) return undefined;
-  return nodes([node], page.weappInstances).map((entry) => entry.text ?? '').join('');
+  return nodes([node], page.weappInstances)
+    .map((entry) => entry.text ?? '')
+    .join('');
 }
 
 function press(page?, testID?): any {
   const node = getNode(page, testID);
   assert.ok(node, `Missing control ${testID}`);
-  return page.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: String(node.id) } }, detail: {}, timeStamp: 1 });
+  return page.onWeappEvent({
+    type: 'tap',
+    currentTarget: { dataset: { nodeId: String(node.id) } },
+    detail: {},
+    timeStamp: 1,
+  });
 }
 
 const tick = () => new Promise<void>((resolve) => setTimeout(() => resolve(), 0));
@@ -276,10 +313,15 @@ async function waitForText(page?, testID?, expected?): Promise<any> {
 // WeChat passes the encoded query values to onLoad.
 function pageOptions(url?): any {
   const query = url.split('?')[1] ?? '';
-  return Object.fromEntries(query.split('&').filter(Boolean).map((pair) => {
-    const index = pair.indexOf('=');
-    return [decodeURIComponent(pair.slice(0, index)), pair.slice(index + 1)];
-  }));
+  return Object.fromEntries(
+    query
+      .split('&')
+      .filter(Boolean)
+      .map((pair) => {
+        const index = pair.indexOf('=');
+        return [decodeURIComponent(pair.slice(0, index)), pair.slice(index + 1)];
+      }),
+  );
 }
 
 test('router build renders tabs layout with custom tab bar and navigates tabs', async (t) => {
@@ -297,7 +339,10 @@ test('router build renders tabs layout with custom tab bar and navigates tabs', 
   assert.equal(textOf(page, 'tab-state'), '0:index,pets');
   assert.equal(textOf(page, 'tab-titles'), 'HomeTitle/PetsTitle');
   press(page, 'tab-pets');
-  assert.deepEqual(calls.find(([name]) => name === 'reLaunch'), ['reLaunch', '/pages/pets/index']);
+  assert.deepEqual(
+    calls.find(([name]) => name === 'reLaunch'),
+    ['reLaunch', '/pages/pets/index'],
+  );
 });
 
 test('router.push builds wx.navigateTo urls and detail exposes params pathname focus', async (t) => {
@@ -311,7 +356,10 @@ test('router.push builds wx.navigateTo urls and detail exposes params pathname f
   const home = loadPage('pages/index/index');
   press(home, 'push-detail');
   await tick();
-  assert.deepEqual(calls.find(([name]) => name === 'navigateTo'), ['navigateTo', '/pages/pet/_id_?id=abc&x=1']);
+  assert.deepEqual(
+    calls.find(([name]) => name === 'navigateTo'),
+    ['navigateTo', '/pages/pet/_id_?id=abc&x=1'],
+  );
   const detail = loadPage('pages/pet/_id_', { id: 'abc', x: '1' });
   await tick();
   assert.deepEqual(JSON.parse(textOf(detail, 'params')), { id: 'abc', x: '1' });
@@ -326,11 +374,19 @@ test('router.push builds wx.navigateTo urls and detail exposes params pathname f
   assert.equal(textOf(detail, 'focus-count'), '2:1', 'focus effect reruns with cleanup between');
   press(detail, 'relative-photos');
   await tick();
-  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), ['navigateTo', '/pages/pet/photos'], 'current route is restored after show');
+  assert.deepEqual(
+    calls.filter(([name]) => name === 'navigateTo').pop(),
+    ['navigateTo', '/pages/pet/photos'],
+    'current route is restored after show',
+  );
   stack[0] = detail;
   press(detail, 'navigate-other');
   await tick();
-  assert.deepEqual(calls.filter(([name]) => name === 'redirectTo').pop(), ['redirectTo', '/pages/pet/_id_?id=def'], 'same page pattern with new params replaces the page');
+  assert.deepEqual(
+    calls.filter(([name]) => name === 'redirectTo').pop(),
+    ['redirectTo', '/pages/pet/_id_?id=def'],
+    'same page pattern with new params replaces the page',
+  );
   const titles = calls.filter(([name]) => name === 'setNavigationBarTitle').map(([, title]) => title);
   assert.ok(titles.includes('InScreenTitle'), 'in-screen Stack.Screen applies title');
   assert.ok(titles.includes('PetDetailTitle'), 'layout Stack.Screen applies title by name');
@@ -390,27 +446,50 @@ export default function Photos() {
   const redirect = loadPage('pages/pet/_id_', { id: 'redirect' });
   stack.push(redirect);
   await tick();
-  assert.deepEqual(calls.filter(([name]) => name === 'redirectTo').pop(), ['redirectTo', '/pages/pet/photos'], 'the initial Redirect resolves against its own nested page');
+  assert.deepEqual(
+    calls.filter(([name]) => name === 'redirectTo').pop(),
+    ['redirectTo', '/pages/pet/photos'],
+    'the initial Redirect resolves against its own nested page',
+  );
   redirect.onUnload();
   stack.pop();
 
   const detail = loadPage('pages/pet/_id_', { id: 'abc', ref: 'a%2Fb' });
   stack.push(detail);
   await waitForText(detail, 'nested', 'ok');
-  assert.deepEqual(JSON.parse(textOf(detail, 'params')), { id: 'abc', ref: 'a/b', layout: 'ok', first: 'ok', local: 'ok', nested: 'ok' });
+  assert.deepEqual(JSON.parse(textOf(detail, 'params')), {
+    id: 'abc',
+    ref: 'a/b',
+    layout: 'ok',
+    first: 'ok',
+    local: 'ok',
+    nested: 'ok',
+  });
   detail.onHide();
   const photos = loadPage('pages/pet/photos', { source: 'foreground' });
   stack.push(photos);
   await tick();
   wx.deferred();
   await waitForText(detail, 'pathname', '/pet/changed');
-  assert.deepEqual(JSON.parse(textOf(photos, 'photos-params')), { source: 'foreground' }, 'a hidden page callback must not update the foreground page');
+  assert.deepEqual(
+    JSON.parse(textOf(photos, 'photos-params')),
+    { source: 'foreground' },
+    'a hidden page callback must not update the foreground page',
+  );
   press(photos, 'foreground');
   await waitForText(photos, 'photos-params', '{"source":"foreground","foreground":"yes"}');
   press(photos, 'find-background');
-  assert.equal(calls.filter(([name]) => name === 'navigateBack').pop()[1].delta, 1, 'the hidden instance retains its updated target');
+  assert.equal(
+    calls.filter(([name]) => name === 'navigateBack').pop()[1].delta,
+    1,
+    'the hidden instance retains its updated target',
+  );
   press(photos, 'relative-create');
-  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), ['navigateTo', '/pages/pet/create'], 'a background commit does not become current');
+  assert.deepEqual(
+    calls.filter(([name]) => name === 'navigateTo').pop(),
+    ['navigateTo', '/pages/pet/create'],
+    'a background commit does not become current',
+  );
   photos.onUnload();
   stack.pop();
   detail.onShow();
@@ -418,14 +497,22 @@ export default function Photos() {
   assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), ['navigateTo', '/pages/pet/photos']);
   while (stack.length < 10) stack.unshift({});
   press(detail, 'relative');
-  assert.deepEqual(calls.filter(([name]) => name === 'redirectTo').pop(), ['redirectTo', '/pages/pet/photos'], 'push still respects the 10-page limit');
+  assert.deepEqual(
+    calls.filter(([name]) => name === 'redirectTo').pop(),
+    ['redirectTo', '/pages/pet/photos'],
+    'push still respects the 10-page limit',
+  );
   detail.onUnload();
   stack.length = 0;
   const replacement = loadPage('pages/pet/photos', { source: 'replacement' });
   stack.push(replacement);
   wx.deferred();
   await tick();
-  assert.deepEqual(JSON.parse(textOf(replacement, 'photos-params')), { source: 'replacement' }, 'a callback from an unloaded instance cannot update its replacement');
+  assert.deepEqual(
+    JSON.parse(textOf(replacement, 'photos-params')),
+    { source: 'replacement' },
+    'a callback from an unloaded instance cannot update its replacement',
+  );
   press(replacement, 'foreground');
   await waitForText(replacement, 'photos-params', '{"source":"replacement","foreground":"yes"}');
   replacement.onUnload();
@@ -483,7 +570,10 @@ export default function Docs() { return <>
   press(docs, 'other-rest');
   assert.deepEqual(calls.pop(), ['redirectTo', '/pages/docs/_rest_?rest=a/b/%E9%97%AE%3F%23/%252F']);
   press(docs, 'sibling');
-  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), ['navigateTo', '/pages/docs/_rest_?rest=a%2Fb/%E9%97%AE%3F%23/sibling']);
+  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), [
+    'navigateTo',
+    '/pages/docs/_rest_?rest=a%2Fb/%E9%97%AE%3F%23/sibling',
+  ]);
 });
 
 test('navigate selects the nearest matching registered page, not its template or stale options', async (t) => {
@@ -559,7 +649,11 @@ export default function Photos(): any { return <>${controls}</>; }`,
   await tick();
   calls.length = 0;
   press(photos, 'missing');
-  assert.deepEqual(calls.pop(), ['navigateTo', '/pages/pet/_id_?id=missing'], 'a different lower instance is not reused');
+  assert.deepEqual(
+    calls.pop(),
+    ['navigateTo', '/pages/pet/_id_?id=missing'],
+    'a different lower instance is not reused',
+  );
   press(photos, 'old');
   assert.equal(calls.pop()[1].delta, 2);
   press(photos, 'updated');
@@ -577,7 +671,10 @@ test('redirect, back, canGoBack and not-found navigation behaviors', async (t) =
   const loadPage2 = loadProject(output, wx, [{}, {}]);
   const onboarding = loadPage2('pages/onboarding/index');
   await tick();
-  assert.deepEqual(calls.find(([name]) => name === 'redirectTo'), ['redirectTo', '/pages/pet/create']);
+  assert.deepEqual(
+    calls.find(([name]) => name === 'redirectTo'),
+    ['redirectTo', '/pages/pet/create'],
+  );
 
   const home = loadPage2('pages/index/index');
   press(home, 'go-back');
@@ -587,16 +684,21 @@ test('redirect, back, canGoBack and not-found navigation behaviors', async (t) =
 
   press(home, 'push-nope');
   await tick();
-  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), ['navigateTo', '/pages/_not-found/index?__path=%2Fnope']);
+  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo').pop(), [
+    'navigateTo',
+    '/pages/_not-found/index?__path=%2Fnope',
+  ]);
   const nf = loadPage2('pages/_not-found/index', { __path: '/nope' });
   assert.equal(textOf(nf, 'not-found'), 'nf:/nope');
 });
 
 test('native tabBar config resolves pages copies icons and uses switchTab with pending params', async (t) => {
-  const { cwd, configFile } = await fixture(t, {
-    'icon-home.png': 'home-icon',
-    'icon-pets.png': 'pets-icon',
-    'app/(tabs)/pets.tsx': `
+  const { cwd, configFile } = await fixture(
+    t,
+    {
+      'icon-home.png': 'home-icon',
+      'icon-pets.png': 'pets-icon',
+      'app/(tabs)/pets.tsx': `
 import { useEffect, useState } from 'react';
 import { Text, Pressable } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
@@ -611,13 +713,18 @@ export default function Pets() {
     <Pressable testID="increment" onPress={() => setCount((value) => value + 1)}><Text>increment</Text></Pressable>
   </>;
 }`,
-  }, `,
-    router: undefined,`);
+    },
+    `,
+    router: undefined,`,
+  );
   // rewrite config with tabBar
-  await writeFile(configFile, `export default { router: { appDir: './app', tabBar: { color: '#888888', selectedColor: '#000000', list: [
+  await writeFile(
+    configFile,
+    `export default { router: { appDir: './app', tabBar: { color: '#888888', selectedColor: '#000000', list: [
     { route: '/', text: 'Home', iconPath: './icon-home.png' },
     { route: '/pets', text: 'Pets', iconPath: './icon-pets.png' },
-  ] } } };`);
+  ] } } };`,
+  );
   await run(process.execPath, [cli, configFile]);
   const output = join(cwd, 'dist-weapp');
   const appJson = JSON.parse(await readFile(join(output, 'app.json'), 'utf8'));
@@ -635,7 +742,10 @@ export default function Pets() {
   const page = loadPage4('pages/index/index');
   assert.ok(!getNode(page, 'tabbar'), 'native tab bar suppresses the in-react bar');
   press(page, 'nav-pets');
-  assert.deepEqual(calls.find(([name]) => name === 'switchTab'), ['switchTab', '/pages/pets/index']);
+  assert.deepEqual(
+    calls.find(([name]) => name === 'switchTab'),
+    ['switchTab', '/pages/pets/index'],
+  );
   const pets = loadPage4('pages/pets/index');
   assert.equal(textOf(pets, 'pets-text'), 'pets:home', 'pending params consumed when query is empty');
   // Wait for passive effects to register the mounted route before switching back.
@@ -686,9 +796,12 @@ import { useLocalSearchParams } from 'expo-router';
 export default function Screen() { return <Text testID="group">{useLocalSearchParams().group}</Text>; }`,
     'app/tabs/[group]/photos.tsx': 'export default function Photos() { return null; }',
   });
-  await writeFile(configFile, `export default { router: { appDir: './app', tabBar: { list: [
+  await writeFile(
+    configFile,
+    `export default { router: { appDir: './app', tabBar: { list: [
     { route: '/', text: 'Home' }, { route: '/tabs/[group]/[id]', text: 'Detail' },
-  ] } } };`);
+  ] } } };`,
+  );
   await run(process.execPath, [cli, configFile]);
   const calls: any[] = [];
   const wx = makeWx(calls);
@@ -702,7 +815,8 @@ export default function Screen() { return <Text testID="group">{useLocalSearchPa
   await waitForText(tab, 'group', 'old');
   const waitForFocus = async (value, count) => {
     const deadline = Date.now() + 2000;
-    while (wx.focusEvents.filter((event) => event === `focus:${value}`).length < count && Date.now() < deadline) await tick();
+    while (wx.focusEvents.filter((event) => event === `focus:${value}`).length < count && Date.now() < deadline)
+      await tick();
     assert.equal(wx.focusEvents.filter((event) => event === `focus:${value}`).length, count);
   };
   await waitForFocus('old', 1);
@@ -714,7 +828,10 @@ export default function Screen() { return <Text testID="group">{useLocalSearchPa
   await waitForFocus('new', 1);
   await waitForText(tab, 'group', 'new');
   assert.deepEqual(wx.focusEvents, ['layout:old', 'focus:old', 'blur:old', 'layout:new', 'focus:new']);
-  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo'), [['navigateTo', '/pages/tabs/_group_/photos?group=new']]);
+  assert.deepEqual(
+    calls.filter(([name]) => name === 'navigateTo'),
+    [['navigateTo', '/pages/tabs/_group_/photos?group=new']],
+  );
 
   tab.onHide();
   home.onShow();
@@ -749,12 +866,15 @@ export default function Screen() { return <Text testID="group">{useLocalSearchPa
   tab.onShow();
   await waitForFocus('new', 3);
   assert.deepEqual(wx.noCleanup, ['old', 'new', 'new', 'third', 'new']);
-  assert.deepEqual(calls.filter(([name]) => name === 'navigateTo'), [
-    ['navigateTo', '/pages/tabs/_group_/photos?group=new'],
-    ['navigateTo', '/pages/tabs/_group_/photos?group=new'],
-    ['navigateTo', '/pages/tabs/_group_/photos?group=third'],
-    ['navigateTo', '/pages/tabs/_group_/photos?group=new'],
-  ]);
+  assert.deepEqual(
+    calls.filter(([name]) => name === 'navigateTo'),
+    [
+      ['navigateTo', '/pages/tabs/_group_/photos?group=new'],
+      ['navigateTo', '/pages/tabs/_group_/photos?group=new'],
+      ['navigateTo', '/pages/tabs/_group_/photos?group=third'],
+      ['navigateTo', '/pages/tabs/_group_/photos?group=new'],
+    ],
+  );
   tab.onUnload();
   home.onUnload();
 });
@@ -777,9 +897,12 @@ export default function Pets() {
   return <><Text testID="pets-text">pets:{params.from ?? 'none'}</Text><Text testID="pets-params">{JSON.stringify(params)}</Text></>;
 }`,
   });
-  await writeFile(configFile, `export default { router: { appDir: './app', tabBar: { list: [
+  await writeFile(
+    configFile,
+    `export default { router: { appDir: './app', tabBar: { list: [
     { route: '/', text: 'Home' }, { route: '/pets', text: 'Pets' },
-  ] } } };`);
+  ] } } };`,
+  );
   await run(process.execPath, [cli, configFile]);
   const wx = makeWx([]);
   const requests: any[] = [];
@@ -825,7 +948,11 @@ export default function Pets() {
   home.onHide();
   pets.onShow();
   await tick();
-  assert.equal(textOf(pets, 'pets-text'), 'pets:reset', 'a failure after a successful switch does not leak on a later show');
+  assert.equal(
+    textOf(pets, 'pets-text'),
+    'pets:reset',
+    'a failure after a successful switch does not leak on a later show',
+  );
 
   pets.onHide();
   pets.onUnload();
@@ -836,7 +963,11 @@ export default function Pets() {
   const freshPets = loadPage('pages/pets/index', { source: 'a%2Fb' });
   stack.push(freshPets);
   requests[6].success?.();
-  assert.deepEqual(JSON.parse(textOf(freshPets, 'pets-params')), { source: 'a/b' }, 'an explicit initial query remains authoritative on load');
+  assert.deepEqual(
+    JSON.parse(textOf(freshPets, 'pets-params')),
+    { source: 'a/b' },
+    'an explicit initial query remains authoritative on load',
+  );
   freshPets.onShow();
   await waitForText(freshPets, 'pets-text', 'pets:home');
   assert.deepEqual(JSON.parse(textOf(freshPets, 'pets-params')), { source: 'a/b', from: 'home' });
@@ -874,9 +1005,12 @@ import { Text } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 export default function Pets() { return <Text testID="params">{JSON.stringify(useLocalSearchParams())}</Text>; }`,
   });
-  await writeFile(configFile, `export default { router: { appDir: './app', tabBar: { list: [
+  await writeFile(
+    configFile,
+    `export default { router: { appDir: './app', tabBar: { list: [
     { route: '/', text: 'Home' }, { route: '/pets', text: 'Pets' },
-  ] } } };`);
+  ] } } };`,
+  );
   await run(process.execPath, [cli, configFile]);
   const wx = makeWx([]);
   const requests: any[] = [];
@@ -939,10 +1073,13 @@ export default function Pets() { return <Text testID="params">{JSON.stringify(us
 
 test('hidden native tabBar keeps the React tab bar and switches with switchTab', async (t) => {
   const { cwd, configFile } = await fixture(t);
-  await writeFile(configFile, `export default { window: { backgroundColor: '#f3f6fa' }, router: { appDir: './app', tabBar: { hidden: true, list: [
+  await writeFile(
+    configFile,
+    `export default { window: { backgroundColor: '#f3f6fa' }, router: { appDir: './app', tabBar: { hidden: true, list: [
     { route: '/', text: 'Home' },
     { route: '/pets', text: 'Pets' },
-  ] } } };`);
+  ] } } };`,
+  );
   await run(process.execPath, [cli, configFile]);
   const output = join(cwd, 'dist-weapp');
   const appJson = JSON.parse(await readFile(join(output, 'app.json'), 'utf8'));
@@ -957,14 +1094,23 @@ test('hidden native tabBar keeps the React tab bar and switches with switchTab',
   const page = loadPage4('pages/index/index');
   assert.ok(getNode(page, 'tabbar'), 'hidden native bar keeps the in-react tab bar');
   press(page, 'tab-pets');
-  assert.deepEqual(calls.find(([name]) => name === 'switchTab'), ['switchTab', '/pages/pets/index']);
+  assert.deepEqual(
+    calls.find(([name]) => name === 'switchTab'),
+    ['switchTab', '/pages/pets/index'],
+  );
   press(page, 'nav-pets');
   assert.equal(calls.filter(([name]) => name === 'switchTab').length, 2);
-  assert.equal(calls.some(([name]) => name === 'reLaunch'), false);
+  assert.equal(
+    calls.some(([name]) => name === 'reLaunch'),
+    false,
+  );
 
-  await writeFile(configFile, `export default { router: { appDir: './app', tabBar: { hidden: 'yes', list: [
+  await writeFile(
+    configFile,
+    `export default { router: { appDir: './app', tabBar: { hidden: 'yes', list: [
     { route: '/', text: 'Home' },
-  ] } } };`);
+  ] } } };`,
+  );
   await assert.rejects(run(process.execPath, [cli, configFile]), (error: any) => {
     assert.match(error.stderr, /router\.tabBar\.hidden must be a boolean/);
     return true;
@@ -1016,10 +1162,18 @@ export default function Screen() { return createElement(Text, { testID: 'selecte
   const output = join(cwd, 'dist-weapp');
   const appJson = JSON.parse(await readFile(join(output, 'app.json'), 'utf8'));
   assert.equal(appJson.pages[0], 'pages/pet/photos');
-  assert.deepEqual(new Set(appJson.pages), new Set([
-    'pages/index/index', 'pages/pets/index', 'pages/pet/_id_', 'pages/pet/photos',
-    'pages/pet/create', 'pages/onboarding/index', 'pages/_not-found/index',
-  ]));
+  assert.deepEqual(
+    new Set(appJson.pages),
+    new Set([
+      'pages/index/index',
+      'pages/pets/index',
+      'pages/pet/_id_',
+      'pages/pet/photos',
+      'pages/pet/create',
+      'pages/onboarding/index',
+      'pages/_not-found/index',
+    ]),
+  );
   const loadPage = loadProject(output, makeWx([]), [{}]);
   const home = loadPage('pages/index/index');
   assert.equal(textOf(home, 'selected-screen'), 'weapp screen');
@@ -1041,12 +1195,15 @@ test('router build rejects grouped page collisions after selecting variants', as
     'app/index.weapp.tsx': 'export default function Root() {}',
     'app/(tabs)/index.weapp.js': 'export default function Grouped() {}',
   });
-  await assert.rejects(() => run(process.execPath, [cli, configFile]), (error: any) => {
-    assert.match(error.stderr, /same WeChat page pages\/index\/index/);
-    assert.ok(error.stderr.includes(join(cwd, 'app', 'index.weapp.tsx')));
-    assert.ok(error.stderr.includes(join(cwd, 'app', '(tabs)', 'index.weapp.js')));
-    return true;
-  });
+  await assert.rejects(
+    () => run(process.execPath, [cli, configFile]),
+    (error: any) => {
+      assert.match(error.stderr, /same WeChat page pages\/index\/index/);
+      assert.ok(error.stderr.includes(join(cwd, 'app', 'index.weapp.tsx')));
+      assert.ok(error.stderr.includes(join(cwd, 'app', '(tabs)', 'index.weapp.js')));
+      return true;
+    },
+  );
 });
 
 test('web route commits provide initial effects and relative redirects with their page context', async (t) => {
@@ -1081,8 +1238,14 @@ export default function Detail() {
     assert.ok(condition(), 'timed out waiting for the web route');
   };
   const detail = open('#/pages/pet/_id_?id=abc&ref=1');
-  await waitFor(() => detail.window.document.querySelector('[data-testid="params"]')?.textContent.includes('"first":"ok"'));
-  assert.deepEqual(JSON.parse(detail.window.document.querySelector('[data-testid="params"]').textContent), { id: 'abc', ref: '1', first: 'ok' });
+  await waitFor(() =>
+    detail.window.document.querySelector('[data-testid="params"]')?.textContent.includes('"first":"ok"'),
+  );
+  assert.deepEqual(JSON.parse(detail.window.document.querySelector('[data-testid="params"]').textContent), {
+    id: 'abc',
+    ref: '1',
+    first: 'ok',
+  });
   detail.window.document.querySelector('[data-testid="relative"]').click();
   await waitFor(() => detail.window.location.hash === '#/pages/pet/photos');
 
@@ -1103,7 +1266,10 @@ export default function Docs() { return <Text testID="rest-params">{JSON.stringi
   const webDir = join(cwd, 'dist-web');
   const html = await readFile(join(webDir, 'index.html'), 'utf8');
   const { JSDOM }: any = await import('jsdom');
-  const dom = new JSDOM(html.replace('<script src="app.js"></script>', ''), { url: 'https://example.com/', runScripts: 'outside-only' });
+  const dom = new JSDOM(html.replace('<script src="app.js"></script>', ''), {
+    url: 'https://example.com/',
+    runScripts: 'outside-only',
+  });
   t.after(() => dom.window.close());
   dom.window.eval(await readFile(join(webDir, 'app.js'), 'utf8'));
   const text = () => dom.window.document.getElementById('root').textContent;
@@ -1113,14 +1279,18 @@ export default function Docs() { return <Text testID="rest-params">{JSON.stringi
   dom.window.document.querySelector('[data-testid="push-special"]').click();
   await tick();
   await tick();
-  assert.deepEqual(JSON.parse(dom.window.document.querySelector('[data-testid="params"]').textContent), { id: 'a/b?x#%2F中文' });
+  assert.deepEqual(JSON.parse(dom.window.document.querySelector('[data-testid="params"]').textContent), {
+    id: 'a/b?x#%2F中文',
+  });
   dom.window.location.hash = '#/pages/index/index';
   dom.window.dispatchEvent(new dom.window.Event('hashchange'));
   await tick();
   dom.window.document.querySelector('[data-testid="push-rest"]').click();
   await tick();
   await tick();
-  assert.deepEqual(JSON.parse(dom.window.document.querySelector('[data-testid="rest-params"]').textContent), { rest: ['a/b', '中文', '%2F'] });
+  assert.deepEqual(JSON.parse(dom.window.document.querySelector('[data-testid="rest-params"]').textContent), {
+    rest: ['a/b', '中文', '%2F'],
+  });
   dom.window.location.hash = '#/pages/pet/_id_?id=abc&x=1';
   dom.window.dispatchEvent(new dom.window.Event('hashchange'));
   await tick();

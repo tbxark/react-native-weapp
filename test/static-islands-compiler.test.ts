@@ -66,7 +66,9 @@ test('recognizes aliases, nested host paths, and identical shapes independently 
 });
 
 test('tracks lexical bindings, hoisting, loops, catch, classes and destructuring', async () => {
-  const code = imported + `
+  const code =
+    imported +
+    `
     const a = <View><Text>ok</Text></View>;
     function parameters({ View }) { return <View><Text>x</Text></View>; }
     function lateVar() { const a = <View><Text>x</Text></View>; var View; return a; }
@@ -86,7 +88,9 @@ test('tracks lexical bindings, hoisting, loops, catch, classes and destructuring
 });
 
 test('conservatively skips TypeScript namespaces and enum initializers', async () => {
-  const code = imported + `
+  const code =
+    imported +
+    `
     namespace N { export const value = <View><Text>x</Text></View>; }
     enum E { View = 1, X = <View><Text>x</Text></View> }
     const outside = <View><Text>ok</Text></View>;
@@ -112,19 +116,32 @@ test('only uses direct value imports and JSX component bindings', async () => {
 
 test('refuses unsupported attributes and children, but still finds independent descendants', async () => {
   const rejects = [
-    `<View />`, `<View><Text /></View>`, `<View><Text>{/* comment */}</Text></View>`,
-    `<View><Text>\n </Text></View>`, `<View> <Text>x</Text></View>`,
-    `<View><Text>a{value}</Text></View>`, `<View><Text><Text>x</Text></Text></View>`,
-    `<View><Text>{flag ? 'a' : 'b'}</Text></View>`, `<View><Text>{flag && value}</Text></View>`,
-    `<View><Text>{<Other />}</Text></View>`, `<View><Text>{get(...args)}</Text></View>`,
-    `<View><Text>\u2028</Text></View>`, `<View>{child}</View>`,
-    `<View><><Text>x</Text></></View>`, `<View><Other /></View>`,
-    `<View key="a"><Text>x</Text></View>`, `<View ref={ref}><Text>x</Text></View>`,
-    `<View {...props}><Text>x</Text></View>`, `<View onPress={f}><Text>x</Text></View>`,
-    `<View pointerEvents="none"><Text>x</Text></View>`, `<View children={child}><Text>x</Text></View>`,
-    `<View><Text {...props}>x</Text></View>`, `<View><Text testID="a">x</Text></View>`,
+    `<View />`,
+    `<View><Text /></View>`,
+    `<View><Text>{/* comment */}</Text></View>`,
+    `<View><Text>\n </Text></View>`,
+    `<View> <Text>x</Text></View>`,
+    `<View><Text>a{value}</Text></View>`,
+    `<View><Text><Text>x</Text></Text></View>`,
+    `<View><Text>{flag ? 'a' : 'b'}</Text></View>`,
+    `<View><Text>{flag && value}</Text></View>`,
+    `<View><Text>{<Other />}</Text></View>`,
+    `<View><Text>{get(...args)}</Text></View>`,
+    `<View><Text>\u2028</Text></View>`,
+    `<View>{child}</View>`,
+    `<View><><Text>x</Text></></View>`,
+    `<View><Other /></View>`,
+    `<View key="a"><Text>x</Text></View>`,
+    `<View ref={ref}><Text>x</Text></View>`,
+    `<View {...props}><Text>x</Text></View>`,
+    `<View onPress={f}><Text>x</Text></View>`,
+    `<View pointerEvents="none"><Text>x</Text></View>`,
+    `<View children={child}><Text>x</Text></View>`,
+    `<View><Text {...props}>x</Text></View>`,
+    `<View><Text testID="a">x</Text></View>`,
   ];
-  for (const expression of rejects) assert.equal((await transform(imported + `const x=${expression};`)).result, null, expression);
+  for (const expression of rejects)
+    assert.equal((await transform(imported + `const x=${expression};`)).result, null, expression);
   const code = imported + `const x=<Outer key="outer"><View testID="no"><View><Text>ok</Text></View></View></Outer>;`;
   const { result } = await transform(code);
   assert.equal(wraps(result.code), 1);
@@ -134,7 +151,10 @@ test('refuses unsupported attributes and children, but still finds independent d
   assert.equal(wraps(comment.result.code), 1);
   const maximal = await transform(imported + `const x=<View><View><Text>x</Text></View></View>;`);
   assert.equal(wraps(maximal.result.code), 1);
-  assert.deepEqual([...maximal.shapes.values()][0].nodes.map((node) => node.type), ['view', 'view', 'text', '#text']);
+  assert.deepEqual(
+    [...maximal.shapes.values()][0].nodes.map((node) => node.type),
+    ['view', 'view', 'text', '#text'],
+  );
   const conditional = await transform(imported + `const x=<View>{flag && <View><Text>x</Text></View>}</View>;`);
   assert.equal(wraps(conditional.result.code), 1);
   assert.match(conditional.result.code, /flag && __rnwStaticIsland/);
@@ -158,7 +178,11 @@ test('deduplicates across transforms and rejects hash collisions without mutatin
   const shapes = new Map([[shape.id, shape]]);
   await transform(code.replace('>x<', '>y<'), { shapes });
   assert.equal(shapes.size, 1);
-  const reordered = { id: shape.id, nodes: shape.nodes.map(({ path, type, slot }) => ({ slot, type, path })), version: 1 };
+  const reordered = {
+    id: shape.id,
+    nodes: shape.nodes.map(({ path, type, slot }) => ({ slot, type, path })),
+    version: 1,
+  };
   const reorderedShapes = new Map([[shape.id, reordered]]);
   await transform(code, { shapes: reorderedShapes });
   assert.equal(reorderedShapes.get(shape.id), reordered);
@@ -171,13 +195,19 @@ test('deduplicates across transforms and rejects hash collisions without mutatin
 test('limits paths and requires react-native to resolve to the compatibility entry', async () => {
   const code = imported + `const x=<View><Text>x</Text></View>;`;
   for (const options of [
-    { resolution: null }, { resolution: { id: '\0stub' } },
-    { resolution: { id: helperPath } }, { resolution: { id: compatibilityEntry, external: true } },
-    { id: `${tsx}?virtual` }, { id: 'virtual.tsx' },
+    { resolution: null },
+    { resolution: { id: '\0stub' } },
+    { resolution: { id: helperPath } },
+    { resolution: { id: compatibilityEntry, external: true } },
+    { id: `${tsx}?virtual` },
+    { id: 'virtual.tsx' },
     { id: resolve(cwd, 'examples/expo-integration/node_modules/server-only/index.js') },
-    { id: helperPath }, { excludePaths: ['examples'] }, { excludePaths: [tsx] },
+    { id: helperPath },
+    { excludePaths: ['examples'] },
+    { excludePaths: [tsx] },
     { cwd: resolve(cwd, 'test') },
-  ]) assert.equal((await transform(code, options)).result, null, JSON.stringify(options));
+  ])
+    assert.equal((await transform(code, options)).result, null, JSON.stringify(options));
   assert.ok((await transform(code, { id: jsx })).result);
   assert.ok((await transform(code, { id: js })).result);
   assert.throws(() => plugin({ helperPath: './relative' }), /absolute/);
@@ -186,17 +216,20 @@ test('limits paths and requires react-native to resolve to the compatibility ent
 
 function decodeSegments(map?): any {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  let source = 0, originalLine = 0, originalColumn = 0;
+  let source = 0,
+    originalLine = 0,
+    originalColumn = 0;
   const decoded: any[] = [];
   for (const [lineNumber, line] of map.mappings.split(';').entries()) {
     let generatedColumn = 0;
     for (const segment of line.split(',').filter(Boolean)) {
       const values: any[] = [];
-      let current = 0, shift = 0;
+      let current = 0,
+        shift = 0;
       for (const char of segment) {
         const digit = alphabet.indexOf(char);
         assert.notEqual(digit, -1);
-        current += (digit & 31) * (2 ** shift);
+        current += (digit & 31) * 2 ** shift;
         if (digit & 32) shift += 5;
         else {
           values.push(current % 2 ? -(current - 1) / 2 : current / 2);
@@ -219,7 +252,8 @@ function decodeSegments(map?): any {
 }
 
 test('produces high-resolution, UTF-16-accurate insertion-only source maps', async () => {
-  const code = `#!/usr/bin/env node\r\n'use client';\r\n${imported}const whale = '🐳';\r` +
+  const code =
+    `#!/usr/bin/env node\r\n'use client';\r\n${imported}const whale = '🐳';\r` +
     `const a=<Outer><View style={whale}><Text>你好</Text></View></Outer>;\u2028` +
     `const b=<View><Text>{whale}</Text></View>;\u2029`;
   const { result } = await transform(code);
@@ -233,7 +267,10 @@ test('produces high-resolution, UTF-16-accurate insertion-only source maps', asy
   assert.ok(segments.some((item) => item.source === undefined));
   for (const item of mapped) {
     assert.equal(item.source, 0);
-    assert.equal(generatedLines[item.lineNumber][item.generatedColumn], originalLines[item.originalLine][item.originalColumn]);
+    assert.equal(
+      generatedLines[item.lineNumber][item.generatedColumn],
+      originalLines[item.originalLine][item.originalColumn],
+    );
   }
   assert.doesNotThrow(() => parseAst(result.code, { lang: 'tsx' }));
 });
@@ -248,20 +285,26 @@ async function bundle(source?: any, { enabled, id = tsx, resolution = compatibil
     },
     load(idToLoad): any {
       if (idToLoad === id) return source;
-      if (idToLoad === '\0before' || idToLoad === '\0after') return `globalThis.sequence.push(${JSON.stringify(idToLoad.slice(1))}); export const marker = 1;`;
-      if (idToLoad === compatibilityEntry) return `globalThis.sequence.push('native'); export const View = 'View', Text = 'Text';`;
-      if (idToLoad === helperPath) return `globalThis.sequence.push('helper'); export const View = 'StubView', Text = 'StubText'; export default function(element, shape) { globalThis.registered.push({element, shape}); return element; }`;
+      if (idToLoad === '\0before' || idToLoad === '\0after')
+        return `globalThis.sequence.push(${JSON.stringify(idToLoad.slice(1))}); export const marker = 1;`;
+      if (idToLoad === compatibilityEntry)
+        return `globalThis.sequence.push('native'); export const View = 'View', Text = 'Text';`;
+      if (idToLoad === helperPath)
+        return `globalThis.sequence.push('helper'); export const View = 'StubView', Text = 'StubText'; export default function(element, shape) { globalThis.registered.push({element, shape}); return element; }`;
     },
   };
   const build = await rolldown({
-    cwd, input: id, external: ['react/jsx-runtime'],
+    cwd,
+    input: id,
+    external: ['react/jsx-runtime'],
     transform: { jsx: 'react-jsx' },
     plugins: enabled ? [loader, plugin({ shapes })] : [loader],
   });
   try {
     const generated = await build.generate({ format: 'cjs', sourcemap: true });
     const chunk: any = generated.output.find((item) => item.type === 'chunk');
-    const registered: any[] = [], sequence: any[] = [];
+    const registered: any[] = [],
+      sequence: any[] = [];
     const module = { exports: {} };
     runInNewContext(chunk.code, { module, exports: module.exports, require, registered, sequence });
     return { exports: module.exports, registered, sequence, shapes, code: chunk.code, map: chunk.map };
@@ -279,7 +322,8 @@ test('actual rolldown transform preserves element identity, props, evaluation or
     }`;
   const original = await bundle(code, { enabled: false });
   const optimized = await bundle(code, { enabled: true });
-  const originalLog: any[] = [], optimizedLog: any[] = [];
+  const originalLog: any[] = [],
+    optimizedLog: any[] = [];
   const a = original.exports.run(originalLog);
   const b = optimized.exports.run(optimizedLog);
   assert.deepEqual(originalLog, ['outer', 'view', 'text-style', 'text']);
@@ -291,14 +335,17 @@ test('actual rolldown transform preserves element identity, props, evaluation or
   assert.equal(b.props.children.type, a.props.children.type);
   assert.equal(b.props.children.props.style, a.props.children.props.style);
   assert.equal(b.props.children.props.children.props.children, a.props.children.props.children.props.children);
-  assert.deepEqual(Array.from(optimized.registered[0].shape.nodes, (n: any) => n.type), ['view', 'text', '#text']);
+  assert.deepEqual(
+    Array.from(optimized.registered[0].shape.nodes, (n: any) => n.type),
+    ['view', 'text', '#text'],
+  );
   assert.equal(optimized.shapes.size, 1);
   assert.ok(optimized.map.mappings.length > 0);
 });
 
 test('helper import does not reorder existing imports or re-exports', async () => {
-  const source = `import 'before';\n${imported}export { marker } from 'after';\n` +
-    `export const tree=<View><Text>x</Text></View>`;
+  const source =
+    `import 'before';\n${imported}export { marker } from 'after';\n` + `export const tree=<View><Text>x</Text></View>`;
   const original = await bundle(source, { enabled: false });
   const optimized = await bundle(source, { enabled: true });
   assert.deepEqual(original.sequence, ['before', 'native', 'after']);
@@ -325,7 +372,9 @@ test('independent islands can be repeated in a dynamic list without duplicating 
 
 test('rolldown composes the insertion map back to the original TSX', async () => {
   for (const separator of ['\n', '\r\n', '\r', '\u2028', '\u2029']) {
-    const source = imported + `export function crash(): any {${separator}` +
+    const source =
+      imported +
+      `export function crash(): any {${separator}` +
       `  return <View><Text>{(() => { throw new Error('BOOM'); })()}</Text></View>;${separator}}`;
     const result = await bundle(source, { enabled: true });
     const index = result.code.indexOf('throw new Error');
@@ -351,7 +400,10 @@ test('actual rolldown this.parse accepts JSX and TSX before lowering, and resolu
 
 test('leaves parser errors and CommonJS top-level returns to the regular bundler', async () => {
   assert.equal((await transform(imported + 'const x = <View><Text></View>;')).result, null);
-  assert.equal((await transform('const marker="import"; module.exports = require("react-native"); return;', { id: js })).result, null);
+  assert.equal(
+    (await transform('const marker="import"; module.exports = require("react-native"); return;', { id: js })).result,
+    null,
+  );
   await assert.rejects(bundle(imported + 'const x = <View><Text></View>;', { enabled: true }), /Unexpected|Parse/);
 });
 

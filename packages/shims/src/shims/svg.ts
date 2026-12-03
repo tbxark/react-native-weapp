@@ -3,21 +3,66 @@ import { View, Image as RNImage } from '@react-native-weapp/components/component
 import { utf8ToBase64 } from './base64.js';
 
 const attributeNames: Record<string, string> = {
-  strokeWidth: 'stroke-width', strokeLinecap: 'stroke-linecap', strokeLinejoin: 'stroke-linejoin',
-  strokeDasharray: 'stroke-dasharray', strokeDashoffset: 'stroke-dashoffset', strokeOpacity: 'stroke-opacity',
-  fillOpacity: 'fill-opacity', fillRule: 'fill-rule', clipRule: 'clip-rule', clipPath: 'clip-path',
-  stopColor: 'stop-color', stopOpacity: 'stop-opacity', fontSize: 'font-size', fontWeight: 'font-weight',
-  fontFamily: 'font-family', textAnchor: 'text-anchor', strokeMiterlimit: 'stroke-miterlimit',
+  strokeWidth: 'stroke-width',
+  strokeLinecap: 'stroke-linecap',
+  strokeLinejoin: 'stroke-linejoin',
+  strokeDasharray: 'stroke-dasharray',
+  strokeDashoffset: 'stroke-dashoffset',
+  strokeOpacity: 'stroke-opacity',
+  fillOpacity: 'fill-opacity',
+  fillRule: 'fill-rule',
+  clipRule: 'clip-rule',
+  clipPath: 'clip-path',
+  stopColor: 'stop-color',
+  stopOpacity: 'stop-opacity',
+  fontSize: 'font-size',
+  fontWeight: 'font-weight',
+  fontFamily: 'font-family',
+  textAnchor: 'text-anchor',
+  strokeMiterlimit: 'stroke-miterlimit',
 };
 const geometryAttributes = new Set([
-  'd', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'width', 'height', 'points',
-  'viewBox', 'preserveAspectRatio', 'offset', 'gradientUnits', 'gradientTransform', 'id', 'href', 'xlinkHref',
-  'opacity', 'fill', 'stroke', 'color', 'transform', 'rotate', 'scale', 'origin', 'originX', 'originY',
+  'd',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'x',
+  'y',
+  'x1',
+  'x2',
+  'y1',
+  'y2',
+  'width',
+  'height',
+  'points',
+  'viewBox',
+  'preserveAspectRatio',
+  'offset',
+  'gradientUnits',
+  'gradientTransform',
+  'id',
+  'href',
+  'xlinkHref',
+  'opacity',
+  'fill',
+  'stroke',
+  'color',
+  'transform',
+  'rotate',
+  'scale',
+  'origin',
+  'originX',
+  'originY',
 ]);
 const skipProps = new Set(['children', 'style', 'onLayout', 'testID', 'ref', 'key']);
 
 function escapeXml(value: any) {
-  return String(value).replace(/[&<>"]/g, (char: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[char]);
+  return String(value).replace(
+    /[&<>"]/g,
+    (char: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[char],
+  );
 }
 function attributeName(prop: any) {
   return attributeNames[prop] ?? prop.replace(/[A-Z]/g, (letter: any) => `-${letter.toLowerCase()}`);
@@ -57,7 +102,7 @@ function serializeNode(node: any, color: any, out: any) {
   if (typeof node !== 'object') return;
   let type = node.type;
   const props = node.props ?? {};
-  if (typeof type === 'symbol' || type?.$$typeof && !type.render && !type.type && typeof type !== 'function') {
+  if (typeof type === 'symbol' || (type?.$$typeof && !type.render && !type.type && typeof type !== 'function')) {
     serializeNode(props.children, color, out);
     return;
   }
@@ -104,11 +149,15 @@ function renderSvgView({ xml, width, height, style, testID, ...rest }: any) {
   return createElement(View, {
     ...rest,
     testID,
-    style: [sizeStyle, style, {
-      backgroundImage: `url("${dataUri(xml)}")`,
-      backgroundSize: '100% 100%',
-      backgroundRepeat: 'no-repeat',
-    }],
+    style: [
+      sizeStyle,
+      style,
+      {
+        backgroundImage: `url("${dataUri(xml)}")`,
+        backgroundSize: '100% 100%',
+        backgroundRepeat: 'no-repeat',
+      },
+    ],
   });
 }
 

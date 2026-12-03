@@ -1,4 +1,16 @@
-import { Fragment, createElement, isValidElement, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  createElement,
+  isValidElement,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Dimensions } from '../apis/apis.js';
 import { runDiscreteWork } from '@react-native-weapp/runtime/runtime/renderer';
 import { RefreshControl, ScrollView, View } from './primitives.js';
@@ -57,22 +69,46 @@ function expandRange(current: any, target: any, amount: any) {
   return { first: current.first - growBefore, last: current.last + growAfter };
 }
 
-
 const ListCell = memo(function ListCell({ row, makeLayout, extent, horizontal }: any) {
-  const onLayout = useMemo(() => extent == null ? makeLayout(row.key) : undefined, [row.key, extent, makeLayout]);
-  return createElement(View, {
-    style: { flexShrink: 0, [horizontal ? 'width' : 'height']: extent },
-    onLayout,
-  }, row.render());
+  const onLayout = useMemo(() => (extent == null ? makeLayout(row.key) : undefined), [row.key, extent, makeLayout]);
+  return createElement(
+    View,
+    {
+      style: { flexShrink: 0, [horizontal ? 'width' : 'height']: extent },
+      onLayout,
+    },
+    row.render(),
+  );
 });
 
-function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, ListEmptyComponent,
-  onRefresh, refreshing, refreshControl, initialNumToRender = 10, windowSize = 21, maxToRenderPerBatch = 10,
-  updateCellsBatchingPeriod = 50, onEndReached, onEndReachedThreshold = 2, onViewableItemsChanged,
-  viewabilityConfig, viewabilityConfigCallbackPairs, initialScrollIndex, onScroll, onLayout, horizontal = false,
-  ref, ...scroll }: any) {
+function WindowedList({
+  rows,
+  empty,
+  ListHeaderComponent,
+  ListFooterComponent,
+  ListEmptyComponent,
+  onRefresh,
+  refreshing,
+  refreshControl,
+  initialNumToRender = 10,
+  windowSize = 21,
+  maxToRenderPerBatch = 10,
+  updateCellsBatchingPeriod = 50,
+  onEndReached,
+  onEndReachedThreshold = 2,
+  onViewableItemsChanged,
+  viewabilityConfig,
+  viewabilityConfigCallbackPairs,
+  initialScrollIndex,
+  onScroll,
+  onLayout,
+  horizontal = false,
+  ref,
+  ...scroll
+}: any) {
   const count = rows.length;
-  const initialRow = initialScrollIndex == null ? -1 : rows.findIndex((row: any) => row.itemIndexes?.includes(initialScrollIndex));
+  const initialRow =
+    initialScrollIndex == null ? -1 : rows.findIndex((row: any) => row.itemIndexes?.includes(initialScrollIndex));
   const firstInitial = Math.max(0, initialRow - Math.floor(initialNumToRender / 2));
   const initialRange = () => clampRange({ first: firstInitial, last: firstInitial + initialNumToRender - 1 }, count);
   const [range, setRange] = useState(initialRange);
@@ -113,14 +149,15 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
     const lengths: any[] = [];
     let cursor = 0;
     for (const row of rows) {
-      const length = validLength(row.layout?.length) ? row.layout.length : measured.get(row.key) ?? average;
+      const length = validLength(row.layout?.length) ? row.layout.length : (measured.get(row.key) ?? average);
       const start = Number.isFinite(row.layout?.offset) ? Math.max(cursor, row.layout.offset) : cursor;
       starts.push(start);
       lengths.push(length);
       cursor = start + length;
     }
     return {
-      starts, lengths,
+      starts,
+      lengths,
       rowsLength: cursor,
       header: measured.get(headerMeasurement) ?? 0,
       footer: measured.get(footerMeasurement) ?? 0,
@@ -142,7 +179,7 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
 
   const targetFor = (scrollOffset: any, viewportLength: any) => {
     if (!count) return { first: 0, last: -1, visibleFirst: 0, visibleLast: -1 };
-    const overscan = viewportLength * (windowSize - 1) / 2;
+    const overscan = (viewportLength * (windowSize - 1)) / 2;
     const visibleFirst = locate(scrollOffset);
     const visibleLast = locate(scrollOffset + Math.max(0, viewportLength));
     return clampRangeTarget({
@@ -175,10 +212,12 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
     if (target.first >= range.first && target.last <= range.last) return undefined;
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      runDiscreteWork(() => setRange((current: any) => {
-        const next = clampRange(expandRange(current, target, maxToRenderPerBatch), count);
-        return sameRange(current, next) ? current : next;
-      }));
+      runDiscreteWork(() =>
+        setRange((current: any) => {
+          const next = clampRange(expandRange(current, target, maxToRenderPerBatch), count);
+          return sameRange(current, next) ? current : next;
+        }),
+      );
     }, updateCellsBatchingPeriod);
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
@@ -203,7 +242,7 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
     interactedRef.current = true;
     const { x = 0, y = 0 } = event.nativeEvent?.contentOffset ?? {};
     const next = horizontal ? x : y;
-    setScrollPosition((current: any) => current.x === x && current.y === y ? current : { x, y });
+    setScrollPosition((current: any) => (current.x === x && current.y === y ? current : { x, y }));
     const immediate = targetFor(next, viewport);
     setRange((current: any) => {
       const merged = clampRange(mergeVisible(current, immediate), count);
@@ -213,22 +252,29 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
     onScroll?.(event);
   };
 
-  const measureKey = useCallback((key: any) => (event: any) => {
-    const length = event.nativeEvent?.layout?.[size];
-    if (validLength(length) && measured.get(key) !== length) {
-      measured.set(key, length);
-      setMeasureVersion((version: any) => version + 1);
-    }
-  }, [measured, size]);
+  const measureKey = useCallback(
+    (key: any) => (event: any) => {
+      const length = event.nativeEvent?.layout?.[size];
+      if (validLength(length) && measured.get(key) !== length) {
+        measured.set(key, length);
+        setMeasureVersion((version: any) => version + 1);
+      }
+    },
+    [measured, size],
+  );
 
   const handleListLayout = (event: any) => {
     const { width, height } = event.nativeEvent?.layout ?? {};
-    setViewportLayout((current: any) => current.width === width && current.height === height ? current : { width, height });
+    setViewportLayout((current: any) =>
+      current.width === width && current.height === height ? current : { width, height },
+    );
     onLayout?.(event);
   };
 
   const scrollToOffset = ({ offset: next = 0, animated = true }: any = {}) => {
-    runDiscreteWork(() => scrollRef.current?.scrollTo?.(horizontal ? { x: next, y: 0, animated } : { x: 0, y: next, animated }));
+    runDiscreteWork(() =>
+      scrollRef.current?.scrollTo?.(horizontal ? { x: next, y: 0, animated } : { x: 0, y: next, animated }),
+    );
   };
   const scrollToRow = (rowIndex: any, { animated = true, viewPosition = 0, viewOffset = 0 }: any) => {
     if (rowIndex < 0) return;
@@ -237,19 +283,31 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
     scrollToOffset({ offset: Math.max(0, start - viewPosition * (viewport - length) - viewOffset), animated });
   };
 
-  useImperativeHandle(ref, () => ({
-    scrollToIndex({ index, ...options }: any = {}) {
-      scrollToRow(rows.findIndex((row: any) => row.itemIndexes?.includes(index)), options);
-    },
-    scrollToOffset,
-    scrollToEnd(options: any) { runDiscreteWork(() => scrollRef.current?.scrollToEnd?.(options)); },
-    scrollToItem({ item, ...options }: any = {}) {
-      scrollToRow(rows.findIndex((row: any) => row.items?.includes(item)), options);
-    },
-    recordInteraction: noop,
-    flashScrollIndicators: noop,
-    getScrollableNode: () => null,
-  }), [rows, geometry, viewport, horizontal]);
+  useImperativeHandle(
+    ref,
+    () => ({
+      scrollToIndex({ index, ...options }: any = {}) {
+        scrollToRow(
+          rows.findIndex((row: any) => row.itemIndexes?.includes(index)),
+          options,
+        );
+      },
+      scrollToOffset,
+      scrollToEnd(options: any) {
+        runDiscreteWork(() => scrollRef.current?.scrollToEnd?.(options));
+      },
+      scrollToItem({ item, ...options }: any = {}) {
+        scrollToRow(
+          rows.findIndex((row: any) => row.items?.includes(item)),
+          options,
+        );
+      },
+      recordInteraction: noop,
+      flashScrollIndicators: noop,
+      getScrollableNode: () => null,
+    }),
+    [rows, geometry, viewport, horizontal],
+  );
 
   useEffect(() => {
     if (didInitialScroll.current || initialRow < 0) return;
@@ -261,7 +319,9 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
   }, [initialRow]);
 
   useEffect(() => {
-    const pairs = viewabilityConfigCallbackPairs ?? [{ viewabilityConfig: viewabilityConfig ?? {}, onViewableItemsChanged }];
+    const pairs = viewabilityConfigCallbackPairs ?? [
+      { viewabilityConfig: viewabilityConfig ?? {}, onViewableItemsChanged },
+    ];
     if (!pairs.some((pair: any) => pair.onViewableItemsChanged)) return;
     const viewportStart = offset;
     const viewportEnd = offset + viewport;
@@ -278,14 +338,21 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
         const start = geometry.header + geometry.starts[rowIndex];
         const end = start + geometry.lengths[rowIndex];
         const overlap = Math.max(0, Math.min(end, viewportEnd) - Math.max(start, viewportStart));
-        const itemPercent = end === start ? 0 : overlap / (end - start) * 100;
-        const coverage = viewport ? overlap / viewport * 100 : 0;
-        const viewable = overlap > 0
-          && (itemThreshold == null || itemPercent >= itemThreshold)
-          && (coverageThreshold == null || coverage >= coverageThreshold);
+        const itemPercent = end === start ? 0 : (overlap / (end - start)) * 100;
+        const coverage = viewport ? (overlap / viewport) * 100 : 0;
+        const viewable =
+          overlap > 0 &&
+          (itemThreshold == null || itemPercent >= itemThreshold) &&
+          (coverageThreshold == null || coverage >= coverageThreshold);
         for (const [position, itemIndex] of row.itemIndexes.entries()) {
           const key = row.itemKeys?.[position] ?? `${row.key}:${itemIndex}`;
-          const entry = { item: row.items?.[position], key, index: itemIndex, isViewable: viewable, section: row.section };
+          const entry = {
+            item: row.items?.[position],
+            key,
+            index: itemIndex,
+            isViewable: viewable,
+            section: row.section,
+          };
           const trackKey = `${row.key}:${key}`;
           next.set(trackKey, entry);
           trackKeys.push(trackKey);
@@ -303,50 +370,96 @@ function WindowedList({ rows, empty, ListHeaderComponent, ListFooterComponent, L
         if (entry.isViewable && !next.has(key)) changed.push({ ...entry, isViewable: false });
       }
       viewabilityRef.current.set(trackingKey, next);
-      if (changed.length) pair.onViewableItemsChanged({ viewableItems: entries.filter((entry: any) => entry.isViewable), changed });
+      if (changed.length)
+        pair.onViewableItemsChanged({ viewableItems: entries.filter((entry: any) => entry.isViewable), changed });
     }
   });
 
-  useEffect(() => () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    },
+    [],
+  );
 
   const refresh = refreshControl ?? (onRefresh && createElement(RefreshControl, { onRefresh, refreshing }));
   if (empty) {
-    return createElement(ScrollView, { ...scroll, horizontal, onScroll: handleScroll, onLayout: handleListLayout, refreshControl: refresh, ref: scrollRef },
-      renderSlot(ListHeaderComponent), renderSlot(ListEmptyComponent), renderSlot(ListFooterComponent));
+    return createElement(
+      ScrollView,
+      {
+        ...scroll,
+        horizontal,
+        onScroll: handleScroll,
+        onLayout: handleListLayout,
+        refreshControl: refresh,
+        ref: scrollRef,
+      },
+      renderSlot(ListHeaderComponent),
+      renderSlot(ListEmptyComponent),
+      renderSlot(ListFooterComponent),
+    );
   }
 
   const first = Math.max(0, Math.min(range.first, count - 1));
   const last = Math.max(first - 1, Math.min(range.last, count - 1));
   const top = count ? geometry.starts[first] : 0;
   // The last rendered cell also occupies any space up to the next row.
-  const renderedEnd = last >= first ? geometry.starts[last + 1] ?? geometry.rowsLength : top;
+  const renderedEnd = last >= first ? (geometry.starts[last + 1] ?? geometry.rowsLength) : top;
   const bottom = Math.max(0, geometry.rowsLength - renderedEnd);
-  const spacer = (length: any, key: any) => length > 0 ? createElement(View, {
-    key,
-    style: horizontal ? { width: length, flexShrink: 0 } : { height: length, flexShrink: 0 },
-  }) : null;
+  const spacer = (length: any, key: any) =>
+    length > 0
+      ? createElement(View, {
+          key,
+          style: horizontal ? { width: length, flexShrink: 0 } : { height: length, flexShrink: 0 },
+        })
+      : null;
   const cells: any[] = [];
   for (let index = first; index <= last; index += 1) {
     const row = rows[index];
     const extent = (geometry.starts[index + 1] ?? geometry.rowsLength) - geometry.starts[index];
     const fixed = validLength(row.layout?.length);
-    cells.push(createElement(ListCell, { key: `row:${row.key}`, row, makeLayout: measureKey, horizontal, extent: fixed ? extent : undefined }));
+    cells.push(
+      createElement(ListCell, {
+        key: `row:${row.key}`,
+        row,
+        makeLayout: measureKey,
+        horizontal,
+        extent: fixed ? extent : undefined,
+      }),
+    );
     if (!fixed) cells.push(spacer(extent - geometry.lengths[index], `$gap-${index}`));
   }
-  return createElement(ScrollView, { ...scroll, horizontal, onScroll: handleScroll, onLayout: handleListLayout, refreshControl: refresh, ref: scrollRef },
+  return createElement(
+    ScrollView,
+    {
+      ...scroll,
+      horizontal,
+      onScroll: handleScroll,
+      onLayout: handleListLayout,
+      refreshControl: refresh,
+      ref: scrollRef,
+    },
     createElement(View, { key: '$header', onLayout: measureKey(headerMeasurement) }, renderSlot(ListHeaderComponent)),
     spacer(top, '$top'),
     cells,
     spacer(bottom, '$bottom'),
-    createElement(View, { key: '$footer', onLayout: measureKey(footerMeasurement) }, renderSlot(ListFooterComponent)));
+    createElement(View, { key: '$footer', onLayout: measureKey(footerMeasurement) }, renderSlot(ListFooterComponent)),
+  );
 }
 
 const separators = { highlight: noop, unhighlight: noop, updateProps: noop };
 
-export function VirtualizedList({ data, getItem = arrayItem, getItemCount = arrayCount, renderItem, keyExtractor = itemKey,
-  ItemSeparatorComponent, numColumns = 1, columnWrapperStyle, ...props }: any) {
+export function VirtualizedList({
+  data,
+  getItem = arrayItem,
+  getItemCount = arrayCount,
+  renderItem,
+  keyExtractor = itemKey,
+  ItemSeparatorComponent,
+  numColumns = 1,
+  columnWrapperStyle,
+  ...props
+}: any) {
   const count = getItemCount(data);
   const columns = Number.isInteger(numColumns) && numColumns > 0 && !props.horizontal ? numColumns : 1;
   const rows: any[] = [];
@@ -369,12 +482,24 @@ export function VirtualizedList({ data, getItem = arrayItem, getItemCount = arra
       items,
       layout: props.getItemLayout?.(data, rowStart),
       render() {
-        const rendered = indexes.map((index: any, position: any) => renderItem?.({
-          item: items[position], index, separators,
-          key: rowKeys[position],
-        }));
-        const content = columns === 1 ? rendered[0] : createElement(View, { style: [{ flexDirection: 'row' }, columnWrapperStyle] },
-          rendered.map((child: any, position: any) => createElement(View, { key: rowKeys[position], style: { flexShrink: 0 } }, child)));
+        const rendered = indexes.map((index: any, position: any) =>
+          renderItem?.({
+            item: items[position],
+            index,
+            separators,
+            key: rowKeys[position],
+          }),
+        );
+        const content =
+          columns === 1
+            ? rendered[0]
+            : createElement(
+                View,
+                { style: [{ flexDirection: 'row' }, columnWrapperStyle] },
+                rendered.map((child: any, position: any) =>
+                  createElement(View, { key: rowKeys[position], style: { flexShrink: 0 } }, child),
+                ),
+              );
         return [
           createElement(Fragment, { key: 'content' }, content),
           rowStart + columns < count && ItemSeparatorComponent
@@ -391,12 +516,26 @@ export function FlatList(props: any) {
   return createElement(VirtualizedList, { ...props, getItem: arrayItem, getItemCount: arrayCount });
 }
 
-export function SectionList({ sections = [], renderItem, renderSectionHeader, renderSectionFooter, SectionSeparatorComponent,
-  ItemSeparatorComponent, keyExtractor = itemKey, ...props }: any) {
+export function SectionList({
+  sections = [],
+  renderItem,
+  renderSectionHeader,
+  renderSectionFooter,
+  SectionSeparatorComponent,
+  ItemSeparatorComponent,
+  keyExtractor = itemKey,
+  ...props
+}: any) {
   const rows: any[] = [];
   sections.forEach((section: any, sectionIndex: any) => {
     const sectionKey = String(section.key ?? sectionIndex);
-    if (renderSectionHeader) rows.push({ key: JSON.stringify([sectionKey, 'header']), kind: 'header', section, render: () => renderSectionHeader({ section }) });
+    if (renderSectionHeader)
+      rows.push({
+        key: JSON.stringify([sectionKey, 'header']),
+        kind: 'header',
+        section,
+        render: () => renderSectionHeader({ section }),
+      });
     const render = section.renderItem ?? renderItem;
     const getKey = section.keyExtractor ?? keyExtractor;
     const separator = section.ItemSeparatorComponent ?? ItemSeparatorComponent;
@@ -411,16 +550,32 @@ export function SectionList({ sections = [], renderItem, renderSectionHeader, re
         section,
         render: () => [
           createElement(Fragment, { key: 'content' }, render?.({ item, index, section, separators })),
-          index + 1 < section.data.length ? renderSlot(separator, { key: 'separator', leadingItem: item, section }) : null,
+          index + 1 < section.data.length
+            ? renderSlot(separator, { key: 'separator', leadingItem: item, section })
+            : null,
         ],
       });
     });
-    if (renderSectionFooter) rows.push({ key: JSON.stringify([sectionKey, 'footer']), kind: 'footer', section, render: () => renderSectionFooter({ section }) });
+    if (renderSectionFooter)
+      rows.push({
+        key: JSON.stringify([sectionKey, 'footer']),
+        kind: 'footer',
+        section,
+        render: () => renderSectionFooter({ section }),
+      });
     if (sectionIndex + 1 < sections.length && SectionSeparatorComponent) {
-      rows.push({ key: JSON.stringify([sectionKey, 'separator']), kind: 'separator', section, render: () => renderSlot(SectionSeparatorComponent, { section }) });
+      rows.push({
+        key: JSON.stringify([sectionKey, 'separator']),
+        kind: 'separator',
+        section,
+        render: () => renderSlot(SectionSeparatorComponent, { section }),
+      });
     }
   });
-  if (props.getItemLayout) rows.forEach((row: any, index: any) => { row.layout = props.getItemLayout(sections, index); });
+  if (props.getItemLayout)
+    rows.forEach((row: any, index: any) => {
+      row.layout = props.getItemLayout(sections, index);
+    });
   return createElement(WindowedList, { ...props, rows, empty: sections.length === 0 });
 }
 

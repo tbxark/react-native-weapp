@@ -32,7 +32,9 @@ void SplashScreen.preventAutoHideAsync();
 
 class MediaPermissionBoundary extends Component<any, { error: any }> {
   state = { error: null };
-  static getDerivedStateFromError(error: any) { return { error }; }
+  static getDerivedStateFromError(error: any) {
+    return { error };
+  }
   render() {
     return this.state.error ? <Text testID="surface-media-error">{this.state.error.code}</Text> : this.props.children;
   }
@@ -50,7 +52,9 @@ export default function SurfaceHome() {
 
   useEffect(() => {
     void AsyncStorage.setItem('surface-key', '1');
-    void SecureStore.isAvailableAsync().then((available) => available && SecureStore.setItemAsync('surface-secret', '1'));
+    void SecureStore.isAvailableAsync().then(
+      (available) => available && SecureStore.setItemAsync('surface-secret', '1'),
+    );
     void Haptics.selectionAsync();
     void SystemUI.setBackgroundColorAsync('#ffffff');
     void SplashScreen.hideAsync();
@@ -79,11 +83,18 @@ export default function SurfaceHome() {
       <StatusBar style="dark" />
       <LinearGradient testID="surface-gradient" colors={['#ffffff', '#99ccff']} style={{ padding: 8 }}>
         <GlassView>
-          <Image testID="surface-image" source={{ uri: 'https://example.invalid/a.png' }} contentFit="contain" style={{ width: 20, height: 20 }} />
+          <Image
+            testID="surface-image"
+            source={{ uri: 'https://example.invalid/a.png' }}
+            contentFit="contain"
+            style={{ width: 20, height: 20 }}
+          />
           <SurfaceIcon testID="surface-icon" color="#123456" size={24} />
           <DateTimePicker testID="surface-date" mode="date" value={new Date(2025, 4, 10)} />
           <Text testID="surface-summary">{summary}</Text>
-          <MediaPermissionBoundary><MediaPermissions /></MediaPermissionBoundary>
+          <MediaPermissionBoundary>
+            <MediaPermissions />
+          </MediaPermissionBoundary>
           <Pressable
             testID="push-object"
             onPress={() => router.push({ pathname: '/detail/[id]', params: { id: 'abc', from: 'home' } })}

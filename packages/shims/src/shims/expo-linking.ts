@@ -5,7 +5,8 @@ export function createURL(path: any = '', { queryParams, scheme = 'weapp' }: any
   const clean = String(path).replace(/^\/+/, '');
   const query = Object.entries(queryParams ?? {})
     .filter(([, value]: any) => value != null)
-    .map(([key, value]: any) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&');
+    .map(([key, value]: any) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
   if (!query) return `${scheme}:///${clean}`;
   const fragmentIndex = clean.indexOf('#');
   const head = fragmentIndex < 0 ? clean : clean.slice(0, fragmentIndex);
@@ -74,4 +75,16 @@ export function openSettings() {
 export function getLinkingURL() {
   return asURL(getLatestEntryPath());
 }
-export default { createURL, parse, useURL, useLinkingURL, getInitialURL, parseInitialURLAsync, getLinkingURL, addEventListener, openURL, canOpenURL, openSettings };
+export default {
+  createURL,
+  parse,
+  useURL,
+  useLinkingURL,
+  getInitialURL,
+  parseInitialURLAsync,
+  getLinkingURL,
+  addEventListener,
+  openURL,
+  canOpenURL,
+  openSettings,
+};

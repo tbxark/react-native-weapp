@@ -3,10 +3,7 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": [
-      "ES2022",
-      "DOM"
-    ],
+    "lib": ["ES2022", "DOM"],
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,
@@ -14,47 +11,20 @@
     "rootDir": ".",
     "outDir": ".workspace-build",
     "declaration": true,
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "paths": {
-      "@react-native-weapp/host-spec": [
-        "./packages/host-spec/src/host.ts"
-      ],
-      "@react-native-weapp/runtime": [
-        "./packages/runtime/src/index.ts"
-      ],
-      "@react-native-weapp/runtime/*": [
-        "./packages/runtime/src/*.ts"
-      ],
-      "@react-native-weapp/components": [
-        "./packages/components/src/index.ts"
-      ],
-      "@react-native-weapp/components/*": [
-        "./packages/components/src/*.ts"
-      ],
-      "@react-native-weapp/shims": [
-        "./packages/shims/src/index.ts"
-      ],
-      "@react-native-weapp/shims/*": [
-        "./packages/shims/src/*.ts"
-      ],
-      "@react-native-weapp/cli": [
-        "./packages/cli/src/index.ts"
-      ],
-      "@react-native-weapp/cli/*": [
-        "./packages/cli/src/*.ts"
-      ],
-      "@react-native-weapp/web": [
-        "./packages/web/src/index.ts"
-      ],
-      "@react-native-weapp/web/*": [
-        "./packages/web/src/*.ts"
-      ]
+      "@react-native-weapp/host-spec": ["./packages/host-spec/src/host.ts"],
+      "@react-native-weapp/runtime": ["./packages/runtime/src/index.ts"],
+      "@react-native-weapp/runtime/*": ["./packages/runtime/src/*.ts"],
+      "@react-native-weapp/components": ["./packages/components/src/index.ts"],
+      "@react-native-weapp/components/*": ["./packages/components/src/*.ts"],
+      "@react-native-weapp/shims": ["./packages/shims/src/index.ts"],
+      "@react-native-weapp/shims/*": ["./packages/shims/src/*.ts"],
+      "@react-native-weapp/cli": ["./packages/cli/src/index.ts"],
+      "@react-native-weapp/cli/*": ["./packages/cli/src/*.ts"],
+      "@react-native-weapp/web": ["./packages/web/src/index.ts"],
+      "@react-native-weapp/web/*": ["./packages/web/src/*.ts"]
     }
   },
-  "include": [
-    "src/**/*",
-    "./packages/*/src/**/*"
-  ]
+  "include": ["src/**/*", "./packages/*/src/**/*"]
 }

@@ -22,5 +22,7 @@ export function metricBytes(value: any) {
 }
 
 export function emitMetric(observer: any, record: any) {
-  void Promise.resolve().then(() => observer(record)).catch(() => {});
+  void Promise.resolve()
+    .then(() => observer(record))
+    .catch(() => {});
 }

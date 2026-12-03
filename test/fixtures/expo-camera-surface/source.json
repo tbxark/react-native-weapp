@@ -7,20 +7,26 @@
   "importBindings": 13,
   "runtimeImportBindings": 11,
   "specifierCount": 6,
-  "sources": [{
-    "path": "with-camera/App.tsx",
-    "blob": "4dc22a5d9d7222d647bc915eb572a2a5cfdc8e5b",
-    "fixture": "App.tsx",
-    "imports": {
-      "expo-camera": ["CameraMode", "CameraType", "CameraView", "useCameraPermissions"],
-      "react-native": ["Button", "Pressable", "StyleSheet", "Text", "View"],
-      "expo-image": ["Image"],
-      "@expo/vector-icons/AntDesign": ["default"],
-      "@expo/vector-icons/Feather": ["default"],
-      "@expo/vector-icons/FontAwesome6": ["default"]
+  "sources": [
+    {
+      "path": "with-camera/App.tsx",
+      "blob": "4dc22a5d9d7222d647bc915eb572a2a5cfdc8e5b",
+      "fixture": "App.tsx",
+      "imports": {
+        "expo-camera": ["CameraMode", "CameraType", "CameraView", "useCameraPermissions"],
+        "react-native": ["Button", "Pressable", "StyleSheet", "Text", "View"],
+        "expo-image": ["Image"],
+        "@expo/vector-icons/AntDesign": ["default"],
+        "@expo/vector-icons/Feather": ["default"],
+        "@expo/vector-icons/FontAwesome6": ["default"]
+      }
     }
-  }],
-  "unregisteredSpecifiers": ["@expo/vector-icons/AntDesign", "@expo/vector-icons/Feather", "@expo/vector-icons/FontAwesome6"],
+  ],
+  "unregisteredSpecifiers": [
+    "@expo/vector-icons/AntDesign",
+    "@expo/vector-icons/Feather",
+    "@expo/vector-icons/FontAwesome6"
+  ],
   "adaptations": [
     "React imports and the original screen body are outside the selected RN/Expo import surface.",
     "Vector icon imports remain present; explicit user aliases throw RNW_CORPUS_ADAPTER_UNAVAILABLE on use instead of rendering fake icons.",

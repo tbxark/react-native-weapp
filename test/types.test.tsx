@@ -1,7 +1,30 @@
 import { createRef } from 'react';
-import { Animated, FlatList, Linking, ScrollView, Text, View, type ListHandle, type ScrollViewHandle, type WeappBuildConfig } from 'react-native-weapp';
+import {
+  Animated,
+  FlatList,
+  Linking,
+  ScrollView,
+  Text,
+  View,
+  type ListHandle,
+  type ScrollViewHandle,
+  type WeappBuildConfig,
+} from 'react-native-weapp';
 import { mountDom } from 'react-native-weapp/web';
-import { WeappButton, WeappNative, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, getUpdateManager, LaunchScene, type WeappOpenType } from 'react-native-weapp/wx';
+import {
+  WeappButton,
+  WeappNative,
+  login,
+  checkSession,
+  useShareMessage,
+  useShareTimeline,
+  requestSubscribeMessage,
+  requestPayment,
+  getLaunchOptionsSync,
+  getUpdateManager,
+  LaunchScene,
+  type WeappOpenType,
+} from 'react-native-weapp/wx';
 
 const locationConfig: WeappBuildConfig = {
   pages: { 'pages/index/index': './App.tsx' },
@@ -18,13 +41,44 @@ const invalidCompilerConfig: WeappBuildConfig = { reactCompiler: 'true' };
 void invalidCompilerConfig;
 
 const phoneOpenType: WeappOpenType = 'getPhoneNumber|agreePrivacyAuthorization';
-<WeappButton openType={phoneOpenType} style={{ padding: 8 }} onPress={({ nativeEvent }) => nativeEvent.pageX?.toFixed(1)}
-  onGetPhoneNumber={({ nativeEvent }) => nativeEvent.code?.toUpperCase()} />;
+<WeappButton
+  openType={phoneOpenType}
+  style={{ padding: 8 }}
+  onPress={({ nativeEvent }) => nativeEvent.pageX?.toFixed(1)}
+  onGetPhoneNumber={({ nativeEvent }) => nativeEvent.code?.toUpperCase()}
+/>;
 <WeappButton openType="chooseAvatar" onChooseAvatar={({ nativeEvent }) => nativeEvent.avatarUrl.toUpperCase()} />;
-<WeappNative type="map" attributes={{ longitude: 116.3, latitude: 39.9, markers: [{ id: 1, latitude: 39.9, longitude: 116.3, iconPath: '/marker.png' }] }}
-  events={{ markertap: ({ nativeEvent }) => nativeEvent.markerId.toFixed(), regionchange: event => event.causedBy?.toUpperCase() }} />;
-<WeappNative type="video" attributes={{ id: 'player', src: '/clip.mp4', 'object-fit': 'contain', direction: 90, 'picture-in-picture-mode': ['push', 'pop'] }} events={{ timeupdate: event => event.nativeEvent.currentTime.toFixed(), progress: event => event.nativeEvent.buffered.toFixed() }} />;
-<WeappNative type="web-view" attributes={{ src: 'https://example.invalid/' }} events={{ message: event => event.nativeEvent.data.map(String) }} />;
+<WeappNative
+  type="map"
+  attributes={{
+    longitude: 116.3,
+    latitude: 39.9,
+    markers: [{ id: 1, latitude: 39.9, longitude: 116.3, iconPath: '/marker.png' }],
+  }}
+  events={{
+    markertap: ({ nativeEvent }) => nativeEvent.markerId.toFixed(),
+    regionchange: (event) => event.causedBy?.toUpperCase(),
+  }}
+/>;
+<WeappNative
+  type="video"
+  attributes={{
+    id: 'player',
+    src: '/clip.mp4',
+    'object-fit': 'contain',
+    direction: 90,
+    'picture-in-picture-mode': ['push', 'pop'],
+  }}
+  events={{
+    timeupdate: (event) => event.nativeEvent.currentTime.toFixed(),
+    progress: (event) => event.nativeEvent.buffered.toFixed(),
+  }}
+/>;
+<WeappNative
+  type="web-view"
+  attributes={{ src: 'https://example.invalid/' }}
+  events={{ message: (event) => event.nativeEvent.data.map(String) }}
+/>;
 // @ts-expect-error A map requires both coordinates.
 <WeappNative type="map" attributes={{ longitude: 116.3 }} />;
 // @ts-expect-error Web views do not expose map events.
@@ -41,14 +95,28 @@ void loginCode;
 void checkedSession;
 const shareConfig: WeappBuildConfig = { share: { message: true, timeline: true } };
 void shareConfig;
-useShareMessage(event => ({ title: event.from, path: '/pages/index/index', promise: Promise.resolve({ title: 'later' }) }));
+useShareMessage((event) => ({
+  title: event.from,
+  path: '/pages/index/index',
+  promise: Promise.resolve({ title: 'later' }),
+}));
 useShareTimeline({ title: 'timeline', query: 'item=1', promise: Promise.resolve({ query: 'item=2' }) });
-const subscription: Promise<{ errMsg: string; [templateId: string]: string }> = requestSubscribeMessage({ tmplIds: ['template'] });
-const payment: Promise<{ errMsg: string }> = requestPayment({ timeStamp: '1', nonceStr: 'fixture', package: 'prepay_id=fixture', paySign: 'fixture', signType: 'RSA' });
-void subscription; void payment;
+const subscription: Promise<{ errMsg: string; [templateId: string]: string }> = requestSubscribeMessage({
+  tmplIds: ['template'],
+});
+const payment: Promise<{ errMsg: string }> = requestPayment({
+  timeStamp: '1',
+  nonceStr: 'fixture',
+  package: 'prepay_id=fixture',
+  paySign: 'fixture',
+  signType: 'RSA',
+});
+void subscription;
+void payment;
 const launchScene: number = getLaunchOptionsSync().scene;
 const chatScene: 1007 = LaunchScene.CHAT;
-void launchScene; void chatScene;
+void launchScene;
+void chatScene;
 const update = getUpdateManager();
 update.onCheckForUpdate(({ hasUpdate }) => hasUpdate.valueOf()).remove();
 update.onUpdateReady(() => {}).remove();
@@ -59,8 +127,14 @@ update.offUpdateReady(() => {});
 useShareTimeline({ path: '/pages/other/index' });
 // @ts-expect-error Share callback returns a descriptor, not a bare promise.
 useShareMessage(async () => ({ title: 'invalid' }));
-// @ts-expect-error Native signing algorithms are explicit, not arbitrary.
-requestPayment({ timeStamp: '1', nonceStr: 'fixture', package: 'prepay_id=fixture', paySign: 'fixture', signType: 'SHA256' });
+requestPayment({
+  timeStamp: '1',
+  nonceStr: 'fixture',
+  package: 'prepay_id=fixture',
+  paySign: 'fixture',
+  // @ts-expect-error Native signing algorithms are explicit, not arbitrary.
+  signType: 'SHA256',
+});
 // @ts-expect-error wx.login is an API, not a button open type.
 <WeappButton openType="login" />;
 // @ts-expect-error Privacy combinations are not arbitrary.

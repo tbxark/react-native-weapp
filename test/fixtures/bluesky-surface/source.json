@@ -10,16 +10,64 @@
   "reexportDeclarations": 1,
   "reexportBindings": 4,
   "sources": [
-    { "path": "src/components/DebugFieldDisplay.tsx", "blob": "cb1624fb376767702405ed358f1d7d2f04ca80e4", "fixture": "debug.ts", "imports": { "react-native": ["TouchableWithoutFeedback", "View"], "expo-clipboard": ["*"] } },
-    { "path": "src/geolocation/device.ts", "blob": "51ad84fb4d789c86148f3ccf7d5d59634cfe5350", "fixture": "device.ts", "imports": { "react-native": ["Platform"], "expo-location": ["*"], "expo-modules-core": ["createPermissionHook"] } },
-    { "path": "src/lib/notifications/notifications.ts", "blob": "83b1c2380c7cc75e3954100b8114f4262ba12299", "fixture": "notifications.ts", "imports": { "react-native": ["Platform"], "expo-notifications": ["*", "getBadgeCountAsync", "setBadgeCountAsync"] } },
-    { "path": "src/lib/media/picker.tsx", "blob": "926b2e95607eed4582246768bb3873fb1dcceb24", "fixture": "picker.ts", "imports": { "expo-image-picker": ["ImagePickerOptions", "launchCameraAsync"] } },
-    { "path": "src/lib/media/manip.ts", "blob": "7fd32a452f48750067294a314e40ed596587ae15", "fixture": "manip.ts", "imports": { "react-native": ["Image"], "expo-file-system": ["Directory", "EncodingType", "File", "Paths"], "expo-image-manipulator": ["SaveFormat"], "expo-sharing": ["*"] } },
-    { "path": "src/lib/hooks/useOpenLink.ts", "blob": "b2dee49b33abb60cf0cfe68c55ff8a422b2537f9", "fixture": "link.ts", "imports": { "react-native": ["Linking"], "expo-web-browser": ["*"] } },
-    { "path": "src/lib/media/media-library.ts", "blob": "c3029ed5904d14c8f771da4a6baffb3072b0adee", "fixture": "media-library.ts", "imports": {}, "reexports": { "expo-media-library": ["Album", "Asset", "requestPermissionsAsync", "usePermissions"] } }
+    {
+      "path": "src/components/DebugFieldDisplay.tsx",
+      "blob": "cb1624fb376767702405ed358f1d7d2f04ca80e4",
+      "fixture": "debug.ts",
+      "imports": { "react-native": ["TouchableWithoutFeedback", "View"], "expo-clipboard": ["*"] }
+    },
+    {
+      "path": "src/geolocation/device.ts",
+      "blob": "51ad84fb4d789c86148f3ccf7d5d59634cfe5350",
+      "fixture": "device.ts",
+      "imports": { "react-native": ["Platform"], "expo-location": ["*"], "expo-modules-core": ["createPermissionHook"] }
+    },
+    {
+      "path": "src/lib/notifications/notifications.ts",
+      "blob": "83b1c2380c7cc75e3954100b8114f4262ba12299",
+      "fixture": "notifications.ts",
+      "imports": {
+        "react-native": ["Platform"],
+        "expo-notifications": ["*", "getBadgeCountAsync", "setBadgeCountAsync"]
+      }
+    },
+    {
+      "path": "src/lib/media/picker.tsx",
+      "blob": "926b2e95607eed4582246768bb3873fb1dcceb24",
+      "fixture": "picker.ts",
+      "imports": { "expo-image-picker": ["ImagePickerOptions", "launchCameraAsync"] }
+    },
+    {
+      "path": "src/lib/media/manip.ts",
+      "blob": "7fd32a452f48750067294a314e40ed596587ae15",
+      "fixture": "manip.ts",
+      "imports": {
+        "react-native": ["Image"],
+        "expo-file-system": ["Directory", "EncodingType", "File", "Paths"],
+        "expo-image-manipulator": ["SaveFormat"],
+        "expo-sharing": ["*"]
+      }
+    },
+    {
+      "path": "src/lib/hooks/useOpenLink.ts",
+      "blob": "b2dee49b33abb60cf0cfe68c55ff8a422b2537f9",
+      "fixture": "link.ts",
+      "imports": { "react-native": ["Linking"], "expo-web-browser": ["*"] }
+    },
+    {
+      "path": "src/lib/media/media-library.ts",
+      "blob": "c3029ed5904d14c8f771da4a6baffb3072b0adee",
+      "fixture": "media-library.ts",
+      "imports": {},
+      "reexports": { "expo-media-library": ["Album", "Asset", "requestPermissionsAsync", "usePermissions"] }
+    }
   ],
   "unregisteredSpecifiers": ["expo-modules-core"],
-  "omittedCustomNativeSpecifiers": ["@bsky.app/expo-background-notification-handler", "@bsky.app/expo-image-crop-tool", "@bsky.app/expo-bluesky-swiss-army"],
+  "omittedCustomNativeSpecifiers": [
+    "@bsky.app/expo-background-notification-handler",
+    "@bsky.app/expo-image-crop-tool",
+    "@bsky.app/expo-bluesky-swiss-army"
+  ],
   "adaptations": [
     "Only the listed RN/Expo imports and media-library re-export are extracted; React, other third-party dependencies, local imports and original business code are not copied.",
     "expo-modules-core remains imported; an explicit user alias throws RNW_CORPUS_ADAPTER_UNAVAILABLE when createPermissionHook is called.",

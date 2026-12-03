@@ -12,7 +12,7 @@ export function LinearGradient({ colors = [], start, end, locations, style, chil
   const to = point(end, { x: 0.5, y: 1 });
   const dx = to.x - from.x;
   const dy = to.y - from.y;
-  const angle = ((Math.round(Math.atan2(dx, -dy) * 180 / Math.PI) % 360) + 360) % 360;
+  const angle = ((Math.round((Math.atan2(dx, -dy) * 180) / Math.PI) % 360) + 360) % 360;
   const stops = colors.map((color: any, index: any) => {
     const location = locations?.[index] ?? (colors.length > 1 ? index / (colors.length - 1) : 0);
     return `${color} ${Math.round(location * 100)}%`;

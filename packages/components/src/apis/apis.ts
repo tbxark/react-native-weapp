@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-const wxApi = () => typeof wx === 'undefined' ? undefined : wx;
+const wxApi = () => (typeof wx === 'undefined' ? undefined : wx);
 
 export const Platform = {
   OS: 'weapp',
@@ -9,7 +9,7 @@ export const Platform = {
     if (Object.prototype.hasOwnProperty.call(options, 'native')) return options.native;
     return options.default;
   },
-  Version: typeof wx === 'undefined' ? '0' : wx.getAppBaseInfo?.().SDKVersion ?? '0',
+  Version: typeof wx === 'undefined' ? '0' : (wx.getAppBaseInfo?.().SDKVersion ?? '0'),
   isPad: false,
   isTV: false,
   isTesting: false,
@@ -65,9 +65,10 @@ export const Dimensions = {
 export function useWindowDimensions() {
   const [dimensions, setDimensions] = useState(() => Dimensions.get('window'));
   useEffect(() => {
-    const update = (next: any) => setDimensions((current: any) => (
-      current.width === next.width && current.height === next.height && current.scale === next.scale ? current : next
-    ));
+    const update = (next: any) =>
+      setDimensions((current: any) =>
+        current.width === next.width && current.height === next.height && current.scale === next.scale ? current : next,
+      );
     const subscription = Dimensions.addEventListener('change', ({ window }: any) => update(window));
     update(Dimensions.get('window'));
     return () => subscription.remove();
@@ -91,12 +92,16 @@ export const Alert = {
     const items = buttons.length ? buttons : [{}];
     const api = wxApi();
     if (items.length <= 2) {
-      const cancel = items.length === 2 ? (items.find((button: any) => button.style === 'cancel') ?? items[0]) : undefined;
+      const cancel =
+        items.length === 2 ? (items.find((button: any) => button.style === 'cancel') ?? items[0]) : undefined;
       const confirm = items.length === 2 ? items.find((button: any) => button !== cancel) : items[0];
       if (api?.showModal) {
         api.showModal({
-          title, content: message, showCancel: items.length === 2,
-          cancelText: cancel?.text ?? 'Cancel', confirmText: confirm?.text ?? 'OK',
+          title,
+          content: message,
+          showCancel: items.length === 2,
+          cancelText: cancel?.text ?? 'Cancel',
+          confirmText: confirm?.text ?? 'OK',
           success: (result: any) => pressButton(result.confirm ? confirm : result.cancel ? cancel : undefined),
         });
       } else if (items.length === 2 && globalThis.window?.confirm) {
@@ -197,13 +202,13 @@ export const ToastAndroid = {
 };
 
 let lastAppState = 'active';
-const miniProgram = () => typeof getApp === 'function' ? getApp() : undefined;
-const documentAppState = (document: any) => document.hidden ? 'background' : 'active';
+const miniProgram = () => (typeof getApp === 'function' ? getApp() : undefined);
+const documentAppState = (document: any) => (document.hidden ? 'background' : 'active');
 
 export const AppState = {
   get currentState() {
     const document = !wxApi() && globalThis.document;
-    return document ? documentAppState(document) : miniProgram()?.rnWeappAppState ?? lastAppState;
+    return document ? documentAppState(document) : (miniProgram()?.rnWeappAppState ?? lastAppState);
   },
   set currentState(state: any) {
     lastAppState = state;

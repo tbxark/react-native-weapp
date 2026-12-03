@@ -26,5 +26,17 @@ export const PressabilityDebug = {
   setEnabled() {},
 };
 export {
-  Appearance, Animated, Dimensions, Easing, Image, Keyboard, PixelRatio, Platform, StyleSheet, Text, TextInput, useColorScheme, View,
+  Appearance,
+  Animated,
+  Dimensions,
+  Easing,
+  Image,
+  Keyboard,
+  PixelRatio,
+  Platform,
+  StyleSheet,
+  Text,
+  TextInput,
+  useColorScheme,
+  View,
 };

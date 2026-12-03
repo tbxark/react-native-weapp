@@ -8,8 +8,11 @@ function attributesChanged(before: any, after: any) {
 function diffNode(before: any, after: any, nodePath: any, patch: any) {
   if (before === after) return;
   if (before.shape || after.shape) {
-    if (before.shape !== after.shape || before.slots.length !== after.slots.length ||
-        before.slots.some((slot: any, index: any) => slot.id !== after.slots[index].id)) {
+    if (
+      before.shape !== after.shape ||
+      before.slots.length !== after.slots.length ||
+      before.slots.some((slot: any, index: any) => slot.id !== after.slots[index].id)
+    ) {
       patch[nodePath] = after;
       return;
     }

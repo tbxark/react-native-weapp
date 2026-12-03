@@ -17,7 +17,9 @@ test('timing reaches toValue and stop reports unfinished', (t) => {
   const clock = timers(t);
   const value = new Animated.Value(0);
   let completion;
-  Animated.timing(value, { toValue: 10, duration: 100, easing: Easing.linear }).start((result) => { completion = result; });
+  Animated.timing(value, { toValue: 10, duration: 100, easing: Easing.linear }).start((result) => {
+    completion = result;
+  });
   advance(clock, 132);
   assert.equal(value.getValue(), 10);
   assert.deepEqual(completion, { finished: true });
@@ -25,7 +27,9 @@ test('timing reaches toValue and stop reports unfinished', (t) => {
   const stopped = new Animated.Value(0);
   let stoppedCompletion;
   const animation = Animated.timing(stopped, { toValue: 10, duration: 100, easing: Easing.linear });
-  animation.start((result) => { stoppedCompletion = result; });
+  animation.start((result) => {
+    stoppedCompletion = result;
+  });
   clock.tick(32);
   animation.stop();
   assert.deepEqual(stoppedCompletion, { finished: false });
@@ -40,8 +44,9 @@ test('native-driver requests retain the JS timing fallback and current-value sem
   values.forEach((value, index) => {
     value.setOffset(2);
     value.addListener(({ value: current }) => updates[index].push(current));
-    Animated.timing(value, { toValue: 1, duration: 960, easing: Easing.linear, useNativeDriver: Boolean(index) })
-      .start((result) => results[index].push(result));
+    Animated.timing(value, { toValue: 1, duration: 960, easing: Easing.linear, useNativeDriver: Boolean(index) }).start(
+      (result) => results[index].push(result),
+    );
   });
   clock.tick(16);
   for (let frame = 1; frame <= 60; frame++) {
@@ -54,8 +59,9 @@ test('native-driver requests retain the JS timing fallback and current-value sem
   assert.deepEqual(results[1], results[0]);
 
   values.forEach((value, index) => {
-    Animated.timing(value, { toValue: 5, duration: 960, easing: Easing.linear, useNativeDriver: Boolean(index) })
-      .start((result) => results[index].push(result));
+    Animated.timing(value, { toValue: 5, duration: 960, easing: Easing.linear, useNativeDriver: Boolean(index) }).start(
+      (result) => results[index].push(result),
+    );
   });
   advance(clock, 496);
   const stopped: number[] = [];
@@ -63,7 +69,10 @@ test('native-driver requests retain the JS timing fallback and current-value sem
   assert.deepEqual(stopped, [5, 5]);
   const counts = updates.map((items) => items.length);
   advance(clock, 1000);
-  assert.deepEqual(updates.map((items) => items.length), counts);
+  assert.deepEqual(
+    updates.map((items) => items.length),
+    counts,
+  );
   assert.deepEqual(results[1], [{ finished: true }, { finished: false }]);
   assert.deepEqual(results[1], results[0]);
 });
@@ -72,7 +81,9 @@ test('spring settles near its target', (t) => {
   const clock = timers(t);
   const value = new Animated.Value(0);
   let completion;
-  Animated.spring(value, { toValue: 10, stiffness: 100, damping: 20, mass: 1 }).start((result) => { completion = result; });
+  Animated.spring(value, { toValue: 10, stiffness: 100, damping: 20, mass: 1 }).start((result) => {
+    completion = result;
+  });
   advance(clock, 5000);
   assert.ok(Math.abs(value.getValue() - 10) < 0.01);
   assert.deepEqual(completion, { finished: true });
@@ -101,7 +112,10 @@ test('a new animation takes ownership of its value and stops the prior writer', 
   assert.deepEqual(results, [['first', false]]);
   advance(clock, 200);
   assert.equal(value.getValue(), 20);
-  assert.deepEqual(results, [['first', false], ['second', true]]);
+  assert.deepEqual(results, [
+    ['first', false],
+    ['second', true],
+  ]);
 });
 
 test('animations preserve offsets and setting a value stops its active animation', (t) => {
@@ -109,7 +123,9 @@ test('animations preserve offsets and setting a value stops its active animation
   const value = new Animated.Value(3);
   value.setOffset(5);
   const results: any[] = [];
-  Animated.timing(value, { toValue: 10, duration: 32, easing: Easing.linear }).start(({ finished }) => results.push(finished));
+  Animated.timing(value, { toValue: 10, duration: 32, easing: Easing.linear }).start(({ finished }) =>
+    results.push(finished),
+  );
   clock.tick(16);
   assert.equal(value.getValue(), 8);
   advance(clock, 32);
@@ -135,7 +151,10 @@ test('a value listener can restart its animation on the completing frame', (t) =
   clock.tick(16);
   assert.deepEqual(results, [['first', false]]);
   clock.tick(16);
-  assert.deepEqual(results, [['first', false], ['second', true]]);
+  assert.deepEqual(results, [
+    ['first', false],
+    ['second', true],
+  ]);
 });
 
 test('resetAnimation restores the initial base value and keeps the offset', (t) => {
@@ -143,12 +162,16 @@ test('resetAnimation restores the initial base value and keeps the offset', (t) 
   const value = new Animated.Value(2);
   value.setOffset(3);
   let completion;
-  Animated.timing(value, { toValue: 20, duration: 50, easing: Easing.linear }).start((result) => { completion = result; });
+  Animated.timing(value, { toValue: 20, duration: 50, easing: Easing.linear }).start((result) => {
+    completion = result;
+  });
   advance(clock, 32);
   assert.ok(value.getValue() > 5);
 
   let restored;
-  value.resetAnimation((current) => { restored = current; });
+  value.resetAnimation((current) => {
+    restored = current;
+  });
   advance(clock, 100);
   assert.deepEqual(completion, { finished: false });
   assert.equal(restored, 5);
@@ -166,7 +189,10 @@ test('interpolate supports numbers strings clamping and multiple segments', () =
   assert.equal(value.interpolate({ inputRange: [0, 1, 2], outputRange: [0, 10, 30] }).getValue(), 20);
   value.setValue(3);
   assert.equal(value.interpolate({ inputRange: [0, 1], outputRange: [0, 10], extrapolate: 'clamp' }).getValue(), 10);
-  assert.equal(value.interpolate({ inputRange: [0, 1], outputRange: [0, 10], extrapolateRight: 'identity' }).getValue(), 3);
+  assert.equal(
+    value.interpolate({ inputRange: [0, 1], outputRange: [0, 10], extrapolateRight: 'identity' }).getValue(),
+    3,
+  );
 });
 
 test('derived values update listeners and ValueXY exposes transforms', () => {
@@ -252,10 +278,20 @@ test('sequence parallel stagger loop and event mapping run in order', (t) => {
   const make = (name) => Animated.timing(new Animated.Value(0), { toValue: 1, duration: 16, easing: Easing.linear });
   const first = make('first');
   const second = make('second');
-  first.start = ((start) => function (this: any, callback?: any) { order.push('first-start'); return start.call(this, callback); })(first.start);
-  second.start = ((start) => function (this: any, callback?: any) { order.push('second-start'); return start.call(this, callback); })(second.start);
+  first.start = ((start) =>
+    function (this: any, callback?: any) {
+      order.push('first-start');
+      return start.call(this, callback);
+    })(first.start);
+  second.start = ((start) =>
+    function (this: any, callback?: any) {
+      order.push('second-start');
+      return start.call(this, callback);
+    })(second.start);
   let sequenceDone;
-  Animated.sequence([first, second]).start((result) => { sequenceDone = result; });
+  Animated.sequence([first, second]).start((result) => {
+    sequenceDone = result;
+  });
   advance(clock, 100);
   assert.deepEqual(order, ['first-start', 'second-start']);
   assert.deepEqual(sequenceDone, { finished: true });
@@ -266,16 +302,22 @@ test('sequence parallel stagger loop and event mapping run in order', (t) => {
   Animated.parallel([
     Animated.timing(a, { toValue: 1, duration: 16, easing: Easing.linear }),
     Animated.timing(b, { toValue: 1, duration: 32, easing: Easing.linear }),
-  ]).start((result) => { parallelDone = result; });
+  ]).start((result) => {
+    parallelDone = result;
+  });
   advance(clock, 100);
-  assert.deepEqual(parallelDone, { finished: true});
+  assert.deepEqual(parallelDone, { finished: true });
   assert.equal(a.getValue(), 1);
   assert.equal(b.getValue(), 1);
 
   const staggeredStarts: any[] = [];
   const staggered = [0, 1].map(() => {
     const animation = Animated.timing(new Animated.Value(0), { toValue: 1, duration: 16, easing: Easing.linear });
-    animation.start = ((start) => function (this: any, callback?: any) { staggeredStarts.push(Date.now()); return start.call(this, callback); })(animation.start);
+    animation.start = ((start) =>
+      function (this: any, callback?: any) {
+        staggeredStarts.push(Date.now());
+        return start.call(this, callback);
+      })(animation.start);
     return animation;
   });
   Animated.stagger(50, staggered).start();
@@ -284,13 +326,21 @@ test('sequence parallel stagger loop and event mapping run in order', (t) => {
 
   const looped = new Animated.Value(0);
   let loopDone;
-  Animated.loop(Animated.timing(looped, { toValue: 1, duration: 16, easing: Easing.linear }), { iterations: 2 }).start((result) => { loopDone = result; });
+  Animated.loop(Animated.timing(looped, { toValue: 1, duration: 16, easing: Easing.linear }), { iterations: 2 }).start(
+    (result) => {
+      loopDone = result;
+    },
+  );
   advance(clock, 100);
   assert.deepEqual(loopDone, { finished: true });
 
   const mapped = new Animated.Value(0);
   let listened;
-  Animated.event([{ nativeEvent: { contentOffset: { y: mapped } } }], { listener: (event) => { listened = event.nativeEvent.contentOffset.y; } })({ nativeEvent: { contentOffset: { y: 42 } } });
+  Animated.event([{ nativeEvent: { contentOffset: { y: mapped } } }], {
+    listener: (event) => {
+      listened = event.nativeEvent.contentOffset.y;
+    },
+  })({ nativeEvent: { contentOffset: { y: 42 } } });
   assert.equal(mapped.getValue(), 42);
   assert.equal(listened, 42);
 });
@@ -300,7 +350,9 @@ test('Animated.View commits animated styles and unmount removes subscriptions', 
   const writes: any[] = [];
   const value = new Animated.Value(0);
   const opacity = value.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
-  const element = (createElement as any)(Fragment, null,
+  const element = (createElement as any)(
+    Fragment,
+    null,
     (createElement as any)(Animated.View, { testID: 'animated', style: { opacity } }),
     (createElement as any)('view', { testID: 'clean-sibling' }, (createElement as any)('text', {}, 'stable')),
   );
@@ -308,7 +360,9 @@ test('Animated.View commits animated styles and unmount removes subscriptions', 
   await Promise.resolve();
   const initialCommits = writes.length;
   let completion;
-  Animated.timing(value, { toValue: 1, duration: 64, easing: Easing.linear }).start((result) => { completion = result; });
+  Animated.timing(value, { toValue: 1, duration: 64, easing: Easing.linear }).start((result) => {
+    completion = result;
+  });
   advance(clock, 100);
   await new Promise<void>((resolve) => setImmediate(resolve));
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -329,19 +383,37 @@ test('native-driver fallback keeps shared and unsupported styles live through re
   const clock = timers(t);
   const value = new Animated.Value(0);
   const writes: any[] = [];
-  const root = mount(createElement(Fragment, null,
-    createElement(Animated.View, { style: { opacity: value, transform: [{ translateX: value.interpolate({ inputRange: [0, 1], outputRange: [0, 100] }) }] } }),
-    createElement(Animated.Text, { style: { width: value.interpolate({ inputRange: [0, 1], outputRange: [10, 20] }) } }, 'shared'),
-  ), (tree) => writes.push(tree));
-  t.after(() => { value.stopAnimation(); root.unmount(); });
+  const root = mount(
+    createElement(
+      Fragment,
+      null,
+      createElement(Animated.View, {
+        style: {
+          opacity: value,
+          transform: [{ translateX: value.interpolate({ inputRange: [0, 1], outputRange: [0, 100] }) }],
+        },
+      }),
+      createElement(
+        Animated.Text,
+        { style: { width: value.interpolate({ inputRange: [0, 1], outputRange: [10, 20] }) } },
+        'shared',
+      ),
+    ),
+    (tree) => writes.push(tree),
+  );
+  t.after(() => {
+    value.stopAnimation();
+    root.unmount();
+  });
   const settle = async () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     await new Promise<void>((resolve) => setImmediate(resolve));
   };
   await settle();
   const results: any[] = [];
-  Animated.timing(value, { toValue: 1, duration: 64, easing: (t) => t * t, useNativeDriver: true })
-    .start((result) => results.push(result));
+  Animated.timing(value, { toValue: 1, duration: 64, easing: (t) => t * t, useNativeDriver: true }).start((result) =>
+    results.push(result),
+  );
   advance(clock, 48);
   await settle();
   assert.equal(value.getValue(), 0.25);
@@ -349,8 +421,9 @@ test('native-driver fallback keeps shared and unsupported styles live through re
   assert.match(writes.at(-1)[0].style, /translateX\(25px\)/);
   assert.match(writes.at(-1)[1].style, /width:12\.5px/);
 
-  Animated.timing(value, { toValue: 0, duration: 16, easing: Easing.linear, useNativeDriver: false })
-    .start((result) => results.push(result));
+  Animated.timing(value, { toValue: 0, duration: 16, easing: Easing.linear, useNativeDriver: false }).start((result) =>
+    results.push(result),
+  );
   assert.deepEqual(results, [{ finished: false }]);
   advance(clock, 32);
   await settle();
@@ -399,7 +472,10 @@ test('restarting an active delay cancels the old run and its timer', (t) => {
   clock.tick(60);
   assert.deepEqual(results, [['first', false]]);
   clock.tick(40);
-  assert.deepEqual(results, [['first', false], ['second', true]]);
+  assert.deepEqual(results, [
+    ['first', false],
+    ['second', true],
+  ]);
 });
 
 test('parallel cancellation stops started children and skips later children', (t) => {

@@ -6,11 +6,15 @@ import { mount, runDiscreteWork } from '../packages/runtime/src/runtime/renderer
 import { markStaticIsland } from '../packages/runtime/src/runtime/static-islands.js';
 import { diffTree } from '../packages/runtime/src/runtime/diff.js';
 
-const shape = { version: 1, id: 's123', nodes: [
-  { path: [], type: 'view', slot: 0 },
-  { path: [0], type: 'text', slot: 1 },
-  { path: [0, 0], type: '#text', slot: 2 },
-] };
+const shape = {
+  version: 1,
+  id: 's123',
+  nodes: [
+    { path: [], type: 'view', slot: 0 },
+    { path: [0], type: 'text', slot: 1 },
+    { path: [0, 0], type: '#text', slot: 2 },
+  ],
+};
 
 function patchTree(previous?, next?): any {
   const data = { tree: structuredClone(previous) };
@@ -26,9 +30,13 @@ function patchTree(previous?, next?): any {
 function normalizedNode(node?, segments?): any {
   if (node.shape) {
     function expand(path?): any {
-      const descriptor: any = shape.nodes.find((item) => item.path.length === path.length && item.path.every((value, i) => value === path[i]));
+      const descriptor: any = shape.nodes.find(
+        (item) => item.path.length === path.length && item.path.every((value, i) => value === path[i]),
+      );
       const slot = node.slots[descriptor.slot];
-      const children = shape.nodes.filter((item) => item.path.length === path.length + 1 && path.every((value, i) => item.path[i] === value));
+      const children = shape.nodes.filter(
+        (item) => item.path.length === path.length + 1 && path.every((value, i) => item.path[i] === value),
+      );
       return {
         type: descriptor.type,
         testID: slot.testID ?? '',
@@ -77,20 +85,32 @@ function createCase(optimized?): any {
     setItems = updateItems;
     setValue = updateValue;
     setWidth = updateWidth;
-    let content = (createElement as any)('view', { testID: 'list' }, items.map((item) => {
-      const text = typeof value === 'string' ? `${item}:${value}` : value;
-      const element = (createElement as any)(View, { style: { width } }, (createElement as any)(Text, null, text));
-      return (createElement as any)(Pressable, {
-        key: item, testID: `row-${item}`,
-        onPress: () => presses.push(item),
-        onLayout: (event) => layouts.push([item, event.nativeEvent.layout.width]),
-      }, optimized ? markStaticIsland(element, shape) : element);
-    }));
+    let content = (createElement as any)(
+      'view',
+      { testID: 'list' },
+      items.map((item) => {
+        const text = typeof value === 'string' ? `${item}:${value}` : value;
+        const element = (createElement as any)(View, { style: { width } }, (createElement as any)(Text, null, text));
+        return (createElement as any)(
+          Pressable,
+          {
+            key: item,
+            testID: `row-${item}`,
+            onPress: () => presses.push(item),
+            onLayout: (event) => layouts.push([item, event.nativeEvent.layout.width]),
+          },
+          optimized ? markStaticIsland(element, shape) : element,
+        );
+      }),
+    );
     for (let i = 0; i < 15; i++) content = (createElement as any)('view', null, content);
     return (createElement as any)('view', null, content);
   }
   const api = mount((createElement as any)(Screen), (tree, segments) => {
-    const next = { tree: structuredClone(tree), segments: new Map([...segments].map(([id, nodes]) => [id, structuredClone(nodes)])) };
+    const next = {
+      tree: structuredClone(tree),
+      segments: new Map([...segments].map(([id, nodes]) => [id, structuredClone(nodes)])),
+    };
     if (last) {
       patchTree(last.tree, next.tree);
       for (const [id, nodes] of next.segments) {
@@ -100,7 +120,9 @@ function createCase(optimized?): any {
     last = next;
   });
   return {
-    api, presses, layouts,
+    api,
+    presses,
+    layouts,
     updateItems: (items) => runDiscreteWork(() => setItems(items)),
     updateValue: (value) => runDiscreteWork(() => setValue(value)),
     updateWidth: (width) => runDiscreteWork(() => setWidth(width)),
@@ -128,7 +150,11 @@ test('baseline and static islands preserve observable output through updates and
     baseline.updateWidth(220);
     optimized.updateWidth(220);
     compare();
-    for (const items of [['b', 'a'], ['b', 'c', 'a'], ['c', 'b']]) {
+    for (const items of [
+      ['b', 'a'],
+      ['b', 'c', 'a'],
+      ['c', 'b'],
+    ]) {
       baseline.updateItems(items);
       optimized.updateItems(items);
       compare();

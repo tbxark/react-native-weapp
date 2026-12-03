@@ -7,10 +7,15 @@ export function experimental_LayoutConformance({ children }: any) {
 
 export class VirtualArray {
   #items;
-  constructor(items: any) { this.#items = Array.from(items); }
-  get size() { return this.#items.length; }
+  constructor(items: any) {
+    this.#items = Array.from(items);
+  }
+  get size() {
+    return this.#items.length;
+  }
   at(index: any) {
-    if (!Number.isInteger(index) || index < 0 || index >= this.size) throw new RangeError(`Invalid collection index: ${index}`);
+    if (!Number.isInteger(index) || index < 0 || index >= this.size)
+      throw new RangeError(`Invalid collection index: ${index}`);
     return this.#items[index];
   }
 }
@@ -27,4 +32,6 @@ export function createVirtualCollectionView(Layout: any) {
 }
 
 export const VirtualColumn = createVirtualCollectionView(View);
-export const VirtualRow = createVirtualCollectionView(({ style, ...props }: any) => createElement(View, { ...props, style: [{ flexDirection: 'row' }, style] }));
+export const VirtualRow = createVirtualCollectionView(({ style, ...props }: any) =>
+  createElement(View, { ...props, style: [{ flexDirection: 'row' }, style] }),
+);

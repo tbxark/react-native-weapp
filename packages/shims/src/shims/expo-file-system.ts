@@ -59,8 +59,12 @@ function extensionOf(base: any) {
 }
 
 export const Paths = {
-  get document() { return new Directory(userPath()); },
-  get cache() { return new Directory(`${userPath()}/cache`); },
+  get document() {
+    return new Directory(userPath());
+  },
+  get cache() {
+    return new Directory(`${userPath()}/cache`);
+  },
   bundle: '',
   join: (...parts: any[]) => joinUris(parts),
   dirname(path: any) {
@@ -94,7 +98,13 @@ export const Paths = {
     const uri = uriPart(path);
     try {
       const stat = fs().statSync(uri, false);
-      return { exists: true, uri, size: stat.size ?? 0, isDirectory: stat.isDirectory?.() ?? false, modificationTime: stat.lastModifiedTime ?? 0 };
+      return {
+        exists: true,
+        uri,
+        size: stat.size ?? 0,
+        isDirectory: stat.isDirectory?.() ?? false,
+        modificationTime: stat.lastModifiedTime ?? 0,
+      };
     } catch {
       return { exists: false, uri };
     }
@@ -112,7 +122,8 @@ function statOrNull(uri: any) {
 function assertFileDestination(uri: any, overwrite: any) {
   const stat = statOrNull(uri);
   if (!stat) return;
-  if (stat.isDirectory?.()) throw fsError('ERR_FILESYSTEM_INVALID_DESTINATION', `File destination is a directory: ${uri}`);
+  if (stat.isDirectory?.())
+    throw fsError('ERR_FILESYSTEM_INVALID_DESTINATION', `File destination is a directory: ${uri}`);
   if (!overwrite) throw fsError('ERR_FILESYSTEM_FILE_EXISTS', `File already exists: ${uri}`);
 }
 
@@ -319,7 +330,8 @@ export class FileHandle {
   readBytesSync(length: any) {
     this.#assertOpen();
     if (this.#mode === FileMode.WriteOnly) throw fsError('ERR_FILESYSTEM_WRITE_ONLY', 'File handle is write-only');
-    if (length != null && (!Number.isSafeInteger(length) || length < 0)) throw new RangeError('Read length must be a nonnegative integer');
+    if (length != null && (!Number.isSafeInteger(length) || length < 0))
+      throw new RangeError('Read length must be a nonnegative integer');
     const bytes = this.#file.bytesSync();
     const slice = bytes.slice(this.#offset, length == null ? undefined : this.#offset + length);
     this.#offset += slice.length;
@@ -447,7 +459,13 @@ export async function deleteAsync(uri: any) {
 export async function getInfoAsync(uri: any) {
   const stat = statOrNull(uri);
   return stat
-    ? { exists: true, uri, size: stat.size ?? 0, isDirectory: stat.isDirectory?.() ?? false, modificationTime: stat.lastModifiedTime ?? 0 }
+    ? {
+        exists: true,
+        uri,
+        size: stat.size ?? 0,
+        isDirectory: stat.isDirectory?.() ?? false,
+        modificationTime: stat.lastModifiedTime ?? 0,
+      }
     : { exists: false, uri, isDirectory: false };
 }
 export async function makeDirectoryAsync(uri: any, { intermediates = false }: any = {}) {
@@ -467,6 +485,20 @@ export async function downloadAsync(url: any, toUri: any) {
   return { uri: file.uri, status, headers, md5: undefined };
 }
 export default {
-  File, Directory, Paths, FileMode, documentDirectory, cacheDirectory, EncodingType,
-  readAsStringAsync, writeAsStringAsync, deleteAsync, getInfoAsync, makeDirectoryAsync, copyAsync, moveAsync, readDirectoryAsync, downloadAsync,
+  File,
+  Directory,
+  Paths,
+  FileMode,
+  documentDirectory,
+  cacheDirectory,
+  EncodingType,
+  readAsStringAsync,
+  writeAsStringAsync,
+  deleteAsync,
+  getInfoAsync,
+  makeDirectoryAsync,
+  copyAsync,
+  moveAsync,
+  readDirectoryAsync,
+  downloadAsync,
 };

@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { FlipType, ImageManipulator, manipulateAsync, SaveFormat } from '../packages/shims/src/shims/expo-image-manipulator.js';
-import { Directory, File, FileMode, Paths, downloadAsync, writeAsStringAsync } from '../packages/shims/src/shims/expo-file-system.js';
+import {
+  FlipType,
+  ImageManipulator,
+  manipulateAsync,
+  SaveFormat,
+} from '../packages/shims/src/shims/expo-image-manipulator.js';
+import {
+  Directory,
+  File,
+  FileMode,
+  Paths,
+  downloadAsync,
+  writeAsStringAsync,
+} from '../packages/shims/src/shims/expo-file-system.js';
 
 async function withWx(wx?, callback?): Promise<any> {
   const previous = globalThis.wx;
@@ -78,11 +90,21 @@ function imageWx(rows = original): any {
             matrix = [A * a + C * b, B * a + D * b, A * c + C * d, B * c + D * d, A * e + C * f + E, B * e + D * f + F];
           };
           return {
-            save() { stack.push(matrix.slice()); },
-            restore() { matrix = stack.pop(); },
-            translate(x, y) { transform([1, 0, 0, 1, x, y]); },
-            scale(x, y) { transform([x, 0, 0, y, 0, 0]); },
-            rotate(angle) { transform([Math.cos(angle), Math.sin(angle), -Math.sin(angle), Math.cos(angle), 0, 0]); },
+            save() {
+              stack.push(matrix.slice());
+            },
+            restore() {
+              matrix = stack.pop();
+            },
+            translate(x, y) {
+              transform([1, 0, 0, 1, x, y]);
+            },
+            scale(x, y) {
+              transform([x, 0, 0, y, 0, 0]);
+            },
+            rotate(angle) {
+              transform([Math.cos(angle), Math.sin(angle), -Math.sin(angle), Math.cos(angle), 0, 0]);
+            },
             drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh): any {
               const [a, b, c, d, e, f] = matrix;
               const determinant = a * d - b * c;
@@ -133,10 +155,15 @@ function manipulate(): any {
 test('consecutive crops use the previous crop as their source', async () => {
   const wx = imageWx();
   await withWx(wx, async () => {
-    const pixels = await savedPixels(manipulate()
-      .crop({ originX: 1, originY: 1, width: 4, height: 3 })
-      .crop({ originX: 1, originY: 1, width: 2, height: 2 }));
-    assert.deepEqual(pixels, [['M', 'N'], ['R', 'S']]);
+    const pixels = await savedPixels(
+      manipulate()
+        .crop({ originX: 1, originY: 1, width: 4, height: 3 })
+        .crop({ originX: 1, originY: 1, width: 2, height: 2 }),
+    );
+    assert.deepEqual(pixels, [
+      ['M', 'N'],
+      ['R', 'S'],
+    ]);
     assert.equal(wx.removed.length, 1);
     assert.equal(wx.files.size, 1);
   });
@@ -144,34 +171,56 @@ test('consecutive crops use the previous crop as their source', async () => {
 
 test('crop, resize, rotate and flip are applied in call order', async () => {
   await withWx(imageWx(), async () => {
-    assert.deepEqual(await savedPixels(manipulate()
-      .resize({ width: 10, height: 8 })
-      .crop({ originX: 2, originY: 1, width: 4, height: 4 })), [
-      ['B', 'B', 'C', 'C'], ['G', 'G', 'H', 'H'], ['G', 'G', 'H', 'H'], ['L', 'L', 'M', 'M'],
+    assert.deepEqual(
+      await savedPixels(
+        manipulate().resize({ width: 10, height: 8 }).crop({ originX: 2, originY: 1, width: 4, height: 4 }),
+      ),
+      [
+        ['B', 'B', 'C', 'C'],
+        ['G', 'G', 'H', 'H'],
+        ['G', 'G', 'H', 'H'],
+        ['L', 'L', 'M', 'M'],
+      ],
+    );
+    assert.deepEqual(
+      await savedPixels(
+        manipulate().crop({ originX: 2, originY: 1, width: 2, height: 2 }).resize({ width: 4, height: 4 }),
+      ),
+      [
+        ['H', 'H', 'I', 'I'],
+        ['H', 'H', 'I', 'I'],
+        ['M', 'M', 'N', 'N'],
+        ['M', 'M', 'N', 'N'],
+      ],
+    );
+    assert.deepEqual(await savedPixels(manipulate().rotate(90).crop({ originX: 1, originY: 1, width: 2, height: 3 })), [
+      ['L', 'G'],
+      ['M', 'H'],
+      ['N', 'I'],
     ]);
-    assert.deepEqual(await savedPixels(manipulate()
-      .crop({ originX: 2, originY: 1, width: 2, height: 2 })
-      .resize({ width: 4, height: 4 })), [
-      ['H', 'H', 'I', 'I'], ['H', 'H', 'I', 'I'], ['M', 'M', 'N', 'N'], ['M', 'M', 'N', 'N'],
+    assert.deepEqual(
+      await savedPixels(
+        manipulate().crop({ originX: 1, originY: 0, width: 3, height: 2 }).flip(FlipType.Horizontal).rotate(90),
+      ),
+      [
+        ['I', 'D'],
+        ['H', 'C'],
+        ['G', 'B'],
+      ],
+    );
+    assert.deepEqual(await savedPixels(manipulate().flip(FlipType.Vertical).rotate(90)), [
+      ['A', 'F', 'K', 'P'],
+      ['B', 'G', 'L', 'Q'],
+      ['C', 'H', 'M', 'R'],
+      ['D', 'I', 'N', 'S'],
+      ['E', 'J', 'O', 'T'],
     ]);
-    assert.deepEqual(await savedPixels(manipulate()
-      .rotate(90)
-      .crop({ originX: 1, originY: 1, width: 2, height: 3 })), [['L', 'G'], ['M', 'H'], ['N', 'I']]);
-    assert.deepEqual(await savedPixels(manipulate()
-      .crop({ originX: 1, originY: 0, width: 3, height: 2 })
-      .flip(FlipType.Horizontal)
-      .rotate(90)), [['I', 'D'], ['H', 'C'], ['G', 'B']]);
-    assert.deepEqual(await savedPixels(manipulate()
-      .flip(FlipType.Vertical)
-      .rotate(90)), [
-      ['A', 'F', 'K', 'P'], ['B', 'G', 'L', 'Q'], ['C', 'H', 'M', 'R'],
-      ['D', 'I', 'N', 'S'], ['E', 'J', 'O', 'T'],
-    ]);
-    assert.deepEqual(await savedPixels(manipulate()
-      .rotate(-90)
-      .flip(FlipType.Horizontal)), [
-      ['T', 'O', 'J', 'E'], ['S', 'N', 'I', 'D'], ['R', 'M', 'H', 'C'],
-      ['Q', 'L', 'G', 'B'], ['P', 'K', 'F', 'A'],
+    assert.deepEqual(await savedPixels(manipulate().rotate(-90).flip(FlipType.Horizontal)), [
+      ['T', 'O', 'J', 'E'],
+      ['S', 'N', 'I', 'D'],
+      ['R', 'M', 'H', 'C'],
+      ['Q', 'L', 'G', 'B'],
+      ['P', 'K', 'F', 'A'],
     ]);
   });
 });
@@ -179,15 +228,26 @@ test('crop, resize, rotate and flip are applied in call order', async () => {
 test('each resize is rasterized and aspect ratio uses the current dimensions', async () => {
   await withWx(imageWx(), async () => {
     assert.deepEqual(await savedPixels(manipulate().resize({ width: 2, height: 2 }).resize({ width: 4, height: 4 })), [
-      ['G', 'G', 'I', 'I'], ['G', 'G', 'I', 'I'], ['Q', 'Q', 'S', 'S'], ['Q', 'Q', 'S', 'S'],
+      ['G', 'G', 'I', 'I'],
+      ['G', 'G', 'I', 'I'],
+      ['Q', 'Q', 'S', 'S'],
+      ['Q', 'Q', 'S', 'S'],
     ]);
-    assert.deepEqual(await savedPixels(manipulate().resize({ height: 2 })), [['F', 'H', 'J'], ['P', 'R', 'T']]);
-    assert.deepEqual(await savedPixels(manipulate()
-      .crop({ originX: 1, originY: 1, width: 4, height: 2 })
-      .resize({ width: 2 })), [['M', 'O']]);
-    assert.deepEqual(await savedPixels(manipulate()
-      .crop({ originX: 1, originY: 1, width: 4, height: 3 })
-      .resize({ height: 2 })), [['G', 'I', 'J'], ['Q', 'S', 'T']]);
+    assert.deepEqual(await savedPixels(manipulate().resize({ height: 2 })), [
+      ['F', 'H', 'J'],
+      ['P', 'R', 'T'],
+    ]);
+    assert.deepEqual(
+      await savedPixels(manipulate().crop({ originX: 1, originY: 1, width: 4, height: 2 }).resize({ width: 2 })),
+      [['M', 'O']],
+    );
+    assert.deepEqual(
+      await savedPixels(manipulate().crop({ originX: 1, originY: 1, width: 4, height: 3 }).resize({ height: 2 })),
+      [
+        ['G', 'I', 'J'],
+        ['Q', 'S', 'T'],
+      ],
+    );
     const rotated = await manipulate().rotate(45).renderAsync();
     assert.equal(rotated.width, 7);
     assert.equal(rotated.height, 7);
@@ -218,13 +278,17 @@ test('zero-operation saves load the original for base64 and explicit formats', a
     assert.deepEqual(wx.files.get(explicit.uri).pixels, original);
     const legacy = await manipulateAsync('img://source', [], { base64: true });
     assert.deepEqual(JSON.parse(Buffer.from((legacy as any).base64, 'base64').toString()).pixels, original);
-    const transformed = await manipulateAsync('img://source', [
-      { crop: { originX: 1, originY: 0, width: 3, height: 2 } },
-      { rotate: 90 },
-      { flip: FlipType.Vertical },
-    ], { format: SaveFormat.WEBP, base64: true });
+    const transformed = await manipulateAsync(
+      'img://source',
+      [{ crop: { originX: 1, originY: 0, width: 3, height: 2 } }, { rotate: 90 }, { flip: FlipType.Vertical }],
+      { format: SaveFormat.WEBP, base64: true },
+    );
     assert.match(transformed.uri, /\.webp$/);
-    assert.deepEqual(JSON.parse(Buffer.from((transformed as any).base64, 'base64').toString()).pixels, [['I', 'D'], ['H', 'C'], ['G', 'B']]);
+    assert.deepEqual(JSON.parse(Buffer.from((transformed as any).base64, 'base64').toString()).pixels, [
+      ['I', 'D'],
+      ['H', 'C'],
+      ['G', 'B'],
+    ]);
   });
 });
 
@@ -290,7 +354,8 @@ function fileWx(): any {
   const manager = {
     statSync(path): any {
       if (directories.has(path)) return { size: 0, isDirectory: () => true };
-      if (files.has(path)) return { size: files.get(path).data.byteLength ?? files.get(path).data.length, isDirectory: () => false };
+      if (files.has(path))
+        return { size: files.get(path).data.byteLength ?? files.get(path).data.length, isDirectory: () => false };
       throw new Error('not found');
     },
     writeFileSync(path, data, encoding): any {
@@ -314,7 +379,9 @@ function fileWx(): any {
       this.copyFileSync(from, to);
       files.delete(from);
     },
-    mkdirSync(path) { directories.add(path); },
+    mkdirSync(path) {
+      directories.add(path);
+    },
   };
   return { env: { USER_DATA_PATH: 'wxfile://usr' }, getFileSystemManager: () => manager, files, writes };
 }
@@ -351,11 +418,26 @@ test('file path operations preserve roots and resolve relative segments consiste
   }
   assert.equal(Paths.dirname('photo.png'), '.');
   assert.equal(Paths.normalize('../pics//./a/..'), '../pics');
-  assert.equal(Paths.relative(new Directory('wxfile://usr/photos/.'), new File('wxfile://usr/documents/note.txt')), '../documents/note.txt');
+  assert.equal(
+    Paths.relative(new Directory('wxfile://usr/photos/.'), new File('wxfile://usr/documents/note.txt')),
+    '../documents/note.txt',
+  );
   assert.equal(Paths.relative('wxfile://usr/a', 'wxfile://usr/a/foo/..'), '');
   assert.equal(Paths.relative('wxfile://usr/a', 'wxfile://tmp/b'), 'wxfile://tmp/b');
-  assert.deepEqual(Paths.parse('pics/photo.png'), { root: '', dir: 'pics', base: 'photo.png', ext: '.png', name: 'photo' });
-  assert.deepEqual(Paths.parse('wxfile://usr/photos/../.keep'), { root: 'wxfile://usr', dir: 'wxfile://usr', base: '.keep', ext: '', name: '.keep' });
+  assert.deepEqual(Paths.parse('pics/photo.png'), {
+    root: '',
+    dir: 'pics',
+    base: 'photo.png',
+    ext: '.png',
+    name: 'photo',
+  });
+  assert.deepEqual(Paths.parse('wxfile://usr/photos/../.keep'), {
+    root: 'wxfile://usr',
+    dir: 'wxfile://usr',
+    base: '.keep',
+    ext: '',
+    name: '.keep',
+  });
 });
 
 test('File.copy and File.move use the source name when given a Directory', async () => {
@@ -400,15 +482,19 @@ test('file relocation validates both paths and keeps the source URI on rename fa
     source.writeSync('source');
     for (const method of ['copy', 'move']) {
       assert.throws(() => source[method](missing), { code: 'ERR_FILESYSTEM_DIRECTORY_NOT_FOUND' });
-      assert.throws(() => source[method](new File(Paths.document, 'cache', '..', source.name), { overwrite: true }),
-        { code: 'ERR_FILESYSTEM_INVALID_DESTINATION' });
-      assert.throws(() => source[method](new File(Paths.cache), { overwrite: true }),
-        { code: 'ERR_FILESYSTEM_INVALID_DESTINATION' });
+      assert.throws(() => source[method](new File(Paths.document, 'cache', '..', source.name), { overwrite: true }), {
+        code: 'ERR_FILESYSTEM_INVALID_DESTINATION',
+      });
+      assert.throws(() => source[method](new File(Paths.cache), { overwrite: true }), {
+        code: 'ERR_FILESYSTEM_INVALID_DESTINATION',
+      });
     }
 
     const existing = new File(Paths.cache, 'existing.txt');
     existing.writeSync('existing');
-    wx.getFileSystemManager().renameSync = () => { throw new Error('rename failed'); };
+    wx.getFileSystemManager().renameSync = () => {
+      throw new Error('rename failed');
+    };
     assert.throws(() => source.move(existing, { overwrite: true }), /rename failed/);
     assert.equal(source.uri, Paths.join(Paths.document, 'report.txt'));
     assert.equal(source.textSync(), 'source');
@@ -438,7 +524,10 @@ test('creating file parents stops on a parent file or a genuine mkdir failure', 
     assert.equal(occupied.textSync(), 'original');
 
     const missing = new File(Paths.document, 'denied', 'subdirectory', 'child.txt');
-    assert.throws(() => missing.create({ intermediates: true }), (error: any) => error === denied);
+    assert.throws(
+      () => missing.create({ intermediates: true }),
+      (error: any) => error === denied,
+    );
     assert.deepEqual(attempted, ['wxfile://usr/denied']);
     assert.equal(wx.writes.length, 1);
 
@@ -465,7 +554,10 @@ test('downloads reject HTTP errors and preserve successful response status', asy
     assert.equal(new File(uri).textSync(), 'downloaded');
     await assert.rejects(File.downloadFileAsync('https://example.test/file', new File(uri)), /File already exists/);
     assert.equal(requests, 1, 'an existing destination is rejected before downloading');
-    assert.equal((await File.downloadFileAsync('https://example.test/file', new File(uri), { idempotent: true })).uri, uri);
+    assert.equal(
+      (await File.downloadFileAsync('https://example.test/file', new File(uri), { idempotent: true })).uri,
+      uri,
+    );
     statusCode = 404;
     const failed = new File('wxfile://usr/not-found.txt');
     await assert.rejects(File.downloadFileAsync('https://example.test/file', failed), /HTTP status 404/);
@@ -497,7 +589,9 @@ test('non-overwriting downloads check the original destination again before copy
     pending.shift()({ statusCode: 200, tempFilePath: 'wxfile://tmp/two' });
     assert.equal((await overwrite).textSync(), 'second');
 
-    await assert.rejects(File.downloadFileAsync(url, Paths.cache.uri, { idempotent: true }), { code: 'ERR_FILESYSTEM_INVALID_DESTINATION' });
+    await assert.rejects(File.downloadFileAsync(url, Paths.cache.uri, { idempotent: true }), {
+      code: 'ERR_FILESYSTEM_INVALID_DESTINATION',
+    });
     assert.equal(pending.length, 0);
   });
 });
@@ -505,7 +599,9 @@ test('non-overwriting downloads check the original destination again before copy
 test('moving a File object does not redirect a pending download', async () => {
   const wx = fileWx();
   let finish;
-  wx.downloadFile = ({ success }) => { finish = success; };
+  wx.downloadFile = ({ success }) => {
+    finish = success;
+  };
   wx.files.set('wxfile://tmp/source', { data: 'download', encoding: 'utf8' });
   await withWx(wx, async () => {
     const destination = new File(Paths.cache, 'original.txt');
@@ -576,7 +672,9 @@ test('file handles enforce modes, advance the cursor, and stop accepting operati
     file.writeSync(new Uint8Array([1, 2, 3]));
 
     const reader = file.open(FileMode.ReadOnly);
-    assert.throws(() => { reader.offset = -1; }, RangeError);
+    assert.throws(() => {
+      reader.offset = -1;
+    }, RangeError);
     await assert.rejects(reader.readBytes(-1), RangeError);
     assert.deepEqual([...reader.readBytesSync(1)], [1]);
     assert.deepEqual([...(await reader.readBytes(2))], [2, 3]);
@@ -597,7 +695,12 @@ test('file handles enforce modes, advance the cursor, and stop accepting operati
     writer.close();
     assert.equal(writer.offset, null);
     assert.equal(writer.size, null);
-    assert.throws(() => { writer.offset = 0; }, { code: 'ERR_FILESYSTEM_HANDLE_CLOSED' });
+    assert.throws(
+      () => {
+        writer.offset = 0;
+      },
+      { code: 'ERR_FILESYSTEM_HANDLE_CLOSED' },
+    );
     assert.throws(() => writer.writeBytesSync(new Uint8Array([9])), { code: 'ERR_FILESYSTEM_HANDLE_CLOSED' });
     reader.close();
     await assert.rejects(reader.readBytes(1), { code: 'ERR_FILESYSTEM_HANDLE_CLOSED' });

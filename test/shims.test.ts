@@ -19,17 +19,42 @@ function fakeWx(overrides = {}): any {
     calls: [],
     storage,
     env: { USER_DATA_PATH: 'wxfile://usr' },
-    vibrateShort(options) { this.calls.push(['vibrateShort', options.type]); },
-    vibrateLong() { this.calls.push(['vibrateLong']); },
-    loadFontFace(options) { this.calls.push(['loadFontFace', options.family, options.source]); options.success?.(); },
-    setNavigationBarColor(options) { this.calls.push(['navColor', options]); },
-    setBackgroundColor(options) { this.calls.push(['bgColor', options]); },
+    vibrateShort(options) {
+      this.calls.push(['vibrateShort', options.type]);
+    },
+    vibrateLong() {
+      this.calls.push(['vibrateLong']);
+    },
+    loadFontFace(options) {
+      this.calls.push(['loadFontFace', options.family, options.source]);
+      options.success?.();
+    },
+    setNavigationBarColor(options) {
+      this.calls.push(['navColor', options]);
+    },
+    setBackgroundColor(options) {
+      this.calls.push(['bgColor', options]);
+    },
     getAppBaseInfo: () => ({ language: 'zh_CN', SDKVersion: '3.0.0' }),
-    getWindowInfo: () => ({ windowWidth: 390, windowHeight: 844, screenHeight: 844, statusBarHeight: 47, safeArea: { top: 47, right: 390, bottom: 810, left: 0 } }),
-    setStorageSync(key, value) { storage.set(key, value); },
-    getStorageSync(key) { return storage.has(key) ? storage.get(key) : ''; },
-    removeStorageSync(key) { storage.delete(key); },
-    getStorageInfoSync() { return { keys: [...storage.keys()] }; },
+    getWindowInfo: () => ({
+      windowWidth: 390,
+      windowHeight: 844,
+      screenHeight: 844,
+      statusBarHeight: 47,
+      safeArea: { top: 47, right: 390, bottom: 810, left: 0 },
+    }),
+    setStorageSync(key, value) {
+      storage.set(key, value);
+    },
+    getStorageSync(key) {
+      return storage.has(key) ? storage.get(key) : '';
+    },
+    removeStorageSync(key) {
+      storage.delete(key);
+    },
+    getStorageInfoSync() {
+      return { keys: [...storage.keys()] };
+    },
     onWindowResize() {},
     offWindowResize() {},
     ...overrides,
@@ -56,7 +81,9 @@ function withWx(wx?, fn?): any {
 
 function mountTree(element?): any {
   let tree: any[] = [];
-  mount(element, (next) => { tree = next; });
+  mount(element, (next) => {
+    tree = next;
+  });
   return tree;
 }
 function allNodes(tree?): any {
@@ -83,7 +110,14 @@ function decodeDataUri(style?): any {
 }
 
 test('sharing and browser roots reject non-equivalent system features without native access', async () => {
-  const api = new Proxy({}, { get() { throw new Error('unexpected native access'); } });
+  const api = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error('unexpected native access');
+      },
+    },
+  );
   await withWx(api, async () => {
     assert.equal(await Sharing.isAvailableAsync(), false);
     for (const method of ['shareAsync', 'getResolvedSharedPayloadsAsync']) {
@@ -92,8 +126,18 @@ test('sharing and browser roots reject non-equivalent system features without na
     for (const method of ['getSharedPayloads', 'clearSharedPayloads', 'useIncomingShare']) {
       assert.throws(() => (Sharing as any)[method](), { code: 'ERR_SHARING_UNAVAILABLE' });
     }
-    for (const method of ['getCustomTabsSupportingBrowsersAsync', 'warmUpAsync', 'mayInitWithUrlAsync', 'coolDownAsync', 'openBrowserAsync', 'openAuthSessionAsync', 'dismissBrowser']) {
-      await assert.rejects((WebBrowser as any)[method]('https://example.invalid'), { code: 'ERR_WEB_BROWSER_UNAVAILABLE' });
+    for (const method of [
+      'getCustomTabsSupportingBrowsersAsync',
+      'warmUpAsync',
+      'mayInitWithUrlAsync',
+      'coolDownAsync',
+      'openBrowserAsync',
+      'openAuthSessionAsync',
+      'dismissBrowser',
+    ]) {
+      await assert.rejects((WebBrowser as any)[method]('https://example.invalid'), {
+        code: 'ERR_WEB_BROWSER_UNAVAILABLE',
+      });
     }
     for (const method of ['dismissAuthSession', 'maybeCompleteAuthSession']) {
       assert.throws(() => (WebBrowser as any)[method](), { code: 'ERR_WEB_BROWSER_UNAVAILABLE' });
@@ -104,11 +148,19 @@ test('sharing and browser roots reject non-equivalent system features without na
 });
 
 test('notifications reject every exported operation rather than inventing push or subscription consent', async () => {
-  const api = new Proxy({}, { get() { throw new Error('unexpected native access'); } });
+  const api = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error('unexpected native access');
+      },
+    },
+  );
   await withWx(api, async () => {
     for (const [name, method] of Object.entries(Notifications)) {
       if (typeof method !== 'function') continue;
-      if (name.endsWith('Async')) await assert.rejects((method as any)({ tmplIds: ['template'] }), { code: 'ERR_NOTIFICATIONS_UNAVAILABLE' });
+      if (name.endsWith('Async'))
+        await assert.rejects((method as any)({ tmplIds: ['template'] }), { code: 'ERR_NOTIFICATIONS_UNAVAILABLE' });
       else assert.throws(() => (method as any)(() => {}), { code: 'ERR_NOTIFICATIONS_UNAVAILABLE' });
     }
   });
@@ -125,99 +177,203 @@ test('notifications reject every exported operation rather than inventing push o
 test('media-library write-only permissions read actual scope and verify authorization', async () => {
   let authorized: boolean | undefined;
   let requests = 0;
-  await withWx({
-    getSetting(options) { options.success({ authSetting: { 'scope.writePhotosAlbum': authorized } }); },
-    authorize(options) { requests++; assert.equal(options.scope, 'scope.writePhotosAlbum'); authorized = true; options.success(); },
-  }, async () => {
-    const initial = await MediaLibrary.getPermissionsAsync(true);
-    assert.deepEqual(initial, { status: 'undetermined', granted: false, canAskAgain: true, expires: 'never' });
-    assert.equal('accessPrivileges' in initial, false);
-    assert.equal((await MediaLibrary.requestPermissionsAsync(true)).granted, true);
-    assert.equal(requests, 1);
-    assert.equal((await LegacyMediaLibrary.requestPermissionsAsync(true)).status, 'granted');
-    assert.equal(requests, 1);
-    authorized = false;
-    assert.equal((await MediaLibrary.requestPermissionsAsync(true)).canAskAgain, false);
-    assert.equal(requests, 1);
-    await assert.rejects(MediaLibrary.getPermissionsAsync(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-    await assert.rejects(MediaLibrary.requestPermissionsAsync(true, ['photo']), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-    await assert.rejects(MediaLibrary.getPermissionsAsync('yes' as any), TypeError);
-  });
+  await withWx(
+    {
+      getSetting(options) {
+        options.success({ authSetting: { 'scope.writePhotosAlbum': authorized } });
+      },
+      authorize(options) {
+        requests++;
+        assert.equal(options.scope, 'scope.writePhotosAlbum');
+        authorized = true;
+        options.success();
+      },
+    },
+    async () => {
+      const initial = await MediaLibrary.getPermissionsAsync(true);
+      assert.deepEqual(initial, { status: 'undetermined', granted: false, canAskAgain: true, expires: 'never' });
+      assert.equal('accessPrivileges' in initial, false);
+      assert.equal((await MediaLibrary.requestPermissionsAsync(true)).granted, true);
+      assert.equal(requests, 1);
+      assert.equal((await LegacyMediaLibrary.requestPermissionsAsync(true)).status, 'granted');
+      assert.equal(requests, 1);
+      authorized = false;
+      assert.equal((await MediaLibrary.requestPermissionsAsync(true)).canAskAgain, false);
+      assert.equal(requests, 1);
+      await assert.rejects(MediaLibrary.getPermissionsAsync(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+      await assert.rejects(MediaLibrary.requestPermissionsAsync(true, ['photo']), {
+        code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE',
+      });
+      await assert.rejects(MediaLibrary.getPermissionsAsync('yes' as any), TypeError);
+    },
+  );
 });
 
 test('media-library preserves permission failures and rejects unverified grants', async () => {
   const failure = { errMsg: 'authorize:fail privacy denied' };
-  await withWx({ getSetting(options) { options.fail(failure); } }, async () => {
-    await assert.rejects(MediaLibrary.getPermissionsAsync(true), error => error === failure);
-  });
-  await withWx({ getSetting(options) { options.success({ authSetting: {} }); }, authorize(options) { options.success(); } }, async () => {
-    await assert.rejects(MediaLibrary.requestPermissionsAsync(true), /without granting/);
-  });
-  await withWx({ getSetting(options) { options.success({ authSetting: [] }); } }, async () => {
-    await assert.rejects(MediaLibrary.getPermissionsAsync(true), /invalid/);
-  });
+  await withWx(
+    {
+      getSetting(options) {
+        options.fail(failure);
+      },
+    },
+    async () => {
+      await assert.rejects(MediaLibrary.getPermissionsAsync(true), (error) => error === failure);
+    },
+  );
+  await withWx(
+    {
+      getSetting(options) {
+        options.success({ authSetting: {} });
+      },
+      authorize(options) {
+        options.success();
+      },
+    },
+    async () => {
+      await assert.rejects(MediaLibrary.requestPermissionsAsync(true), /without granting/);
+    },
+  );
+  await withWx(
+    {
+      getSetting(options) {
+        options.success({ authSetting: [] });
+      },
+    },
+    async () => {
+      await assert.rejects(MediaLibrary.getPermissionsAsync(true), /invalid/);
+    },
+  );
 });
 
 test('legacy media saving waits for native success and dispatches real local image or mp4 paths', async () => {
   const calls: any[] = [];
   let callback: any;
-  await withWx({
-    saveImageToPhotosAlbum(options) { calls.push(['image', options.filePath]); callback = options; },
-    saveVideoToPhotosAlbum(options) { calls.push(['video', options.filePath]); callback = options; },
-  }, async () => {
-    let settled = false;
-    const saved = LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/image.jpg').then(value => { settled = true; return value; });
-    await Promise.resolve();
-    assert.equal(settled, false);
-    callback.success({ errMsg: 'saveImageToPhotosAlbum:ok' });
-    assert.equal(await saved, undefined);
-    const video = LegacyMediaLibrary.saveToLibraryAsync('http://tmp/video.MP4');
-    callback.success();
-    await video;
-    assert.deepEqual(calls, [['image', 'wxfile://tmp/image.jpg'], ['video', 'http://tmp/video.MP4']]);
-    const failure = { errMsg: 'saveImageToPhotosAlbum:fail permission denied' };
-    const denied = LegacyMediaLibrary.saveToLibraryAsync('/usr/image.png');
-    callback.fail(failure);
-    await assert.rejects(denied, error => error === failure);
-  });
+  await withWx(
+    {
+      saveImageToPhotosAlbum(options) {
+        calls.push(['image', options.filePath]);
+        callback = options;
+      },
+      saveVideoToPhotosAlbum(options) {
+        calls.push(['video', options.filePath]);
+        callback = options;
+      },
+    },
+    async () => {
+      let settled = false;
+      const saved = LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/image.jpg').then((value) => {
+        settled = true;
+        return value;
+      });
+      await Promise.resolve();
+      assert.equal(settled, false);
+      callback.success({ errMsg: 'saveImageToPhotosAlbum:ok' });
+      assert.equal(await saved, undefined);
+      const video = LegacyMediaLibrary.saveToLibraryAsync('http://tmp/video.MP4');
+      callback.success();
+      await video;
+      assert.deepEqual(calls, [
+        ['image', 'wxfile://tmp/image.jpg'],
+        ['video', 'http://tmp/video.MP4'],
+      ]);
+      const failure = { errMsg: 'saveImageToPhotosAlbum:fail permission denied' };
+      const denied = LegacyMediaLibrary.saveToLibraryAsync('/usr/image.png');
+      callback.fail(failure);
+      await assert.rejects(denied, (error) => error === failure);
+    },
+  );
 });
 
 test('legacy media saving rejects unsupported sources before invoking native APIs', async () => {
   let calls = 0;
-  await withWx({ saveImageToPhotosAlbum() { calls++; }, saveVideoToPhotosAlbum() { calls++; } }, async () => {
-    for (const source of ['', undefined, 12, 'https://example.invalid/image.jpg', 'file:///tmp/image.jpg', 'wxfile://tmp/audio.mp3', 'wxfile://tmp/no-extension', 'wxfile://tmp/image.jpg?token=1', 'wxfile://tmp/../image.jpg', 'wxfile://tmp/image\u0000.jpg']) {
-      await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync(source as any), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-    }
-    assert.equal(calls, 0);
-  });
+  await withWx(
+    {
+      saveImageToPhotosAlbum() {
+        calls++;
+      },
+      saveVideoToPhotosAlbum() {
+        calls++;
+      },
+    },
+    async () => {
+      for (const source of [
+        '',
+        undefined,
+        12,
+        'https://example.invalid/image.jpg',
+        'file:///tmp/image.jpg',
+        'wxfile://tmp/audio.mp3',
+        'wxfile://tmp/no-extension',
+        'wxfile://tmp/image.jpg?token=1',
+        'wxfile://tmp/../image.jpg',
+        'wxfile://tmp/image\u0000.jpg',
+      ]) {
+        await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync(source as any), {
+          code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE',
+        });
+      }
+      assert.equal(calls, 0);
+    },
+  );
   const failure = new Error('native throw');
-  await withWx({ saveImageToPhotosAlbum() { throw failure; } }, async () => {
-    await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/image.png'), error => error === failure);
-  });
+  await withWx(
+    {
+      saveImageToPhotosAlbum() {
+        throw failure;
+      },
+    },
+    async () => {
+      await assert.rejects(
+        LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/image.png'),
+        (error) => error === failure,
+      );
+    },
+  );
   await withWx({}, async () => {
-    await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/video.mp4'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/video.mp4'), {
+      code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE',
+    });
   });
 });
 
 test('SDK 58 media-library class identity and legacy root saving fail before side effects', async () => {
-  await withWx(new Proxy({}, { get() { throw new Error('unexpected native access'); } }), async () => {
-    for (const Class of [MediaLibrary.Asset, MediaLibrary.Album, MediaLibrary.Query]) {
-      assert.throws(() => new Class('fake-id'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-    }
-    await assert.rejects(MediaLibrary.Asset.create('wxfile://tmp/image.png'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-    await assert.rejects(MediaLibrary.Album.getAll(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-    await assert.rejects(MediaLibrary.saveToLibraryAsync('wxfile://tmp/image.png'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-    await assert.rejects(MediaLibrary.isAvailableAsync(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-    assert.equal(await LegacyMediaLibrary.isAvailableAsync(), false);
-    assert.throws(() => MediaLibrary.addListener(() => {}), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-    assert.throws(() => MediaLibrary.removeAllListeners(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-  });
+  await withWx(
+    new Proxy(
+      {},
+      {
+        get() {
+          throw new Error('unexpected native access');
+        },
+      },
+    ),
+    async () => {
+      for (const Class of [MediaLibrary.Asset, MediaLibrary.Album, MediaLibrary.Query]) {
+        assert.throws(() => new Class('fake-id'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+      }
+      await assert.rejects(MediaLibrary.Asset.create('wxfile://tmp/image.png'), {
+        code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE',
+      });
+      await assert.rejects(MediaLibrary.Album.getAll(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+      await assert.rejects(MediaLibrary.saveToLibraryAsync('wxfile://tmp/image.png'), {
+        code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE',
+      });
+      await assert.rejects(MediaLibrary.isAvailableAsync(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+      assert.equal(await LegacyMediaLibrary.isAvailableAsync(), false);
+      assert.throws(() => MediaLibrary.addListener(() => {}), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+      assert.throws(() => MediaLibrary.removeAllListeners(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    },
+  );
   assert.equal(MediaLibrary.MediaType.IMAGE, 'image');
   assert.equal(LegacyMediaLibrary.MediaType.photo, 'photo');
   assert.equal(MediaLibrary.AssetField.CREATION_TIME, 'creationTime');
   assert.equal(MediaLibrary.MediaSubtype.SCREEN_RECORDING, 'screenRecording');
   let removed = 0;
-  LegacyMediaLibrary.removeSubscription({ remove() { removed++; } });
+  LegacyMediaLibrary.removeSubscription({
+    remove() {
+      removed++;
+    },
+  });
   assert.equal(removed, 1);
 });
 
@@ -225,14 +381,28 @@ test('Web preview cannot invoke wx for media-library permissions or saving', asy
   const previous = (globalThis as any).__RN_WEAPP_WEB__;
   (globalThis as any).__RN_WEAPP_WEB__ = true;
   try {
-    await withWx(new Proxy({}, { get() { throw new Error('unexpected Web wx access'); } }), async () => {
-      await assert.rejects(MediaLibrary.getPermissionsAsync(true), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-      await assert.rejects(MediaLibrary.requestPermissionsAsync(true), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-      await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/image.png'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
-      assert.equal(await Sharing.isAvailableAsync(), false);
-      await assert.rejects(WebBrowser.openBrowserAsync('https://example.invalid'), { code: 'ERR_WEB_BROWSER_UNAVAILABLE' });
-      await assert.rejects(Notifications.requestPermissionsAsync(), { code: 'ERR_NOTIFICATIONS_UNAVAILABLE' });
-    });
+    await withWx(
+      new Proxy(
+        {},
+        {
+          get() {
+            throw new Error('unexpected Web wx access');
+          },
+        },
+      ),
+      async () => {
+        await assert.rejects(MediaLibrary.getPermissionsAsync(true), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+        await assert.rejects(MediaLibrary.requestPermissionsAsync(true), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+        await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/image.png'), {
+          code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE',
+        });
+        assert.equal(await Sharing.isAvailableAsync(), false);
+        await assert.rejects(WebBrowser.openBrowserAsync('https://example.invalid'), {
+          code: 'ERR_WEB_BROWSER_UNAVAILABLE',
+        });
+        await assert.rejects(Notifications.requestPermissionsAsync(), { code: 'ERR_NOTIFICATIONS_UNAVAILABLE' });
+      },
+    );
   } finally {
     if (previous === undefined) delete (globalThis as any).__RN_WEAPP_WEB__;
     else (globalThis as any).__RN_WEAPP_WEB__ = previous;
@@ -242,56 +412,97 @@ test('Web preview cannot invoke wx for media-library permissions or saving', asy
 test('expo-clipboard resolves only after native success and reads current plain text', async () => {
   const clipboard = await import('../packages/shims/src/shims/expo-clipboard.js');
   const requests: any[] = [];
-  await withWx({
-    setClipboardData(options) { requests.push(['write', options]); },
-    getClipboardData(options) { requests.push(['read', options]); },
-  }, async () => {
-    let settled = false;
-    const write = clipboard.setStringAsync('剪贴板 café').then((result) => { settled = true; return result; });
-    await Promise.resolve();
-    assert.equal(settled, false);
-    assert.equal(requests[0][0], 'write');
-    assert.equal(requests[0][1].data, '剪贴板 café');
-    requests[0][1].success({ errMsg: 'setClipboardData:ok' });
-    assert.equal(await write, true);
+  await withWx(
+    {
+      setClipboardData(options) {
+        requests.push(['write', options]);
+      },
+      getClipboardData(options) {
+        requests.push(['read', options]);
+      },
+    },
+    async () => {
+      let settled = false;
+      const write = clipboard.setStringAsync('剪贴板 café').then((result) => {
+        settled = true;
+        return result;
+      });
+      await Promise.resolve();
+      assert.equal(settled, false);
+      assert.equal(requests[0][0], 'write');
+      assert.equal(requests[0][1].data, '剪贴板 café');
+      requests[0][1].success({ errMsg: 'setClipboardData:ok' });
+      assert.equal(await write, true);
 
-    const read = clipboard.getStringAsync({ preferredFormat: clipboard.StringFormat.PLAIN_TEXT });
-    requests[1][1].success({ data: 'external text' });
-    assert.equal(await read, 'external text', 'no local cache substitutes for the system clipboard');
-    const present = clipboard.hasStringAsync();
-    requests[2][1].success({ data: ' ' });
-    assert.equal(await present, true);
-    const empty = clipboard.hasStringAsync();
-    requests[3][1].success({ data: '' });
-    assert.equal(await empty, false);
-    const cleared = clipboard.setStringAsync('', { inputFormat: clipboard.StringFormat.PLAIN_TEXT, android: { isSensitive: false } });
-    assert.equal(requests[4][1].data, '');
-    requests[4][1].success();
-    assert.equal(await cleared, true);
-  });
+      const read = clipboard.getStringAsync({ preferredFormat: clipboard.StringFormat.PLAIN_TEXT });
+      requests[1][1].success({ data: 'external text' });
+      assert.equal(await read, 'external text', 'no local cache substitutes for the system clipboard');
+      const present = clipboard.hasStringAsync();
+      requests[2][1].success({ data: ' ' });
+      assert.equal(await present, true);
+      const empty = clipboard.hasStringAsync();
+      requests[3][1].success({ data: '' });
+      assert.equal(await empty, false);
+      const cleared = clipboard.setStringAsync('', {
+        inputFormat: clipboard.StringFormat.PLAIN_TEXT,
+        android: { isSensitive: false },
+      });
+      assert.equal(requests[4][1].data, '');
+      requests[4][1].success();
+      assert.equal(await cleared, true);
+    },
+  );
 });
 
 test('expo-clipboard propagates native failures and rejects malformed success data', async () => {
   const clipboard = await import('../packages/shims/src/shims/expo-clipboard.js');
   const failure = { errMsg: 'clipboard permission denied' };
-  await withWx({
-    setClipboardData({ fail }) { fail(failure); },
-    getClipboardData({ fail }) { fail(failure); },
-  }, async () => {
-    for (const operation of [() => clipboard.setStringAsync('text'), clipboard.getStringAsync, clipboard.hasStringAsync]) {
-      await assert.rejects(operation(), (error) => error === failure);
-    }
-  });
+  await withWx(
+    {
+      setClipboardData({ fail }) {
+        fail(failure);
+      },
+      getClipboardData({ fail }) {
+        fail(failure);
+      },
+    },
+    async () => {
+      for (const operation of [
+        () => clipboard.setStringAsync('text'),
+        clipboard.getStringAsync,
+        clipboard.hasStringAsync,
+      ]) {
+        await assert.rejects(operation(), (error) => error === failure);
+      }
+    },
+  );
   const thrown = new Error('native clipboard threw');
-  await withWx({ setClipboardData() { throw thrown; }, getClipboardData() { throw thrown; } }, async () => {
-    await assert.rejects(clipboard.setStringAsync('text'), (error) => error === thrown);
-    await assert.rejects(clipboard.getStringAsync(), (error) => error === thrown);
-  });
+  await withWx(
+    {
+      setClipboardData() {
+        throw thrown;
+      },
+      getClipboardData() {
+        throw thrown;
+      },
+    },
+    async () => {
+      await assert.rejects(clipboard.setStringAsync('text'), (error) => error === thrown);
+      await assert.rejects(clipboard.getStringAsync(), (error) => error === thrown);
+    },
+  );
   for (const data of [undefined, null, 42, {}]) {
-    await withWx({ getClipboardData({ success }) { queueMicrotask(() => success({ data })); } }, async () => {
-      await assert.rejects(clipboard.getStringAsync(), /returned no text/);
-      await assert.rejects(clipboard.hasStringAsync(), /returned no text/);
-    });
+    await withWx(
+      {
+        getClipboardData({ success }) {
+          queueMicrotask(() => success({ data }));
+        },
+      },
+      async () => {
+        await assert.rejects(clipboard.getStringAsync(), /returned no text/);
+        await assert.rejects(clipboard.hasStringAsync(), /returned no text/);
+      },
+    );
   }
 });
 
@@ -311,24 +522,53 @@ test('expo-clipboard fails closed without native APIs and in Web even when wx ex
   }
   globalThis.__RN_WEAPP_WEB__ = true;
   let accesses = 0;
-  await withWx({ getClipboardData() { accesses++; }, setClipboardData() { accesses++; } }, async () => {
-    await assert.rejects(clipboard.getStringAsync(), /Web preview/);
-    await assert.rejects(clipboard.setStringAsync('text'), /Web preview/);
-    await assert.rejects(clipboard.hasStringAsync(), /Web preview/);
-    assert.equal(accesses, 0);
-  });
+  await withWx(
+    {
+      getClipboardData() {
+        accesses++;
+      },
+      setClipboardData() {
+        accesses++;
+      },
+    },
+    async () => {
+      await assert.rejects(clipboard.getStringAsync(), /Web preview/);
+      await assert.rejects(clipboard.setStringAsync('text'), /Web preview/);
+      await assert.rejects(clipboard.hasStringAsync(), /Web preview/);
+      assert.equal(accesses, 0);
+    },
+  );
 });
 
 test('expo-clipboard rejects formats and sensitive writes before accessing the clipboard', async () => {
   const clipboard = await import('../packages/shims/src/shims/expo-clipboard.js');
   let accesses = 0;
-  await withWx({ getClipboardData() { accesses++; }, setClipboardData() { accesses++; } }, async () => {
-    await assert.rejects(clipboard.getStringAsync({ preferredFormat: clipboard.StringFormat.HTML }), /only plain text/);
-    await assert.rejects(clipboard.setStringAsync('<b>text</b>', { inputFormat: clipboard.StringFormat.HTML }), /only plain text/);
-    await assert.rejects(clipboard.setStringAsync('secret', { android: { isSensitive: true } }), /sensitive clipboard protection/);
-    await assert.rejects(clipboard.setStringAsync(42 as any), TypeError);
-    assert.equal(accesses, 0);
-  });
+  await withWx(
+    {
+      getClipboardData() {
+        accesses++;
+      },
+      setClipboardData() {
+        accesses++;
+      },
+    },
+    async () => {
+      await assert.rejects(
+        clipboard.getStringAsync({ preferredFormat: clipboard.StringFormat.HTML }),
+        /only plain text/,
+      );
+      await assert.rejects(
+        clipboard.setStringAsync('<b>text</b>', { inputFormat: clipboard.StringFormat.HTML }),
+        /only plain text/,
+      );
+      await assert.rejects(
+        clipboard.setStringAsync('secret', { android: { isSensitive: true } }),
+        /sensitive clipboard protection/,
+      );
+      await assert.rejects(clipboard.setStringAsync(42 as any), TypeError);
+      assert.equal(accesses, 0);
+    },
+  );
 });
 
 test('expo-clipboard exposes unsupported capabilities without simulating their success', async () => {
@@ -336,17 +576,32 @@ test('expo-clipboard exposes unsupported capabilities without simulating their s
   assert.deepEqual(clipboard.StringFormat, { PLAIN_TEXT: 'plainText', HTML: 'html' });
   assert.deepEqual(clipboard.ContentType, { PLAIN_TEXT: 'plain-text', HTML: 'html', IMAGE: 'image', URL: 'url' });
   for (const operation of [
-    () => clipboard.getImageAsync({ format: 'png' }), () => clipboard.setImageAsync('encoded'), clipboard.hasImageAsync,
-    clipboard.getUrlAsync, () => clipboard.setUrlAsync('https://example.test'), clipboard.hasUrlAsync,
-  ]) await assert.rejects(operation(), { code: 'ERR_CLIPBOARD_UNAVAILABLE' });
+    () => clipboard.getImageAsync({ format: 'png' }),
+    () => clipboard.setImageAsync('encoded'),
+    clipboard.hasImageAsync,
+    clipboard.getUrlAsync,
+    () => clipboard.setUrlAsync('https://example.test'),
+    clipboard.hasUrlAsync,
+  ])
+    await assert.rejects(operation(), { code: 'ERR_CLIPBOARD_UNAVAILABLE' });
   assert.throws(() => clipboard.setString('text'), /use setStringAsync/);
   let callbacks = 0;
-  assert.throws(() => clipboard.addClipboardListener(() => { callbacks++; }), /subscriptions/);
+  assert.throws(
+    () =>
+      clipboard.addClipboardListener(() => {
+        callbacks++;
+      }),
+    /subscriptions/,
+  );
   assert.equal(clipboard.isPasteButtonAvailable, false);
   assert.equal(clipboard.ClipboardPasteButton(), null);
   assert.equal(callbacks, 0);
   let removals = 0;
-  clipboard.removeClipboardListener({ remove() { removals++; } });
+  clipboard.removeClipboardListener({
+    remove() {
+      removals++;
+    },
+  });
   assert.equal(removals, 1);
   assert.equal(clipboard.default.setStringAsync, clipboard.setStringAsync);
 });
@@ -365,16 +620,28 @@ function fakeLocationWx(overrides = {}) {
   const removedErrors: any[] = [];
   const operations: string[] = [];
   const api = {
-    getLocation(options: any) { positions.push(options); },
-    startLocationUpdate(options: any) { operations.push('start'); starts.push(options); },
-    stopLocationUpdate(options: any) { operations.push('stop'); stops.push(options); },
-    onLocationChange(callback: (event?: any) => void) { changes.add(callback); },
+    getLocation(options: any) {
+      positions.push(options);
+    },
+    startLocationUpdate(options: any) {
+      operations.push('start');
+      starts.push(options);
+    },
+    stopLocationUpdate(options: any) {
+      operations.push('stop');
+      stops.push(options);
+    },
+    onLocationChange(callback: (event?: any) => void) {
+      changes.add(callback);
+    },
     offLocationChange(callback: (event?: any) => void) {
       assert.equal(typeof callback, 'function', 'never remove all native listeners');
       removedChanges.push(callback);
       changes.delete(callback);
     },
-    onLocationChangeError(callback: (error: any) => void) { errors.add(callback); },
+    onLocationChangeError(callback: (error: any) => void) {
+      errors.add(callback);
+    },
     offLocationChangeError(callback: (error: any) => void) {
       assert.equal(typeof callback, 'function', 'never remove all native error listeners');
       removedErrors.push(callback);
@@ -383,9 +650,21 @@ function fakeLocationWx(overrides = {}) {
     ...overrides,
   };
   return {
-    api, positions, starts, stops, changes, errors, removedChanges, removedErrors, operations,
-    emit(event: any = { latitude: 31.2, longitude: 121.5 }) { for (const callback of [...changes]) callback(event); },
-    emitError(error: any) { for (const callback of [...errors]) callback(error); },
+    api,
+    positions,
+    starts,
+    stops,
+    changes,
+    errors,
+    removedChanges,
+    removedErrors,
+    operations,
+    emit(event: any = { latitude: 31.2, longitude: 121.5 }) {
+      for (const callback of [...changes]) callback(event);
+    },
+    emitError(error: any) {
+      for (const callback of [...errors]) callback(error);
+    },
   };
 }
 
@@ -395,24 +674,52 @@ test('expo-location requests WGS84 with the accuracy threshold and timestamps ca
   let now = 100;
   t.mock.method(Date, 'now', () => now);
   const requests: any[] = [];
-  await withWx({ getLocation(options: any) { requests.push(options); } }, async () => {
-    for (const accuracy of [undefined, 1, 2, 3, 4, 5, 6]) {
-      now = 100;
-      let settled = false;
-      const pending = location.getCurrentPositionAsync(accuracy === undefined ? {} : { accuracy }).then((result) => { settled = true; return result; });
-      const request = requests.at(-1);
-      assert.equal(request.type, 'wgs84');
-      assert.equal(request.isHighAccuracy, (accuracy ?? 3) >= 4);
-      await Promise.resolve();
-      assert.equal(settled, false);
-      now = 250;
-      request.success({ latitude: 30, longitude: 120, horizontalAccuracy: 2, accuracy: 8, speed: 0, altitude: 50, altitudeAccuracy: 4, heading: 90, timestamp: 1 });
-      assert.deepEqual(await pending, {
-        coords: { latitude: 30, longitude: 120, accuracy: 2, speed: 0, altitude: null, altitudeAccuracy: null, heading: null },
-        timestamp: 250,
-      });
-    }
-  });
+  await withWx(
+    {
+      getLocation(options: any) {
+        requests.push(options);
+      },
+    },
+    async () => {
+      for (const accuracy of [undefined, 1, 2, 3, 4, 5, 6]) {
+        now = 100;
+        let settled = false;
+        const pending = location.getCurrentPositionAsync(accuracy === undefined ? {} : { accuracy }).then((result) => {
+          settled = true;
+          return result;
+        });
+        const request = requests.at(-1);
+        assert.equal(request.type, 'wgs84');
+        assert.equal(request.isHighAccuracy, (accuracy ?? 3) >= 4);
+        await Promise.resolve();
+        assert.equal(settled, false);
+        now = 250;
+        request.success({
+          latitude: 30,
+          longitude: 120,
+          horizontalAccuracy: 2,
+          accuracy: 8,
+          speed: 0,
+          altitude: 50,
+          altitudeAccuracy: 4,
+          heading: 90,
+          timestamp: 1,
+        });
+        assert.deepEqual(await pending, {
+          coords: {
+            latitude: 30,
+            longitude: 120,
+            accuracy: 2,
+            speed: 0,
+            altitude: null,
+            altitudeAccuracy: null,
+            heading: null,
+          },
+          timestamp: 250,
+        });
+      }
+    },
+  );
 });
 
 test('expo-location normalizes optional measurements without inventing unsupported fields', async () => {
@@ -426,78 +733,159 @@ test('expo-location normalizes optional measurements without inventing unsupport
     [{ horizontalAccuracy: Infinity, accuracy: -1, speed: NaN }, null, null],
     [{ horizontalAccuracy: null, accuracy: '3', speed: null }, null, null],
   ] as const) {
-    await withWx({ getLocation({ success }: any) { queueMicrotask(() => success({ latitude: -90, longitude: 180, ...native })); } }, async () => {
-      const result = await location.getCurrentPositionAsync();
-      assert.deepEqual(result.coords, { latitude: -90, longitude: 180, accuracy, speed, altitude: null, altitudeAccuracy: null, heading: null });
-      assert.equal(typeof result.timestamp, 'number');
-    });
+    await withWx(
+      {
+        getLocation({ success }: any) {
+          queueMicrotask(() => success({ latitude: -90, longitude: 180, ...native }));
+        },
+      },
+      async () => {
+        const result = await location.getCurrentPositionAsync();
+        assert.deepEqual(result.coords, {
+          latitude: -90,
+          longitude: 180,
+          accuracy,
+          speed,
+          altitude: null,
+          altitudeAccuracy: null,
+          heading: null,
+        });
+        assert.equal(typeof result.timestamp, 'number');
+      },
+    );
   }
 });
 
 test('expo-location rejects missing, nonfinite, nonnumeric and out-of-range coordinates', async () => {
   const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const result of [
-    undefined, null, {}, { latitude: 0 }, { longitude: 0 },
+    undefined,
+    null,
+    {},
+    { latitude: 0 },
+    { longitude: 0 },
     ...[NaN, Infinity, -Infinity, '0', null, 90.01, -90.01].map((latitude) => ({ latitude, longitude: 0 })),
     ...[NaN, Infinity, -Infinity, '0', null, 180.01, -180.01].map((longitude) => ({ latitude: 0, longitude })),
   ]) {
-    await withWx({ getLocation({ success }: any) { queueMicrotask(() => success(result)); } }, async () => {
-      await assert.rejects(location.getCurrentPositionAsync(), /invalid coordinates/);
-    });
+    await withWx(
+      {
+        getLocation({ success }: any) {
+          queueMicrotask(() => success(result));
+        },
+      },
+      async () => {
+        await assert.rejects(location.getCurrentPositionAsync(), /invalid coordinates/);
+      },
+    );
   }
 });
 
 test('expo-location preserves native one-shot failures and synchronous throws', async () => {
   const location = await import('../packages/shims/src/shims/expo-location.js');
   const failure = { errMsg: 'getLocation:fail privacy authorization required', errCode: 102 };
-  await withWx({ getLocation({ fail }: any) { queueMicrotask(() => fail(failure)); } }, async () => {
-    await assert.rejects(location.getCurrentPositionAsync(), (error) => error === failure);
-  });
+  await withWx(
+    {
+      getLocation({ fail }: any) {
+        queueMicrotask(() => fail(failure));
+      },
+    },
+    async () => {
+      await assert.rejects(location.getCurrentPositionAsync(), (error) => error === failure);
+    },
+  );
   const thrown = new Error('location configuration missing');
-  await withWx({ getLocation() { throw thrown; } }, async () => {
-    await assert.rejects(location.getCurrentPositionAsync(), (error) => error === thrown);
-  });
+  await withWx(
+    {
+      getLocation() {
+        throw thrown;
+      },
+    },
+    async () => {
+      await assert.rejects(location.getCurrentPositionAsync(), (error) => error === thrown);
+    },
+  );
 });
 
 test('expo-location validates accuracy and rejects unsupported options before native access', async () => {
   const location = await import('../packages/shims/src/shims/expo-location.js');
   let accesses = 0;
-  const native = fakeLocationWx({ getLocation() { accesses++; }, startLocationUpdate() { accesses++; } });
+  const native = fakeLocationWx({
+    getLocation() {
+      accesses++;
+    },
+    startLocationUpdate() {
+      accesses++;
+    },
+  });
   await withWx(native.api, async () => {
     for (const accuracy of [0, 7, -1, 3.5, NaN, Infinity, '4', null]) {
       await assert.rejects(location.getCurrentPositionAsync({ accuracy } as any), TypeError);
-      await assert.rejects(location.watchPositionAsync({ accuracy } as any, () => {}), TypeError);
+      await assert.rejects(
+        location.watchPositionAsync({ accuracy } as any, () => {}),
+        TypeError,
+      );
     }
     for (const options of [{ timeInterval: 1 }, { distanceInterval: 10 }, { mayShowUserSettingsDialog: true }]) {
       await assert.rejects(location.getCurrentPositionAsync(options), { code: 'ERR_LOCATION_UNAVAILABLE' });
-      await assert.rejects(location.watchPositionAsync(options, () => {}), { code: 'ERR_LOCATION_UNAVAILABLE' });
+      await assert.rejects(
+        location.watchPositionAsync(options, () => {}),
+        { code: 'ERR_LOCATION_UNAVAILABLE' },
+      );
     }
     await assert.rejects(location.watchPositionAsync({}, null as any), TypeError);
-    await assert.rejects(location.watchPositionAsync({}, () => {}, true as any), TypeError);
+    await assert.rejects(
+      location.watchPositionAsync({}, () => {}, true as any),
+      TypeError,
+    );
     assert.equal(accesses, 0);
     assert.equal(native.changes.size, 0);
   });
-  await withWx({ getLocation({ success }: any) { success({ latitude: 0, longitude: 0 }); } }, async () => {
-    assert.equal((await location.getCurrentPositionAsync({ timeInterval: 0, distanceInterval: 0, mayShowUserSettingsDialog: false })).coords.latitude, 0);
-  });
+  await withWx(
+    {
+      getLocation({ success }: any) {
+        success({ latitude: 0, longitude: 0 });
+      },
+    },
+    async () => {
+      assert.equal(
+        (
+          await location.getCurrentPositionAsync({
+            timeInterval: 0,
+            distanceInterval: 0,
+            mayShowUserSettingsDialog: false,
+          })
+        ).coords.latitude,
+        0,
+      );
+    },
+  );
 });
 
 test('expo-location queries actual foreground permission states without caching', async () => {
   const location = await import('../packages/shims/src/shims/expo-location.js');
   const requests: any[] = [];
-  await withWx({ getSetting(options: any) { requests.push(options); } }, async () => {
-    for (const [value, status, granted, canAskAgain] of [
-      [undefined, 'undetermined', false, true], [true, 'granted', true, true], [false, 'denied', false, false],
-    ] as const) {
-      const pending = location.getForegroundPermissionsAsync();
-      requests.at(-1).success({ authSetting: { 'scope.userLocation': value, 'scope.camera': true } });
-      assert.deepEqual(await pending, { status, granted, canAskAgain, expires: 'never' });
-    }
-    const missingScope = location.getForegroundPermissionsAsync();
-    requests.at(-1).success({ authSetting: {} });
-    assert.equal((await missingScope).status, 'undetermined');
-    assert.equal(requests.length, 4);
-  });
+  await withWx(
+    {
+      getSetting(options: any) {
+        requests.push(options);
+      },
+    },
+    async () => {
+      for (const [value, status, granted, canAskAgain] of [
+        [undefined, 'undetermined', false, true],
+        [true, 'granted', true, true],
+        [false, 'denied', false, false],
+      ] as const) {
+        const pending = location.getForegroundPermissionsAsync();
+        requests.at(-1).success({ authSetting: { 'scope.userLocation': value, 'scope.camera': true } });
+        assert.deepEqual(await pending, { status, granted, canAskAgain, expires: 'never' });
+      }
+      const missingScope = location.getForegroundPermissionsAsync();
+      requests.at(-1).success({ authSetting: {} });
+      assert.equal((await missingScope).status, 'undetermined');
+      assert.equal(requests.length, 4);
+    },
+  );
 });
 
 test('expo-location does not authorize already granted or refused foreground permission', async () => {
@@ -505,14 +893,27 @@ test('expo-location does not authorize already granted or refused foreground per
   for (const granted of [true, false]) {
     let queries = 0;
     let authorizations = 0;
-    await withWx({
-      getSetting({ success }: any) { queries++; queueMicrotask(() => success({ authSetting: { 'scope.userLocation': granted } })); },
-      authorize() { authorizations++; },
-    }, async () => {
-      assert.deepEqual(await location.requestForegroundPermissionsAsync(), { status: granted ? 'granted' : 'denied', granted, canAskAgain: granted, expires: 'never' });
-      assert.equal(queries, 1);
-      assert.equal(authorizations, 0);
-    });
+    await withWx(
+      {
+        getSetting({ success }: any) {
+          queries++;
+          queueMicrotask(() => success({ authSetting: { 'scope.userLocation': granted } }));
+        },
+        authorize() {
+          authorizations++;
+        },
+      },
+      async () => {
+        assert.deepEqual(await location.requestForegroundPermissionsAsync(), {
+          status: granted ? 'granted' : 'denied',
+          granted,
+          canAskAgain: granted,
+          expires: 'never',
+        });
+        assert.equal(queries, 1);
+        assert.equal(authorizations, 0);
+      },
+    );
   }
 });
 
@@ -520,23 +921,36 @@ test('expo-location authorizes only undetermined permission and verifies native 
   const location = await import('../packages/shims/src/shims/expo-location.js');
   const queries: any[] = [];
   const authorizations: any[] = [];
-  await withWx({ getSetting(options: any) { queries.push(options); }, authorize(options: any) { authorizations.push(options); } }, async () => {
-    let settled = false;
-    const pending = location.requestForegroundPermissionsAsync().then((permission) => { settled = true; return permission; });
-    assert.equal(queries.length, 1);
-    assert.equal(authorizations.length, 0);
-    queries[0].success({ authSetting: {} });
-    await flushLocationWork();
-    assert.equal(authorizations.length, 1);
-    assert.equal(authorizations[0].scope, 'scope.userLocation');
-    assert.equal(queries.length, 1);
-    authorizations[0].success();
-    await flushLocationWork();
-    assert.equal(queries.length, 2);
-    assert.equal(settled, false);
-    queries[1].success({ authSetting: { 'scope.userLocation': true } });
-    assert.deepEqual(await pending, { status: 'granted', granted: true, canAskAgain: true, expires: 'never' });
-  });
+  await withWx(
+    {
+      getSetting(options: any) {
+        queries.push(options);
+      },
+      authorize(options: any) {
+        authorizations.push(options);
+      },
+    },
+    async () => {
+      let settled = false;
+      const pending = location.requestForegroundPermissionsAsync().then((permission) => {
+        settled = true;
+        return permission;
+      });
+      assert.equal(queries.length, 1);
+      assert.equal(authorizations.length, 0);
+      queries[0].success({ authSetting: {} });
+      await flushLocationWork();
+      assert.equal(authorizations.length, 1);
+      assert.equal(authorizations[0].scope, 'scope.userLocation');
+      assert.equal(queries.length, 1);
+      authorizations[0].success();
+      await flushLocationWork();
+      assert.equal(queries.length, 2);
+      assert.equal(settled, false);
+      queries[1].success({ authSetting: { 'scope.userLocation': true } });
+      assert.deepEqual(await pending, { status: 'granted', granted: true, canAskAgain: true, expires: 'never' });
+    },
+  );
 });
 
 test('expo-location rejects authorize success that leaves permission undetermined or denied', async () => {
@@ -544,14 +958,22 @@ test('expo-location rejects authorize success that leaves permission undetermine
   for (const authSetting of [{}, { 'scope.userLocation': false }]) {
     let queries = 0;
     let authorizations = 0;
-    await withWx({
-      getSetting({ success }: any) { queueMicrotask(() => success({ authSetting: ++queries === 1 ? {} : authSetting })); },
-      authorize({ success }: any) { authorizations++; queueMicrotask(() => success()); },
-    }, async () => {
-      await assert.rejects(location.requestForegroundPermissionsAsync(), /succeeded without granting/);
-      assert.equal(queries, 2);
-      assert.equal(authorizations, 1);
-    });
+    await withWx(
+      {
+        getSetting({ success }: any) {
+          queueMicrotask(() => success({ authSetting: ++queries === 1 ? {} : authSetting }));
+        },
+        authorize({ success }: any) {
+          authorizations++;
+          queueMicrotask(() => success());
+        },
+      },
+      async () => {
+        await assert.rejects(location.requestForegroundPermissionsAsync(), /succeeded without granting/);
+        assert.equal(queries, 2);
+        assert.equal(authorizations, 1);
+      },
+    );
   }
 });
 
@@ -559,53 +981,85 @@ test('expo-location preserves query, authorization and verification failures rat
   const location = await import('../packages/shims/src/shims/expo-location.js');
   for (const stage of ['query', 'initial', 'authorize', 'verify']) {
     for (const sync of [false, true]) {
-      const failure = sync ? new Error(`${stage}: native configuration threw`) : { errMsg: `${stage}: privacy agreement missing`, errCode: 200 };
+      const failure = sync
+        ? new Error(`${stage}: native configuration threw`)
+        : { errMsg: `${stage}: privacy agreement missing`, errCode: 200 };
       const calls: string[] = [];
       let queries = 0;
       const failNative = (options: any) => {
         if (sync) throw failure;
         queueMicrotask(() => options.fail(failure));
       };
-      await withWx({
-        getSetting(options: any) {
-          calls.push('getSetting');
-          queries++;
-          if (stage === 'query' || stage === 'initial' || (stage === 'verify' && queries === 2)) failNative(options);
-          else queueMicrotask(() => options.success({ authSetting: {} }));
+      await withWx(
+        {
+          getSetting(options: any) {
+            calls.push('getSetting');
+            queries++;
+            if (stage === 'query' || stage === 'initial' || (stage === 'verify' && queries === 2)) failNative(options);
+            else queueMicrotask(() => options.success({ authSetting: {} }));
+          },
+          authorize(options: any) {
+            calls.push('authorize');
+            if (stage === 'authorize') failNative(options);
+            else queueMicrotask(() => options.success());
+          },
         },
-        authorize(options: any) {
-          calls.push('authorize');
-          if (stage === 'authorize') failNative(options);
-          else queueMicrotask(() => options.success());
+        async () => {
+          await assert.rejects(
+            stage === 'query' ? location.getForegroundPermissionsAsync() : location.requestForegroundPermissionsAsync(),
+            (error) => error === failure,
+          );
+          assert.deepEqual(
+            calls,
+            stage === 'verify'
+              ? ['getSetting', 'authorize', 'getSetting']
+              : stage === 'authorize'
+                ? ['getSetting', 'authorize']
+                : ['getSetting'],
+          );
         },
-      }, async () => {
-        await assert.rejects(stage === 'query' ? location.getForegroundPermissionsAsync() : location.requestForegroundPermissionsAsync(), (error) => error === failure);
-        assert.deepEqual(calls, stage === 'verify' ? ['getSetting', 'authorize', 'getSetting'] : stage === 'authorize' ? ['getSetting', 'authorize'] : ['getSetting']);
-      });
+      );
     }
   }
 });
 
 test('expo-location rejects missing or malformed authorization settings, not just missing scope', async () => {
   const location = await import('../packages/shims/src/shims/expo-location.js');
-  for (const result of [undefined, null, {}, { authSetting: null }, { authSetting: [] }, { authSetting: 'yes' }, ...['true', 1, null].map((value) => ({ authSetting: { 'scope.userLocation': value } }))]) {
+  for (const result of [
+    undefined,
+    null,
+    {},
+    { authSetting: null },
+    { authSetting: [] },
+    { authSetting: 'yes' },
+    ...['true', 1, null].map((value) => ({ authSetting: { 'scope.userLocation': value } })),
+  ]) {
     let authorizations = 0;
-    await withWx({
-      getSetting({ success }: any) { queueMicrotask(() => success(result)); },
-      authorize() { authorizations++; },
-    }, async () => {
-      await assert.rejects(location.getForegroundPermissionsAsync(), /invalid authorization settings/);
-      await assert.rejects(location.requestForegroundPermissionsAsync(), /invalid authorization settings/);
-      assert.equal(authorizations, 0);
-    });
+    await withWx(
+      {
+        getSetting({ success }: any) {
+          queueMicrotask(() => success(result));
+        },
+        authorize() {
+          authorizations++;
+        },
+      },
+      async () => {
+        await assert.rejects(location.getForegroundPermissionsAsync(), /invalid authorization settings/);
+        await assert.rejects(location.requestForegroundPermissionsAsync(), /invalid authorization settings/);
+        assert.equal(authorizations, 0);
+      },
+    );
   }
 });
 
 test('expo-location fails closed without wx or each required native capability', async () => {
   const location = await import('../packages/shims/src/shims/expo-location.js');
   const operations = [
-    () => location.getCurrentPositionAsync(), () => location.getForegroundPermissionsAsync(),
-    () => location.requestForegroundPermissionsAsync(), () => location.hasServicesEnabledAsync(),
+    () => location.getCurrentPositionAsync(),
+    () => location.getForegroundPermissionsAsync(),
+    () => location.requestForegroundPermissionsAsync(),
+    () => location.hasServicesEnabledAsync(),
     () => location.watchPositionAsync({}, () => {}),
   ];
   for (const api of [undefined, {}, { getLocation: true, getSetting: true, authorize: true, getSystemSetting: true }]) {
@@ -613,18 +1067,39 @@ test('expo-location fails closed without wx or each required native capability',
       for (const operation of operations) await assert.rejects(operation(), { code: 'ERR_LOCATION_UNAVAILABLE' });
     });
   }
-  for (const method of ['getLocation', 'startLocationUpdate', 'stopLocationUpdate', 'onLocationChange', 'offLocationChange', 'onLocationChangeError', 'offLocationChangeError']) {
+  for (const method of [
+    'getLocation',
+    'startLocationUpdate',
+    'stopLocationUpdate',
+    'onLocationChange',
+    'offLocationChange',
+    'onLocationChangeError',
+    'offLocationChangeError',
+  ]) {
     const native = fakeLocationWx({ [method]: undefined });
     await withWx(native.api, async () => {
-      await assert.rejects(location.watchPositionAsync({}, () => {}), { code: 'ERR_LOCATION_UNAVAILABLE', message: new RegExp(`wx\\.${method}`) });
+      await assert.rejects(
+        location.watchPositionAsync({}, () => {}),
+        { code: 'ERR_LOCATION_UNAVAILABLE', message: new RegExp(`wx\\.${method}`) },
+      );
       assert.equal(native.starts.length, 0);
       assert.equal(native.changes.size, 0);
       assert.equal(native.errors.size, 0);
     });
   }
-  await withWx({ getSetting() { assert.fail('missing authorize must fail before querying'); } }, async () => {
-    await assert.rejects(location.requestForegroundPermissionsAsync(), { code: 'ERR_LOCATION_UNAVAILABLE', message: /wx\.authorize/ });
-  });
+  await withWx(
+    {
+      getSetting() {
+        assert.fail('missing authorize must fail before querying');
+      },
+    },
+    async () => {
+      await assert.rejects(location.requestForegroundPermissionsAsync(), {
+        code: 'ERR_LOCATION_UNAVAILABLE',
+        message: /wx\.authorize/,
+      });
+    },
+  );
 });
 
 test('expo-location Web guard denies native operations even with injected wx', async (t) => {
@@ -637,13 +1112,28 @@ test('expo-location Web guard denies native operations even with injected wx', a
   globalThis.__RN_WEAPP_WEB__ = true;
   let accesses = 0;
   const native = fakeLocationWx({
-    getLocation() { accesses++; }, getSetting() { accesses++; }, authorize() { accesses++; }, getSystemSetting() { accesses++; },
+    getLocation() {
+      accesses++;
+    },
+    getSetting() {
+      accesses++;
+    },
+    authorize() {
+      accesses++;
+    },
+    getSystemSetting() {
+      accesses++;
+    },
   });
   await withWx(native.api, async () => {
     for (const operation of [
-      () => location.getCurrentPositionAsync(), () => location.getForegroundPermissionsAsync(), () => location.requestForegroundPermissionsAsync(),
-      () => location.hasServicesEnabledAsync(), () => location.watchPositionAsync({}, () => {}),
-    ]) await assert.rejects(operation(), { code: 'ERR_LOCATION_UNAVAILABLE', message: /Web preview/ });
+      () => location.getCurrentPositionAsync(),
+      () => location.getForegroundPermissionsAsync(),
+      () => location.requestForegroundPermissionsAsync(),
+      () => location.hasServicesEnabledAsync(),
+      () => location.watchPositionAsync({}, () => {}),
+    ])
+      await assert.rejects(operation(), { code: 'ERR_LOCATION_UNAVAILABLE', message: /Web preview/ });
     assert.equal(await location.isBackgroundLocationAvailableAsync(), false);
     assert.equal(accesses, 0);
     assert.equal(native.starts.length, 0);
@@ -655,21 +1145,50 @@ test('expo-location services availability uses only actual boolean system state'
   const location = await import('../packages/shims/src/shims/expo-location.js');
   let enabled = true;
   let queries = 0;
-  await withWx({ getSystemSetting() { queries++; return { locationEnabled: enabled }; } }, async () => {
-    assert.equal(await location.hasServicesEnabledAsync(), true);
-    enabled = false;
-    assert.equal(await location.hasServicesEnabledAsync(), false);
-    assert.equal(queries, 2);
-  });
-  for (const result of [undefined, null, {}, { locationEnabled: 'true' }, { locationEnabled: 1 }, { locationEnabled: null }]) {
-    await withWx({ getSystemSetting() { return result; } }, async () => {
-      await assert.rejects(location.hasServicesEnabledAsync(), { code: 'ERR_LOCATION_UNAVAILABLE' });
-    });
+  await withWx(
+    {
+      getSystemSetting() {
+        queries++;
+        return { locationEnabled: enabled };
+      },
+    },
+    async () => {
+      assert.equal(await location.hasServicesEnabledAsync(), true);
+      enabled = false;
+      assert.equal(await location.hasServicesEnabledAsync(), false);
+      assert.equal(queries, 2);
+    },
+  );
+  for (const result of [
+    undefined,
+    null,
+    {},
+    { locationEnabled: 'true' },
+    { locationEnabled: 1 },
+    { locationEnabled: null },
+  ]) {
+    await withWx(
+      {
+        getSystemSetting() {
+          return result;
+        },
+      },
+      async () => {
+        await assert.rejects(location.hasServicesEnabledAsync(), { code: 'ERR_LOCATION_UNAVAILABLE' });
+      },
+    );
   }
   const failure = new Error('system settings failed');
-  await withWx({ getSystemSetting() { throw failure; } }, async () => {
-    await assert.rejects(location.hasServicesEnabledAsync(), (error) => error === failure);
-  });
+  await withWx(
+    {
+      getSystemSetting() {
+        throw failure;
+      },
+    },
+    async () => {
+      await assert.rejects(location.hasServicesEnabledAsync(), (error) => error === failure);
+    },
+  );
 });
 
 test('expo-location exposes unsupported APIs as coded failures and background availability as false', async () => {
@@ -678,12 +1197,26 @@ test('expo-location exposes unsupported APIs as coded failures and background av
   for (const api of [undefined, fakeLocationWx().api]) {
     await withWx(api, async () => {
       for (const operation of [
-        () => location.getLastKnownPositionAsync(), () => location.getBackgroundPermissionsAsync(), () => location.requestBackgroundPermissionsAsync(),
-        () => location.startLocationUpdatesAsync('task'), () => location.stopLocationUpdatesAsync('task'), () => location.hasStartedLocationUpdatesAsync('task'),
-        () => location.geocodeAsync('address'), () => location.reverseGeocodeAsync({ latitude: 0, longitude: 0 }), () => location.getHeadingAsync(),
-        () => location.watchHeadingAsync(() => { callbacks++; }), () => location.getProviderStatusAsync(), () => location.enableNetworkProviderAsync(),
-        () => location.startGeofencingAsync('task', []), () => location.stopGeofencingAsync('task'), () => location.hasStartedGeofencingAsync('task'),
-      ]) await assert.rejects(operation(), { code: 'ERR_LOCATION_UNAVAILABLE' });
+        () => location.getLastKnownPositionAsync(),
+        () => location.getBackgroundPermissionsAsync(),
+        () => location.requestBackgroundPermissionsAsync(),
+        () => location.startLocationUpdatesAsync('task'),
+        () => location.stopLocationUpdatesAsync('task'),
+        () => location.hasStartedLocationUpdatesAsync('task'),
+        () => location.geocodeAsync('address'),
+        () => location.reverseGeocodeAsync({ latitude: 0, longitude: 0 }),
+        () => location.getHeadingAsync(),
+        () =>
+          location.watchHeadingAsync(() => {
+            callbacks++;
+          }),
+        () => location.getProviderStatusAsync(),
+        () => location.enableNetworkProviderAsync(),
+        () => location.startGeofencingAsync('task', []),
+        () => location.stopGeofencingAsync('task'),
+        () => location.hasStartedGeofencingAsync('task'),
+      ])
+        await assert.rejects(operation(), { code: 'ERR_LOCATION_UNAVAILABLE' });
       assert.throws(() => location.useBackgroundPermissions(), { code: 'ERR_LOCATION_UNAVAILABLE' });
       assert.equal(await location.isBackgroundLocationAvailableAsync(), false);
     });
@@ -699,7 +1232,10 @@ test('expo-location watchers share WGS84 reads, coalesce inflight triggers and u
   const lowResults: any[] = [];
   const highResults: any[] = [];
   await withWx(native.api, async () => {
-    const pending = [location.watchPositionAsync({ accuracy: 2 }, (result) => lowResults.push(result)), location.watchPositionAsync({ accuracy: 6 }, (result) => highResults.push(result))];
+    const pending = [
+      location.watchPositionAsync({ accuracy: 2 }, (result) => lowResults.push(result)),
+      location.watchPositionAsync({ accuracy: 6 }, (result) => highResults.push(result)),
+    ];
     await flushLocationWork();
     assert.equal(native.starts.length, 1);
     assert.equal(native.starts[0].type, 'wgs84');
@@ -720,7 +1256,11 @@ test('expo-location watchers share WGS84 reads, coalesce inflight triggers and u
     assert.equal(lowResults.length, 1);
     assert.equal(highResults.length, 1);
     assert.equal(lowResults[0], highResults[0], 'one native fix is shared');
-    assert.deepEqual([lowResults[0].coords.latitude, lowResults[0].coords.longitude], [30, 120], 'continuous GCJ02 coordinates never escape');
+    assert.deepEqual(
+      [lowResults[0].coords.latitude, lowResults[0].coords.longitude],
+      [30, 120],
+      'continuous GCJ02 coordinates never escape',
+    );
     assert.equal(native.positions.length, 1, 'inflight triggers are coalesced rather than queued');
     high.remove();
     native.emit();
@@ -743,8 +1283,12 @@ test('expo-location removal is immediate and refcounted with callback-specific f
   const native = fakeLocationWx();
   const foreignChanges: any[] = [];
   const foreignErrors: any[] = [];
-  const foreignChange = (event: any) => { foreignChanges.push(event); };
-  const foreignError = (error: any) => { foreignErrors.push(error); };
+  const foreignChange = (event: any) => {
+    foreignChanges.push(event);
+  };
+  const foreignError = (error: any) => {
+    foreignErrors.push(error);
+  };
   native.api.onLocationChange(foreignChange);
   native.api.onLocationChangeError(foreignError);
   const firstResults: any[] = [];
@@ -753,8 +1297,16 @@ test('expo-location removal is immediate and refcounted with callback-specific f
   const secondErrors: string[] = [];
   await withWx(native.api, async () => {
     const pending = [
-      location.watchPositionAsync({}, (result) => firstResults.push(result), (error) => firstErrors.push(error)),
-      location.watchPositionAsync({}, (result) => secondResults.push(result), (error) => secondErrors.push(error)),
+      location.watchPositionAsync(
+        {},
+        (result) => firstResults.push(result),
+        (error) => firstErrors.push(error),
+      ),
+      location.watchPositionAsync(
+        {},
+        (result) => secondResults.push(result),
+        (error) => secondErrors.push(error),
+      ),
     ];
     await flushLocationWork();
     native.starts[0].success();
@@ -809,7 +1361,12 @@ test('expo-location serializes restart behind completion of the last watcher sto
     await flushLocationWork();
     assert.equal(native.stops.length, 1);
     let restarted = false;
-    const nextPending = location.watchPositionAsync({ accuracy: 4 }, () => {}).then((watcher) => { restarted = true; return watcher; });
+    const nextPending = location
+      .watchPositionAsync({ accuracy: 4 }, () => {})
+      .then((watcher) => {
+        restarted = true;
+        return watcher;
+      });
     await flushLocationWork();
     assert.equal(restarted, false);
     assert.deepEqual(native.operations, ['start', 'stop']);
@@ -867,9 +1424,17 @@ test('expo-location synchronous start throws preserve identity and do not poison
   const location = await import('../packages/shims/src/shims/expo-location.js');
   const failure = new Error('native start configuration threw');
   let broken = true;
-  const native = fakeLocationWx({ startLocationUpdate({ success }: any) { if (broken) throw failure; queueMicrotask(() => success()); } });
+  const native = fakeLocationWx({
+    startLocationUpdate({ success }: any) {
+      if (broken) throw failure;
+      queueMicrotask(() => success());
+    },
+  });
   await withWx(native.api, async () => {
-    await assert.rejects(location.watchPositionAsync({}, () => {}), (error) => error === failure);
+    await assert.rejects(
+      location.watchPositionAsync({}, () => {}),
+      (error) => error === failure,
+    );
     assert.equal(native.changes.size, 0);
     assert.equal(native.errors.size, 0);
     assert.equal(native.removedChanges.length, 1);
@@ -890,15 +1455,21 @@ test('expo-location failed stops report errors and retain started ownership unti
     const failure = sync ? new Error('native stop threw') : { errMsg: 'stopLocationUpdate:fail busy' };
     let broken = true;
     const stopRequests: any[] = [];
-    const native = fakeLocationWx({ stopLocationUpdate(options: any) {
-      stopRequests.push(options);
-      if (broken && sync) throw failure;
-      if (broken) queueMicrotask(() => options.fail(failure));
-      else queueMicrotask(() => options.success());
-    } });
+    const native = fakeLocationWx({
+      stopLocationUpdate(options: any) {
+        stopRequests.push(options);
+        if (broken && sync) throw failure;
+        if (broken) queueMicrotask(() => options.fail(failure));
+        else queueMicrotask(() => options.success());
+      },
+    });
     const reports: string[] = [];
     await withWx(native.api, async () => {
-      const pending = location.watchPositionAsync({}, () => assert.fail('removed watcher received a fix'), (error) => reports.push(error));
+      const pending = location.watchPositionAsync(
+        {},
+        () => assert.fail('removed watcher received a fix'),
+        (error) => reports.push(error),
+      );
       await flushLocationWork();
       native.starts[0].success();
       const first = await pending;
@@ -933,7 +1504,11 @@ test('expo-location watcher errors are strings and failed WGS84 reads recover wi
   const reports: string[] = [];
   const results: any[] = [];
   await withWx(native.api, async () => {
-    const pending = location.watchPositionAsync({}, (result) => results.push(result), (error) => reports.push(error));
+    const pending = location.watchPositionAsync(
+      {},
+      (result) => results.push(result),
+      (error) => reports.push(error),
+    );
     await flushLocationWork();
     native.starts[0].success();
     const watcher = await pending;
@@ -949,11 +1524,19 @@ test('expo-location watcher errors are strings and failed WGS84 reads recover wi
     await flushLocationWork();
     const thrown = new Error('WGS84 read threw');
     const getLocation = native.api.getLocation;
-    native.api.getLocation = () => { throw thrown; };
+    native.api.getLocation = () => {
+      throw thrown;
+    };
     native.emit();
     await flushLocationWork();
     native.api.getLocation = getLocation;
-    assert.deepEqual(reports.slice(0, 5), ['native permission denied', 'native configuration error', 'native string error', '42', 'WGS84 read failed']);
+    assert.deepEqual(reports.slice(0, 5), [
+      'native permission denied',
+      'native configuration error',
+      'native string error',
+      '42',
+      'WGS84 read failed',
+    ]);
     assert.match(reports[5], /invalid coordinates/);
     assert.equal(reports[6], 'WGS84 read threw');
     assert.deepEqual(results, []);
@@ -976,7 +1559,11 @@ test('expo-location stale inflight success and failure cannot reach removed or r
     const newResults: any[] = [];
     const reports: string[] = [];
     await withWx(native.api, async () => {
-      const pending = location.watchPositionAsync({}, (result) => oldResults.push(result), (error) => reports.push(error));
+      const pending = location.watchPositionAsync(
+        {},
+        (result) => oldResults.push(result),
+        (error) => reports.push(error),
+      );
       await flushLocationWork();
       native.starts[0].success();
       const old = await pending;
@@ -985,7 +1572,11 @@ test('expo-location stale inflight success and failure cannot reach removed or r
       await flushLocationWork();
       native.stops[0].success();
       await flushLocationWork();
-      const nextPending = location.watchPositionAsync({}, (result) => newResults.push(result), (error) => reports.push(error));
+      const nextPending = location.watchPositionAsync(
+        {},
+        (result) => newResults.push(result),
+        (error) => reports.push(error),
+      );
       await flushLocationWork();
       native.starts[1].success();
       const next = await nextPending;
@@ -1053,37 +1644,47 @@ test('expo-location foreground hook defaults to querying and exposes stable requ
     return createElement('text', null, state[0]?.status ?? 'pending');
   }
   const writes: any[] = [];
-  await withWx({
-    getSetting({ success }: any) { queries++; queueMicrotask(() => success({ authSetting: granted === undefined ? {} : { 'scope.userLocation': granted } })); },
-    authorize({ success }: any) { authorizations++; granted = true; queueMicrotask(() => success()); },
-  }, async () => {
-    const root = mount(createElement(Probe), (tree: any) => writes.push(tree));
-    try {
-      assert.equal(currentPermission(), null);
-      assert.equal(state!.length, 3);
-      const [, request, get] = state!;
-      await flushLocationWork();
-      await flushLocationWork();
-      assert.equal(currentPermission()?.status, 'undetermined');
-      assert.equal(queries, 1);
-      assert.equal(authorizations, 0);
-      assert.equal(writes.at(-1)[0].children[0].text, 'undetermined');
-      assert.equal((await request()).granted, true);
-      await flushLocationWork();
-      await flushLocationWork();
-      assert.equal(currentPermission()?.status, 'granted');
-      assert.equal(authorizations, 1);
-      granted = false;
-      assert.equal((await get()).canAskAgain, false);
-      await flushLocationWork();
-      await flushLocationWork();
-      assert.equal(currentPermission()?.status, 'denied');
-      assert.equal(state![1], request);
-      assert.equal(state![2], get);
-    } finally {
-      root.unmount();
-    }
-  });
+  await withWx(
+    {
+      getSetting({ success }: any) {
+        queries++;
+        queueMicrotask(() => success({ authSetting: granted === undefined ? {} : { 'scope.userLocation': granted } }));
+      },
+      authorize({ success }: any) {
+        authorizations++;
+        granted = true;
+        queueMicrotask(() => success());
+      },
+    },
+    async () => {
+      const root = mount(createElement(Probe), (tree: any) => writes.push(tree));
+      try {
+        assert.equal(currentPermission(), null);
+        assert.equal(state!.length, 3);
+        const [, request, get] = state!;
+        await flushLocationWork();
+        await flushLocationWork();
+        assert.equal(currentPermission()?.status, 'undetermined');
+        assert.equal(queries, 1);
+        assert.equal(authorizations, 0);
+        assert.equal(writes.at(-1)[0].children[0].text, 'undetermined');
+        assert.equal((await request()).granted, true);
+        await flushLocationWork();
+        await flushLocationWork();
+        assert.equal(currentPermission()?.status, 'granted');
+        assert.equal(authorizations, 1);
+        granted = false;
+        assert.equal((await get()).canAskAgain, false);
+        await flushLocationWork();
+        await flushLocationWork();
+        assert.equal(currentPermission()?.status, 'denied');
+        assert.equal(state![1], request);
+        assert.equal(state![2], get);
+      } finally {
+        root.unmount();
+      }
+    },
+  );
 });
 
 test('expo-location foreground hook honors disabled queries and request-on-mount options', async () => {
@@ -1098,31 +1699,41 @@ test('expo-location foreground hook honors disabled queries and request-on-mount
       state = location.useForegroundPermissions({ get: false, request: requestOnMount });
       return null;
     }
-    await withWx({
-      getSetting({ success }: any) { queries++; queueMicrotask(() => success({ authSetting: granted ? { 'scope.userLocation': true } : {} })); },
-      authorize({ success }: any) { authorizations++; granted = true; queueMicrotask(() => success()); },
-    }, async () => {
-      const root = mount(createElement(Probe), () => {});
-      try {
-        await flushLocationWork();
-        await flushLocationWork();
-        if (requestOnMount) {
-          assert.equal(currentPermission()?.status, 'granted');
-          assert.equal(queries, 2);
-          assert.equal(authorizations, 1);
-        } else {
-          assert.equal(currentPermission(), null);
-          assert.equal(queries, 0);
-          assert.equal(authorizations, 0);
-          assert.equal((await state![2]()).status, 'undetermined');
+    await withWx(
+      {
+        getSetting({ success }: any) {
+          queries++;
+          queueMicrotask(() => success({ authSetting: granted ? { 'scope.userLocation': true } : {} }));
+        },
+        authorize({ success }: any) {
+          authorizations++;
+          granted = true;
+          queueMicrotask(() => success());
+        },
+      },
+      async () => {
+        const root = mount(createElement(Probe), () => {});
+        try {
           await flushLocationWork();
           await flushLocationWork();
-          assert.equal(currentPermission()?.status, 'undetermined');
+          if (requestOnMount) {
+            assert.equal(currentPermission()?.status, 'granted');
+            assert.equal(queries, 2);
+            assert.equal(authorizations, 1);
+          } else {
+            assert.equal(currentPermission(), null);
+            assert.equal(queries, 0);
+            assert.equal(authorizations, 0);
+            assert.equal((await state![2]()).status, 'undetermined');
+            await flushLocationWork();
+            await flushLocationWork();
+            assert.equal(currentPermission()?.status, 'undetermined');
+          }
+        } finally {
+          root.unmount();
         }
-      } finally {
-        root.unmount();
-      }
-    });
+      },
+    );
   }
 });
 
@@ -1136,45 +1747,72 @@ test('expo-location automatic permission failure reaches the error boundary with
   t.mock.method(console, 'error', (error: unknown) => logs.push(error));
   class Boundary extends Component<any, { error: Error | null }> {
     state = { error: null as Error | null };
-    static getDerivedStateFromError(error: Error) { return { error }; }
-    componentDidCatch(error: Error) { caught.push(error); }
-    render() { return this.state.error ? createElement('text', null, 'permission unavailable') : this.props.children; }
-  }
-  function Probe() { permissions.push(location.useForegroundPermissions()[0]); return null; }
-  await withWx({ getSetting({ fail }: any) { queueMicrotask(() => fail(failure)); } }, async () => {
-    const root = mount(createElement(Boundary, null, createElement(Probe)), (tree: any) => writes.push(tree));
-    try {
-      await flushLocationWork();
-      await flushLocationWork();
-      assert.deepEqual(caught, [failure]);
-      assert.deepEqual(logs, [failure]);
-      assert.ok(permissions.every((permission) => permission === null));
-      assert.equal(writes.at(-1)[0].children[0].text, 'permission unavailable');
-    } finally {
-      root.unmount();
+    static getDerivedStateFromError(error: Error) {
+      return { error };
     }
-  });
+    componentDidCatch(error: Error) {
+      caught.push(error);
+    }
+    render() {
+      return this.state.error ? createElement('text', null, 'permission unavailable') : this.props.children;
+    }
+  }
+  function Probe() {
+    permissions.push(location.useForegroundPermissions()[0]);
+    return null;
+  }
+  await withWx(
+    {
+      getSetting({ fail }: any) {
+        queueMicrotask(() => fail(failure));
+      },
+    },
+    async () => {
+      const root = mount(createElement(Boundary, null, createElement(Probe)), (tree: any) => writes.push(tree));
+      try {
+        await flushLocationWork();
+        await flushLocationWork();
+        assert.deepEqual(caught, [failure]);
+        assert.deepEqual(logs, [failure]);
+        assert.ok(permissions.every((permission) => permission === null));
+        assert.equal(writes.at(-1)[0].children[0].text, 'permission unavailable');
+      } finally {
+        root.unmount();
+      }
+    },
+  );
 });
 
 test('expo-location foreground hook ignores a pending query after unmount', async () => {
   const location = await import('../packages/shims/src/shims/expo-location.js');
   const requests: any[] = [];
   let renders = 0;
-  function Probe() { renders++; location.useForegroundPermissions(); return null; }
-  await withWx({ getSetting(options: any) { requests.push(options); } }, async () => {
-    const root = mount(createElement(Probe), () => {});
-    try {
+  function Probe() {
+    renders++;
+    location.useForegroundPermissions();
+    return null;
+  }
+  await withWx(
+    {
+      getSetting(options: any) {
+        requests.push(options);
+      },
+    },
+    async () => {
+      const root = mount(createElement(Probe), () => {});
+      try {
+        await flushLocationWork();
+        assert.equal(requests.length, 1);
+      } finally {
+        root.unmount();
+      }
+      const before = renders;
+      requests[0].success({ authSetting: { 'scope.userLocation': true } });
       await flushLocationWork();
-      assert.equal(requests.length, 1);
-    } finally {
-      root.unmount();
-    }
-    const before = renders;
-    requests[0].success({ authSetting: { 'scope.userLocation': true } });
-    await flushLocationWork();
-    await flushLocationWork();
-    assert.equal(renders, before);
-  });
+      await flushLocationWork();
+      assert.equal(renders, before);
+    },
+  );
 });
 
 test('expo-asset resolves module shapes and useAssets', async () => {
@@ -1236,7 +1874,11 @@ test('expo-asset shares pending downloads and retries after HTTP and platform fa
 
 test('expo-font shares pending loads and retries a failed WeChat font', async () => {
   const font: any = await import('../packages/shims/src/shims/expo-font.js');
-  const wx = fakeWx({ loadFontFace(options) { (this as any).calls.push(options); } });
+  const wx = fakeWx({
+    loadFontFace(options) {
+      (this as any).calls.push(options);
+    },
+  });
   await withWx(wx, async () => {
     const first = font.loadAsync({ Nunito: 'https://fonts/x.ttf' });
     const second = font.loadAsync('Nunito', 'https://fonts/x.ttf');
@@ -1245,7 +1887,10 @@ test('expo-font shares pending loads and retries a failed WeChat font', async ()
     await Promise.resolve();
     assert.equal(wx.calls.length, 1);
     const { family, source, global, scopes, fail } = wx.calls[0];
-    assert.deepEqual([family, source, global, scopes], ['Nunito', 'url("https://fonts/x.ttf")', true, ['webview', 'native']]);
+    assert.deepEqual(
+      [family, source, global, scopes],
+      ['Nunito', 'url("https://fonts/x.ttf")', true, ['webview', 'native']],
+    );
     fail({ errMsg: 'font download failed' });
     await Promise.all([first, second].map((result) => assert.rejects(result, /Nunito.*font download failed/)));
     assert.equal(font.isLoading('Nunito'), false);
@@ -1270,7 +1915,11 @@ test('expo-font shares pending loads and retries a failed WeChat font', async ()
 test('expo-font useFonts reports a host error without marking the font loaded', async (t) => {
   const { useFonts, isLoaded }: any = await import('../packages/shims/src/shims/expo-font.js');
   const fontMap = { HookFont: 'https://fonts/x.ttf' };
-  const wx = fakeWx({ loadFontFace({ fail }) { fail({ errMsg: 'invalid font' }); } });
+  const wx = fakeWx({
+    loadFontFace({ fail }) {
+      fail({ errMsg: 'invalid font' });
+    },
+  });
   let state;
   function Probe(): any {
     state = useFonts(fontMap);
@@ -1321,7 +1970,10 @@ test('expo-font adds successful browser font faces and unloads its own registrat
     assert.deepEqual([...fonts], [external]);
     assert.equal(font.isLoaded('Broken'), false);
     await font.loadAsync('BrowserFont', url);
-    assert.deepEqual([...fonts].map((face) => face.family), ['External', 'BrowserFont']);
+    assert.deepEqual(
+      [...fonts].map((face) => face.family),
+      ['External', 'BrowserFont'],
+    );
     assert.equal([...fonts][1].source, 'url("https://fonts/x.woff2")');
     assert.deepEqual(font.getLoadedFonts(), ['BrowserFont']);
     await font.unloadAllAsync();
@@ -1341,7 +1993,11 @@ test('expo-haptics maps feedback to wx vibration calls', async () => {
     await haptics.selectionAsync();
   });
   assert.deepEqual(wx.calls, [
-    ['vibrateShort', 'light'], ['vibrateShort', 'heavy'], ['vibrateShort', 'medium'], ['vibrateLong'], ['vibrateShort', 'light'],
+    ['vibrateShort', 'light'],
+    ['vibrateShort', 'heavy'],
+    ['vibrateShort', 'medium'],
+    ['vibrateLong'],
+    ['vibrateShort', 'light'],
   ]);
 });
 
@@ -1380,12 +2036,16 @@ test('expo-system-ui remembers and applies background color', async () => {
     await ui.setBackgroundColorAsync('#123456');
     assert.equal(await ui.getBackgroundColorAsync(), '#123456');
   });
-  assert.deepEqual(wx.calls[0], ['bgColor', { backgroundColor: '#123456', backgroundColorTop: '#123456', backgroundColorBottom: '#123456' }]);
+  assert.deepEqual(wx.calls[0], [
+    'bgColor',
+    { backgroundColor: '#123456', backgroundColorTop: '#123456', backgroundColorBottom: '#123456' },
+  ]);
 });
 
 test('expo-linear-gradient computes css angles for directions', async () => {
   const { LinearGradient }: any = await import('../packages/shims/src/shims/expo-linear-gradient.js');
-  const gradientOf = (props) => mountTree((createElement as any)(LinearGradient, { colors: ['#000', '#fff'], testID: 'g', ...props }))[0].style;
+  const gradientOf = (props) =>
+    mountTree((createElement as any)(LinearGradient, { colors: ['#000', '#fff'], testID: 'g', ...props }))[0].style;
   assert.match(gradientOf({}), /linear-gradient\(180deg, #000 0%, #fff 100%\)/);
   assert.match(gradientOf({ start: { x: 0, y: 0 }, end: { x: 1, y: 0 } }), /linear-gradient\(90deg/);
   assert.match(gradientOf({ start: [0, 0], end: [0, 1] }), /linear-gradient\(180deg/);
@@ -1397,10 +2057,16 @@ test('expo-linear-gradient computes css angles for directions', async () => {
 test('expo-image maps contentFit and reshapes onLoad', async () => {
   const { Image }: any = await import('../packages/shims/src/shims/expo-image.js');
   let loaded;
-  const tree = mountTree((createElement as any)(Image, {
-    testID: 'img', source: { uri: 'https://x/y.png' }, contentFit: 'fill',
-    onLoad: (event) => { loaded = event; },
-  }));
+  const tree = mountTree(
+    (createElement as any)(Image, {
+      testID: 'img',
+      source: { uri: 'https://x/y.png' },
+      contentFit: 'fill',
+      onLoad: (event) => {
+        loaded = event;
+      },
+    }),
+  );
   const node = find(tree[0] ? tree[0] : { children: tree }, 'img') ?? allNodes(tree).find((n) => n.testID === 'img');
   assert.equal(node.attributes.mode, 'scaleToFill');
   assert.equal(node.attributes.src, 'https://x/y.png');
@@ -1418,7 +2084,14 @@ test('expo-image-picker preserves successful selections, genuine cancellation an
     cancel: (options) => options.fail({ errMsg: 'chooseMedia:fail cancel' }),
     error: (options) => options.fail(failure),
   };
-  const run = (behavior, fn) => withWx(fakeWx({ chooseMedia: behavior, getImageInfo: ({ success }) => success({ width: 30, height: 40, type: 'jpeg' }) }), fn);
+  const run = (behavior, fn) =>
+    withWx(
+      fakeWx({
+        chooseMedia: behavior,
+        getImageInfo: ({ success }) => success({ width: 30, height: 40, type: 'jpeg' }),
+      }),
+      fn,
+    );
   await run(scenarios.success, async () => {
     const result = await picker.launchImageLibraryAsync({ allowsMultipleSelection: true, selectionLimit: 3 });
     assert.equal(result.canceled, false);
@@ -1433,15 +2106,24 @@ test('expo-image-picker preserves successful selections, genuine cancellation an
   await run(scenarios.error, async () => {
     await assert.rejects(picker.launchCameraAsync(), (error) => error === failure);
   });
-  await assert.rejects(withoutWx(() => picker.requestCameraPermissionsAsync()), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
-  await assert.rejects(withoutWx(() => picker.launchImageLibraryAsync()), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+  await assert.rejects(
+    withoutWx(() => picker.requestCameraPermissionsAsync()),
+    { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' },
+  );
+  await assert.rejects(
+    withoutWx(() => picker.launchImageLibraryAsync()),
+    { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' },
+  );
 });
 test('expo-image-picker maps modern media types and preserves video dimensions', async () => {
   const picker: any = await import('../packages/shims/src/shims/expo-image-picker.js');
   for (const [mediaTypes, expected] of [
     [['videos'], ['video']],
     [['images'], ['image']],
-    [['images', 'videos'], ['image', 'video']],
+    [
+      ['images', 'videos'],
+      ['image', 'video'],
+    ],
     [picker.MediaTypeOptions.Videos, ['video']],
     [picker.MediaTypeOptions.All, ['image', 'video']],
   ]) {
@@ -1449,66 +2131,126 @@ test('expo-image-picker maps modern media types and preserves video dimensions',
     const wx = fakeWx({
       chooseMedia(options): any {
         selected = options.mediaType;
-        options.success({ type: 'video', tempFiles: [{ tempFilePath: 'wxfile://tmp/video', fileType: 'video', width: 1920, height: 1080, size: 42 }] });
+        options.success({
+          type: 'video',
+          tempFiles: [{ tempFilePath: 'wxfile://tmp/video', fileType: 'video', width: 1920, height: 1080, size: 42 }],
+        });
       },
-      getImageInfo() { throw new Error('video must not be inspected as an image'); },
+      getImageInfo() {
+        throw new Error('video must not be inspected as an image');
+      },
     });
     await withWx(wx, async () => {
       const { assets } = await picker.launchImageLibraryAsync({ mediaTypes });
       assert.deepEqual(selected, expected);
-      assert.deepEqual({ type: assets[0].type, width: assets[0].width, height: assets[0].height }, { type: 'video', width: 1920, height: 1080 });
+      assert.deepEqual(
+        { type: assets[0].type, width: assets[0].width, height: assets[0].height },
+        { type: 'video', width: 1920, height: 1080 },
+      );
     });
   }
-  await withWx(fakeWx({
-    chooseMedia: ({ success }) => success({ type: 'image', tempFiles: [{ tempFilePath: '/tmp/image.png' }] }),
-    getImageInfo() { throw new Error('image info failed'); },
-  }), async () => {
-    await assert.rejects(picker.launchImageLibraryAsync(), /image info failed/);
-  });
+  await withWx(
+    fakeWx({
+      chooseMedia: ({ success }) => success({ type: 'image', tempFiles: [{ tempFilePath: '/tmp/image.png' }] }),
+      getImageInfo() {
+        throw new Error('image info failed');
+      },
+    }),
+    async () => {
+      await assert.rejects(picker.launchImageLibraryAsync(), /image info failed/);
+    },
+  );
 });
 test('expo-image-picker camera capture passes facing and explicit video duration without claiming unknown units', async () => {
   const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   const requests: any[] = [];
-  await withWx({ chooseMedia(options: any) { requests.push(options); } }, async () => {
-    const photo = picker.launchCameraAsync({ cameraType: picker.CameraType.front });
-    assert.deepEqual({ ...requests[0], success: undefined, fail: undefined }, { count: 1, mediaType: ['image'], sourceType: ['camera'], sizeType: ['original'], camera: 'front', success: undefined, fail: undefined });
-    requests[0].success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/photo', fileType: 'image' }] });
-    assert.equal((await photo).assets[0].duration, null);
-    const video = picker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration: 30 });
-    assert.equal(requests[1].maxDuration, 30);
-    assert.equal(requests[1].camera, 'back');
-    requests[1].success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/video.mp4', fileType: 'video', duration: 12, width: 640, height: 480, size: 25 }] });
-    const asset = (await video).assets[0];
-    assert.deepEqual([asset.width, asset.height, asset.fileSize], [640, 480, 25]);
-    assert.equal(asset.fileName, null);
-    assert.equal(Object.hasOwn(asset, 'duration'), false);
-    assert.equal(Object.hasOwn(asset, 'mimeType'), false);
-  });
+  await withWx(
+    {
+      chooseMedia(options: any) {
+        requests.push(options);
+      },
+    },
+    async () => {
+      const photo = picker.launchCameraAsync({ cameraType: picker.CameraType.front });
+      assert.deepEqual(
+        { ...requests[0], success: undefined, fail: undefined },
+        {
+          count: 1,
+          mediaType: ['image'],
+          sourceType: ['camera'],
+          sizeType: ['original'],
+          camera: 'front',
+          success: undefined,
+          fail: undefined,
+        },
+      );
+      requests[0].success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/photo', fileType: 'image' }] });
+      assert.equal((await photo).assets[0].duration, null);
+      const video = picker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration: 30 });
+      assert.equal(requests[1].maxDuration, 30);
+      assert.equal(requests[1].camera, 'back');
+      requests[1].success({
+        tempFiles: [
+          {
+            tempFilePath: 'wxfile://tmp/video.mp4',
+            fileType: 'video',
+            duration: 12,
+            width: 640,
+            height: 480,
+            size: 25,
+          },
+        ],
+      });
+      const asset = (await video).assets[0];
+      assert.deepEqual([asset.width, asset.height, asset.fileSize], [640, 480, 25]);
+      assert.equal(asset.fileName, null);
+      assert.equal(Object.hasOwn(asset, 'duration'), false);
+      assert.equal(Object.hasOwn(asset, 'mimeType'), false);
+    },
+  );
 });
 
 test('expo-image-picker permission responses combine fresh scope and OS camera settings', async () => {
   const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   for (const [scope, system, status] of [
-    [undefined, 'authorized', 'undetermined'], [undefined, 'not determined', 'undetermined'],
-    [false, 'authorized', 'denied'], [true, 'authorized', 'granted'],
-    [true, 'denied', 'denied'], [true, 'not determined', 'undetermined'],
+    [undefined, 'authorized', 'undetermined'],
+    [undefined, 'not determined', 'undetermined'],
+    [false, 'authorized', 'denied'],
+    [true, 'authorized', 'granted'],
+    [true, 'denied', 'denied'],
+    [true, 'not determined', 'undetermined'],
   ] as const) {
     let queries = 0;
     let authorizations = 0;
-    await withWx({
-      getSetting({ success }: any) { queries++; success({ authSetting: { 'scope.camera': scope } }); },
-      getAppAuthorizeSetting() { return { cameraAuthorized: system }; },
-      authorize() { authorizations++; },
-    }, async () => {
-      const result = await picker.getCameraPermissionsAsync();
-      assert.deepEqual(result, { status, granted: status === 'granted', canAskAgain: status !== 'denied', expires: 'never' });
-      assert.equal(queries, 1);
-      if (scope !== undefined) {
-        assert.deepEqual(await picker.requestCameraPermissionsAsync(), result);
-        assert.equal(queries, 2);
-      }
-      assert.equal(authorizations, 0);
-    });
+    await withWx(
+      {
+        getSetting({ success }: any) {
+          queries++;
+          success({ authSetting: { 'scope.camera': scope } });
+        },
+        getAppAuthorizeSetting() {
+          return { cameraAuthorized: system };
+        },
+        authorize() {
+          authorizations++;
+        },
+      },
+      async () => {
+        const result = await picker.getCameraPermissionsAsync();
+        assert.deepEqual(result, {
+          status,
+          granted: status === 'granted',
+          canAskAgain: status !== 'denied',
+          expires: 'never',
+        });
+        assert.equal(queries, 1);
+        if (scope !== undefined) {
+          assert.deepEqual(await picker.requestCameraPermissionsAsync(), result);
+          assert.equal(queries, 2);
+        }
+        assert.equal(authorizations, 0);
+      },
+    );
   }
 });
 
@@ -1517,31 +2259,74 @@ test('expo-image-picker camera requests verify scope and do not invent OS author
   for (const system of ['authorized', 'not determined']) {
     let granted = false;
     const scopes: string[] = [];
-    await withWx({
-      getSetting({ success }: any) { success({ authSetting: granted ? { 'scope.camera': true } : {} }); },
-      getAppAuthorizeSetting() { return { cameraAuthorized: system }; },
-      authorize({ scope, success }: any) { scopes.push(scope); granted = true; success(); },
-    }, async () => {
-      const result = await picker.requestCameraPermissionsAsync();
-      assert.equal(result.granted, system === 'authorized');
-      assert.deepEqual(scopes, ['scope.camera']);
-    });
+    await withWx(
+      {
+        getSetting({ success }: any) {
+          success({ authSetting: granted ? { 'scope.camera': true } : {} });
+        },
+        getAppAuthorizeSetting() {
+          return { cameraAuthorized: system };
+        },
+        authorize({ scope, success }: any) {
+          scopes.push(scope);
+          granted = true;
+          success();
+        },
+      },
+      async () => {
+        const result = await picker.requestCameraPermissionsAsync();
+        assert.equal(result.granted, system === 'authorized');
+        assert.deepEqual(scopes, ['scope.camera']);
+      },
+    );
   }
   const failure = { errno: 103, errMsg: 'authorize:fail privacy agreement missing' };
-  await withWx({
-    getSetting({ success }: any) { success({ authSetting: {} }); },
-    getAppAuthorizeSetting() { return { cameraAuthorized: 'authorized' }; },
-    authorize({ fail }: any) { fail(failure); },
-  }, async () => { await assert.rejects(picker.requestCameraPermissionsAsync(), (error) => error === failure); });
-  await withWx({
-    getSetting({ success }: any) { success({ authSetting: {} }); },
-    getAppAuthorizeSetting() { return { cameraAuthorized: 'authorized' }; },
-    authorize({ success }: any) { success(); },
-  }, async () => { await assert.rejects(picker.requestCameraPermissionsAsync(), /without granting scope.camera/); });
+  await withWx(
+    {
+      getSetting({ success }: any) {
+        success({ authSetting: {} });
+      },
+      getAppAuthorizeSetting() {
+        return { cameraAuthorized: 'authorized' };
+      },
+      authorize({ fail }: any) {
+        fail(failure);
+      },
+    },
+    async () => {
+      await assert.rejects(picker.requestCameraPermissionsAsync(), (error) => error === failure);
+    },
+  );
+  await withWx(
+    {
+      getSetting({ success }: any) {
+        success({ authSetting: {} });
+      },
+      getAppAuthorizeSetting() {
+        return { cameraAuthorized: 'authorized' };
+      },
+      authorize({ success }: any) {
+        success();
+      },
+    },
+    async () => {
+      await assert.rejects(picker.requestCameraPermissionsAsync(), /without granting scope.camera/);
+    },
+  );
   for (const value of [undefined, true, 'unknown']) {
-    await withWx({ getSetting({ success }: any) { success({ authSetting: { 'scope.camera': true } }); }, getAppAuthorizeSetting() { return { cameraAuthorized: value }; } }, async () => {
-      await assert.rejects(picker.getCameraPermissionsAsync(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
-    });
+    await withWx(
+      {
+        getSetting({ success }: any) {
+          success({ authSetting: { 'scope.camera': true } });
+        },
+        getAppAuthorizeSetting() {
+          return { cameraAuthorized: value };
+        },
+      },
+      async () => {
+        await assert.rejects(picker.getCameraPermissionsAsync(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+      },
+    );
   }
 });
 
@@ -1550,78 +2335,206 @@ test('expo-image-picker distinguishes write-only album scopes from unavailable l
   let granted = false;
   const scopes: string[] = [];
   let queries = 0;
-  await withWx({
-    getSetting({ success }: any) { queries++; success({ authSetting: granted ? { 'scope.writePhotosAlbum': true } : {} }); },
-    authorize({ scope, success }: any) { scopes.push(scope); granted = true; success(); },
-  }, async () => {
-    await assert.rejects(picker.getMediaLibraryPermissionsAsync(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
-    await assert.rejects(picker.requestMediaLibraryPermissionsAsync(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
-    assert.equal(queries, 0);
-    assert.equal((await picker.getMediaLibraryPermissionsAsync(true)).status, 'undetermined');
-    const response = await picker.requestMediaLibraryPermissionsAsync(true);
-    assert.equal(response.granted, true);
-    assert.equal(Object.hasOwn(response, 'accessPrivileges'), false);
-    assert.deepEqual(scopes, ['scope.writePhotosAlbum']);
-  });
+  await withWx(
+    {
+      getSetting({ success }: any) {
+        queries++;
+        success({ authSetting: granted ? { 'scope.writePhotosAlbum': true } : {} });
+      },
+      authorize({ scope, success }: any) {
+        scopes.push(scope);
+        granted = true;
+        success();
+      },
+    },
+    async () => {
+      await assert.rejects(picker.getMediaLibraryPermissionsAsync(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+      await assert.rejects(picker.requestMediaLibraryPermissionsAsync(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+      assert.equal(queries, 0);
+      assert.equal((await picker.getMediaLibraryPermissionsAsync(true)).status, 'undetermined');
+      const response = await picker.requestMediaLibraryPermissionsAsync(true);
+      assert.equal(response.granted, true);
+      assert.equal(Object.hasOwn(response, 'accessPrivileges'), false);
+      assert.deepEqual(scopes, ['scope.writePhotosAlbum']);
+    },
+  );
 });
 
 test('expo-image-picker selection limits use native capabilities and mixed selection never silently degrades', async () => {
   const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
-  for (const [version, maximum] of [['2.10.0', 9], ['2.25.0', 20], ['3.0.0', 20]] as const) {
+  for (const [version, maximum] of [
+    ['2.10.0', 9],
+    ['2.25.0', 20],
+    ['3.0.0', 20],
+  ] as const) {
     const requests: any[] = [];
-    await withWx({ getAppBaseInfo: () => ({ SDKVersion: version }), chooseMedia(options: any) { requests.push(options); options.success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/image', fileType: 'image' }] }); } }, async () => {
-      await picker.launchImageLibraryAsync({ allowsMultipleSelection: true });
-      assert.equal(requests[0].count, maximum);
-      await assert.rejects(picker.launchImageLibraryAsync({ allowsMultipleSelection: true, selectionLimit: maximum + 1 }), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
-      const mixed = () => picker.launchImageLibraryAsync({ allowsMultipleSelection: true, mediaTypes: ['images', 'videos'] });
-      if (maximum === 9) await assert.rejects(mixed(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
-      else { await mixed(); assert.deepEqual(requests[1].mediaType, ['mix']); }
-    });
+    await withWx(
+      {
+        getAppBaseInfo: () => ({ SDKVersion: version }),
+        chooseMedia(options: any) {
+          requests.push(options);
+          options.success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/image', fileType: 'image' }] });
+        },
+      },
+      async () => {
+        await picker.launchImageLibraryAsync({ allowsMultipleSelection: true });
+        assert.equal(requests[0].count, maximum);
+        await assert.rejects(
+          picker.launchImageLibraryAsync({ allowsMultipleSelection: true, selectionLimit: maximum + 1 }),
+          { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' },
+        );
+        const mixed = () =>
+          picker.launchImageLibraryAsync({ allowsMultipleSelection: true, mediaTypes: ['images', 'videos'] });
+        if (maximum === 9) await assert.rejects(mixed(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+        else {
+          await mixed();
+          assert.deepEqual(requests[1].mediaType, ['mix']);
+        }
+      },
+    );
   }
 });
 
 test('expo-image-picker rejects unsupported options and unbounded camera video before opening the chooser', async () => {
   const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   let calls = 0;
-  await withWx({ chooseMedia() { calls++; } }, async () => {
-    for (const options of [{ allowsEditing: true }, { aspect: [4, 3] }, { quality: 0.5 }, { base64: true }, { exif: true }, { orderedSelection: true }, { videoQuality: 0 }, { videoExportPreset: 0 }, { legacy: true }, { mediaTypes: ['livePhotos'] }]) {
-      await assert.rejects(picker.launchImageLibraryAsync(options), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
-    }
-    for (const videoMaxDuration of [undefined, 0, 2, 61, Infinity]) {
-      await assert.rejects(picker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration }), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
-    }
-    await assert.rejects(picker.launchCameraAsync({ allowsMultipleSelection: true }), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
-    for (const options of [{ mediaTypes: [] }, { mediaTypes: ['image'] }, { selectionLimit: -1 }, { quality: NaN }, { cameraType: 'other' }]) await assert.rejects(picker.launchImageLibraryAsync(options), TypeError);
-    assert.equal(calls, 0);
-  });
+  await withWx(
+    {
+      chooseMedia() {
+        calls++;
+      },
+    },
+    async () => {
+      for (const options of [
+        { allowsEditing: true },
+        { aspect: [4, 3] },
+        { quality: 0.5 },
+        { base64: true },
+        { exif: true },
+        { orderedSelection: true },
+        { videoQuality: 0 },
+        { videoExportPreset: 0 },
+        { legacy: true },
+        { mediaTypes: ['livePhotos'] },
+      ]) {
+        await assert.rejects(picker.launchImageLibraryAsync(options), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+      }
+      for (const videoMaxDuration of [undefined, 0, 2, 61, Infinity]) {
+        await assert.rejects(picker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration }), {
+          code: 'ERR_IMAGE_PICKER_UNAVAILABLE',
+        });
+      }
+      await assert.rejects(picker.launchCameraAsync({ allowsMultipleSelection: true }), {
+        code: 'ERR_IMAGE_PICKER_UNAVAILABLE',
+      });
+      for (const options of [
+        { mediaTypes: [] },
+        { mediaTypes: ['image'] },
+        { selectionLimit: -1 },
+        { quality: NaN },
+        { cameraType: 'other' },
+      ])
+        await assert.rejects(picker.launchImageLibraryAsync(options), TypeError);
+      assert.equal(calls, 0);
+    },
+  );
 });
 
 test('expo-image-picker only normalizes genuine cancellation and rejects malformed native selections', async () => {
   const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
-  for (const failure of [{ errno: 3, errMsg: 'chooseMedia:fail cancel' }, { errno: 103, errMsg: 'privacy authorization canceled' }, { errMsg: 'chooseMedia:fail authorization cancel' }]) {
-    await withWx({ chooseMedia({ fail }: any) { fail(failure); } }, async () => { await assert.rejects(picker.launchImageLibraryAsync(), (error) => error === failure); });
+  for (const failure of [
+    { errno: 3, errMsg: 'chooseMedia:fail cancel' },
+    { errno: 103, errMsg: 'privacy authorization canceled' },
+    { errMsg: 'chooseMedia:fail authorization cancel' },
+  ]) {
+    await withWx(
+      {
+        chooseMedia({ fail }: any) {
+          fail(failure);
+        },
+      },
+      async () => {
+        await assert.rejects(picker.launchImageLibraryAsync(), (error) => error === failure);
+      },
+    );
   }
-  await withWx({ chooseMedia({ fail }: any) { fail({ errno: 1 }); } }, async () => { assert.deepEqual(await picker.launchImageLibraryAsync(), { canceled: true, assets: null }); });
-  for (const result of [undefined, {}, { tempFiles: [] }, { tempFiles: [{}] }, { tempFiles: [{ tempFilePath: 'a' }, { tempFilePath: 'b' }] }]) {
-    await withWx({ chooseMedia({ success }: any) { success(result); } }, async () => { await assert.rejects(picker.launchImageLibraryAsync(), /invalid/); });
+  await withWx(
+    {
+      chooseMedia({ fail }: any) {
+        fail({ errno: 1 });
+      },
+    },
+    async () => {
+      assert.deepEqual(await picker.launchImageLibraryAsync(), { canceled: true, assets: null });
+    },
+  );
+  for (const result of [
+    undefined,
+    {},
+    { tempFiles: [] },
+    { tempFiles: [{}] },
+    { tempFiles: [{ tempFilePath: 'a' }, { tempFilePath: 'b' }] },
+  ]) {
+    await withWx(
+      {
+        chooseMedia({ success }: any) {
+          success(result);
+        },
+      },
+      async () => {
+        await assert.rejects(picker.launchImageLibraryAsync(), /invalid/);
+      },
+    );
   }
-  await withWx({ chooseMedia({ success }: any) { success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/not-a-jpeg.jpg', fileType: 'image' }] }); }, getImageInfo({ success }: any) { success({ type: 42, width: NaN, height: -1 }); } }, async () => {
-    const asset = (await picker.launchImageLibraryAsync()).assets[0];
-    assert.deepEqual([asset.width, asset.height], [0, 0]);
-    assert.equal(Object.hasOwn(asset, 'mimeType'), false);
-  });
+  await withWx(
+    {
+      chooseMedia({ success }: any) {
+        success({ tempFiles: [{ tempFilePath: 'wxfile://tmp/not-a-jpeg.jpg', fileType: 'image' }] });
+      },
+      getImageInfo({ success }: any) {
+        success({ type: 42, width: NaN, height: -1 });
+      },
+    },
+    async () => {
+      const asset = (await picker.launchImageLibraryAsync()).assets[0];
+      assert.deepEqual([asset.width, asset.height], [0, 0]);
+      assert.equal(Object.hasOwn(asset, 'mimeType'), false);
+    },
+  );
 });
 
 test('expo-image-picker guards Web before all injected wx access and exposes exact runtime enum values', async (t) => {
   const picker = await import('../packages/shims/src/shims/expo-image-picker.js');
   const previousWeb = globalThis.__RN_WEAPP_WEB__;
-  t.after(() => { if (previousWeb === undefined) delete (globalThis as any).__RN_WEAPP_WEB__; else globalThis.__RN_WEAPP_WEB__ = previousWeb; });
+  t.after(() => {
+    if (previousWeb === undefined) delete (globalThis as any).__RN_WEAPP_WEB__;
+    else globalThis.__RN_WEAPP_WEB__ = previousWeb;
+  });
   globalThis.__RN_WEAPP_WEB__ = true;
   let calls = 0;
-  await withWx(Object.fromEntries(['chooseMedia', 'getSetting', 'authorize', 'getAppAuthorizeSetting', 'getImageInfo'].map((name) => [name, () => { calls++; }])), async () => {
-    for (const operation of [() => picker.launchCameraAsync(), () => picker.launchImageLibraryAsync(), picker.getCameraPermissionsAsync, picker.requestCameraPermissionsAsync, () => picker.getMediaLibraryPermissionsAsync(true), () => picker.requestMediaLibraryPermissionsAsync(true), picker.getPendingResultAsync]) await assert.rejects(operation(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
-    assert.equal(calls, 0);
-  });
+  await withWx(
+    Object.fromEntries(
+      ['chooseMedia', 'getSetting', 'authorize', 'getAppAuthorizeSetting', 'getImageInfo'].map((name) => [
+        name,
+        () => {
+          calls++;
+        },
+      ]),
+    ),
+    async () => {
+      for (const operation of [
+        () => picker.launchCameraAsync(),
+        () => picker.launchImageLibraryAsync(),
+        picker.getCameraPermissionsAsync,
+        picker.requestCameraPermissionsAsync,
+        () => picker.getMediaLibraryPermissionsAsync(true),
+        () => picker.requestMediaLibraryPermissionsAsync(true),
+        picker.getPendingResultAsync,
+      ])
+        await assert.rejects(operation(), { code: 'ERR_IMAGE_PICKER_UNAVAILABLE' });
+      assert.equal(calls, 0);
+    },
+  );
   assert.deepEqual(picker.PermissionStatus, { GRANTED: 'granted', DENIED: 'denied', UNDETERMINED: 'undetermined' });
   assert.equal(picker.UIImagePickerControllerQualityType.High, 0);
   assert.equal(picker.UIImagePickerPresentationStyle.AUTOMATIC, 'automatic');
@@ -1641,7 +2554,9 @@ function cameraRequests() {
     },
     at(index: number): Promise<any> {
       if (index < items.length) return Promise.resolve(items[index]);
-      return new Promise((resolve) => { waiters.set(index, resolve); });
+      return new Promise((resolve) => {
+        waiters.set(index, resolve);
+      });
     },
   };
 }
@@ -1655,30 +2570,63 @@ function fakeCameraWx() {
   const system = { cameraAuthorized: 'authorized', microphoneAuthorized: 'authorized' };
   const authorizations: string[] = [];
   const camera = {
-    takePhoto(options: any) { photos.push(options); },
-    startRecord(options: any) { starts.push(options); },
-    stopRecord(options: any) { stops.push(options); },
+    takePhoto(options: any) {
+      photos.push(options);
+    },
+    startRecord(options: any) {
+      starts.push(options);
+    },
+    stopRecord(options: any) {
+      stops.push(options);
+    },
   };
   const native = {
-    photos, starts, stops, images, settings, system, authorizations, camera,
-    contextCalls: 0, settingCalls: 0,
+    photos,
+    starts,
+    stops,
+    images,
+    settings,
+    system,
+    authorizations,
+    camera,
+    contextCalls: 0,
+    settingCalls: 0,
     api: fakeWx({
-      canIUse(feature: string) { assert.equal(feature, 'camera'); return true; },
+      canIUse(feature: string) {
+        assert.equal(feature, 'camera');
+        return true;
+      },
       createCameraContext(...args: any[]) {
         assert.deepEqual(args, [], 'a Page camera must not receive an rn-segment context');
         native.contextCalls++;
         return camera;
       },
-      getSetting({ success }: any) { native.settingCalls++; success({ authSetting: { ...settings } }); },
-      getAppAuthorizeSetting() { return { ...system }; },
-      authorize({ scope, success }: any) { authorizations.push(scope); settings[scope] = true; success(); },
-      getImageInfo(options: any) { images.push(options); },
+      getSetting({ success }: any) {
+        native.settingCalls++;
+        success({ authSetting: { ...settings } });
+      },
+      getAppAuthorizeSetting() {
+        return { ...system };
+      },
+      authorize({ scope, success }: any) {
+        authorizations.push(scope);
+        settings[scope] = true;
+        success();
+      },
+      getImageInfo(options: any) {
+        images.push(options);
+      },
     }),
   };
   return native;
 }
 
-async function withCameraPage(native: ReturnType<typeof fakeCameraWx>, Screen: any, run: (page: any, writes: any[]) => any, active = true) {
+async function withCameraPage(
+  native: ReturnType<typeof fakeCameraWx>,
+  Screen: any,
+  run: (page: any, writes: any[]) => any,
+  active = true,
+) {
   const previousPages = Object.getOwnPropertyDescriptor(globalThis, 'getCurrentPages');
   await withWx(native.api, async () => {
     const writes: any[] = [];
@@ -1696,7 +2644,11 @@ async function withCameraPage(native: ReturnType<typeof fakeCameraWx>, Screen: a
         callback?.();
       },
     };
-    Object.defineProperty(globalThis, 'getCurrentPages', { configurable: true, writable: true, value: () => active ? [page] : [{}] });
+    Object.defineProperty(globalThis, 'getCurrentPages', {
+      configurable: true,
+      writable: true,
+      value: () => (active ? [page] : [{}]),
+    });
     try {
       page.onLoad({});
       await run(page, writes);
@@ -1708,53 +2660,103 @@ async function withCameraPage(native: ReturnType<typeof fakeCameraWx>, Screen: a
   });
 }
 
-async function withCamera(native: ReturnType<typeof fakeCameraWx>, props: any, run: (view: CameraView, page: any, init: () => void, writes: any[]) => any) {
+async function withCamera(
+  native: ReturnType<typeof fakeCameraWx>,
+  props: any,
+  run: (view: CameraView, page: any, init: () => void, writes: any[]) => any,
+) {
   const ref = createRef<CameraView>();
-  await withCameraPage(native, () => createElement(CameraView, { ...props, ref, testID: 'unit-camera' }), async (page, writes) => {
-    const node = allNodes(page.data.tree).find((item: any) => item.type === 'camera');
-    assert.ok(node, 'CameraView must render a real native camera host');
-    assert.ok(ref.current, 'capture operations must use the mounted CameraView ref');
-    const init = () => page.onWeappEvent({ type: 'initdone', detail: {}, currentTarget: { dataset: { nodeId: node.id } } });
-    await run(ref.current!, page, init, writes);
-  });
+  await withCameraPage(
+    native,
+    () => createElement(CameraView, { ...props, ref, testID: 'unit-camera' }),
+    async (page, writes) => {
+      const node = allNodes(page.data.tree).find((item: any) => item.type === 'camera');
+      assert.ok(node, 'CameraView must render a real native camera host');
+      assert.ok(ref.current, 'capture operations must use the mounted CameraView ref');
+      const init = () =>
+        page.onWeappEvent({ type: 'initdone', detail: {}, currentTarget: { dataset: { nodeId: node.id } } });
+      await run(ref.current!, page, init, writes);
+    },
+  );
 }
 
 // An event-loop checkpoint flushes promise adoption and React work, not wall time.
 const cameraTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 const rawCameraPhoto = { skipProcessing: true, quality: 1 };
-const cameraPermissionResult = (status: string) => ({ status, granted: status === 'granted', canAskAgain: status !== 'denied', expires: 'never' });
-const cameraPermissionCases = [undefined, false, true].flatMap((scope) => ['authorized', 'denied', 'not determined'].map((system) => ({
-  scope, system, status: scope === false || system === 'denied' ? 'denied' : scope === true && system === 'authorized' ? 'granted' : 'undetermined',
-})));
+const cameraPermissionResult = (status: string) => ({
+  status,
+  granted: status === 'granted',
+  canAskAgain: status !== 'denied',
+  expires: 'never',
+});
+const cameraPermissionCases = [undefined, false, true].flatMap((scope) =>
+  ['authorized', 'denied', 'not determined'].map((system) => ({
+    scope,
+    system,
+    status:
+      scope === false || system === 'denied'
+        ? 'denied'
+        : scope === true && system === 'authorized'
+          ? 'granted'
+          : 'undetermined',
+  })),
+);
 
 class CameraErrorBoundary extends Component<any, { error: Error | null }> {
   state = { error: null as Error | null };
-  static getDerivedStateFromError(error: Error) { return { error }; }
-  componentDidCatch(error: Error) { this.props.onError(error); }
-  render() { return this.state.error ? createElement('text', { testID: 'camera-error' }, this.state.error.message) : this.props.children; }
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    this.props.onError(error);
+  }
+  render() {
+    return this.state.error
+      ? createElement('text', { testID: 'camera-error' }, this.state.error.message)
+      : this.props.children;
+  }
 }
 
-async function expectCameraMountError(t: any, native: ReturnType<typeof fakeCameraWx>, element: any, expected: RegExp, active = true, errorType = Error) {
+async function expectCameraMountError(
+  t: any,
+  native: ReturnType<typeof fakeCameraWx>,
+  element: any,
+  expected: RegExp,
+  active = true,
+  errorType = Error,
+) {
   const caught: Error[] = [];
   const logs: unknown[] = [];
   const logger = t.mock.method(console, 'error', (error: unknown) => logs.push(error));
   try {
-    await withCameraPage(native, () => createElement(CameraErrorBoundary, { onError: (error: Error) => caught.push(error) }, element), async (page) => {
-      assert.equal(caught.length, 1);
-      assert.ok(caught[0] instanceof errorType);
-      assert.match(caught[0].message, expected);
-      assert.deepEqual(logs, caught, 'only the expected caught error is logged; nothing is uncaught');
-      assert.ok(allNodes(page.data.tree).some((node: any) => node.testID === 'camera-error'));
-      assert.equal(native.contextCalls, 0);
-      assert.equal(native.photos.items.length + native.starts.items.length, 0);
-    }, active);
-  } finally { logger.mock.restore(); }
+    await withCameraPage(
+      native,
+      () => createElement(CameraErrorBoundary, { onError: (error: Error) => caught.push(error) }, element),
+      async (page) => {
+        assert.equal(caught.length, 1);
+        assert.ok(caught[0] instanceof errorType);
+        assert.match(caught[0].message, expected);
+        assert.deepEqual(logs, caught, 'only the expected caught error is logged; nothing is uncaught');
+        assert.ok(allNodes(page.data.tree).some((node: any) => node.testID === 'camera-error'));
+        assert.equal(native.contextCalls, 0);
+        assert.equal(native.photos.items.length + native.starts.items.length, 0);
+      },
+      active,
+    );
+  } finally {
+    logger.mock.restore();
+  }
 }
 
 test('expo-camera combines the complete fresh camera and microphone scope/APP permission matrix', async () => {
   for (const [scopeName, field, get, request] of [
     ['scope.camera', 'cameraAuthorized', Camera.getCameraPermissionsAsync, Camera.requestCameraPermissionsAsync],
-    ['scope.record', 'microphoneAuthorized', Camera.getMicrophonePermissionsAsync, Camera.requestMicrophonePermissionsAsync],
+    [
+      'scope.record',
+      'microphoneAuthorized',
+      Camera.getMicrophonePermissionsAsync,
+      Camera.requestMicrophonePermissionsAsync,
+    ],
   ] as const) {
     for (const entry of cameraPermissionCases) {
       const native = fakeCameraWx();
@@ -1780,28 +2782,51 @@ test('expo-camera permissions reject malformed settings and preserve native quer
     ['scope.record', Camera.getMicrophonePermissionsAsync, Camera.requestMicrophonePermissionsAsync],
   ] as const) {
     for (const authSetting of [undefined, null, [], { [scopeName]: 'true' }, { [scopeName]: 1 }]) {
-      await withWx({ getSetting({ success }: any) { success({ authSetting }); }, getAppAuthorizeSetting: () => ({ cameraAuthorized: 'authorized', microphoneAuthorized: 'authorized' }) }, async () => {
-        await assert.rejects(get(), /invalid .* authorization settings/);
-      });
+      await withWx(
+        {
+          getSetting({ success }: any) {
+            success({ authSetting });
+          },
+          getAppAuthorizeSetting: () => ({ cameraAuthorized: 'authorized', microphoneAuthorized: 'authorized' }),
+        },
+        async () => {
+          await assert.rejects(get(), /invalid .* authorization settings/);
+        },
+      );
     }
     for (const system of [undefined, true, 'unknown']) {
-      await withWx({ getSetting({ success }: any) { success({ authSetting: { [scopeName]: true } }); }, getAppAuthorizeSetting: () => ({ cameraAuthorized: system, microphoneAuthorized: system }) }, async () => {
-        await assert.rejects(get(), { code: 'ERR_CAMERA_UNAVAILABLE' });
-      });
+      await withWx(
+        {
+          getSetting({ success }: any) {
+            success({ authSetting: { [scopeName]: true } });
+          },
+          getAppAuthorizeSetting: () => ({ cameraAuthorized: system, microphoneAuthorized: system }),
+        },
+        async () => {
+          await assert.rejects(get(), { code: 'ERR_CAMERA_UNAVAILABLE' });
+        },
+      );
     }
     for (const method of ['getSetting', 'authorize']) {
       for (const throws of [false, true]) {
         const failure = throws ? new Error(`${method}:threw`) : { errMsg: `${method}:fail privacy denied`, errno: 103 };
         const native = fakeCameraWx();
         native.settings[scopeName] = undefined;
-        native.api[method] = ({ fail }: any) => { if (throws) throw failure; fail(failure); };
-        await withWx(native.api, async () => { await assert.rejects(request(), (error) => error === failure); });
+        native.api[method] = ({ fail }: any) => {
+          if (throws) throw failure;
+          fail(failure);
+        };
+        await withWx(native.api, async () => {
+          await assert.rejects(request(), (error) => error === failure);
+        });
       }
     }
     const native = fakeCameraWx();
     native.settings[scopeName] = undefined;
     native.api.authorize = ({ success }: any) => success();
-    await withWx(native.api, async () => { await assert.rejects(request(), new RegExp(`without granting ${scopeName}`)); });
+    await withWx(native.api, async () => {
+      await assert.rejects(request(), new RegExp(`without granting ${scopeName}`));
+    });
   }
 });
 
@@ -1818,9 +2843,15 @@ test('expo-camera denies capture before native initdone and returns only origina
     assert.equal(ready, 1);
     assert.equal(native.contextCalls, 1);
     let settled = false;
-    const photo = view.takePictureAsync(rawCameraPhoto).then((value) => { settled = true; return value; });
+    const photo = view.takePictureAsync(rawCameraPhoto).then((value) => {
+      settled = true;
+      return value;
+    });
     const capture = await native.photos.at(0);
-    assert.deepEqual({ quality: capture.quality, selfieMirror: capture.selfieMirror }, { quality: 'original', selfieMirror: false });
+    assert.deepEqual(
+      { quality: capture.quality, selfieMirror: capture.selfieMirror },
+      { quality: 'original', selfieMirror: false },
+    );
     assert.equal(settled, false);
     await assert.rejects(view.takePictureAsync(rawCameraPhoto), /another capture/);
     capture.success({ tempImagePath: 'wxfile://tmp/raw.jpg', width: 999, height: 999, base64: 'not returned' });
@@ -1857,21 +2888,22 @@ test('expo-camera capture enforces the real camera/microphone permission matrix 
   await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
     await assert.rejects(view.recordAsync({ maxDuration: 1 }), /wait for onCameraReady/);
     init();
-    for (const camera of cameraPermissionCases) for (const mic of cameraPermissionCases) {
-      native.settings['scope.camera'] = camera.scope;
-      native.system.cameraAuthorized = camera.system;
-      native.settings['scope.record'] = mic.scope;
-      native.system.microphoneAuthorized = mic.system;
-      const count = native.starts.items.length;
-      const video = view.recordAsync({ maxDuration: 1 });
-      const granted = camera.status === 'granted' && mic.status === 'granted';
-      if (!granted) await assert.rejects(video, /camera and microphone authorization must be granted/);
-      else {
-        (await native.starts.at(count)).timeoutCallback({ tempVideoPath: 'wxfile://tmp/granted.mp4' });
-        assert.deepEqual(await video, { uri: 'wxfile://tmp/granted.mp4' });
+    for (const camera of cameraPermissionCases)
+      for (const mic of cameraPermissionCases) {
+        native.settings['scope.camera'] = camera.scope;
+        native.system.cameraAuthorized = camera.system;
+        native.settings['scope.record'] = mic.scope;
+        native.system.microphoneAuthorized = mic.system;
+        const count = native.starts.items.length;
+        const video = view.recordAsync({ maxDuration: 1 });
+        const granted = camera.status === 'granted' && mic.status === 'granted';
+        if (!granted) await assert.rejects(video, /camera and microphone authorization must be granted/);
+        else {
+          (await native.starts.at(count)).timeoutCallback({ tempVideoPath: 'wxfile://tmp/granted.mp4' });
+          assert.deepEqual(await video, { uri: 'wxfile://tmp/granted.mp4' });
+        }
+        assert.equal(native.starts.items.length, count + Number(granted));
       }
-      assert.equal(native.starts.items.length, count + Number(granted));
-    }
     assert.deepEqual(native.authorizations, []);
   });
 });
@@ -1881,11 +2913,33 @@ test('expo-camera unsupported photo options and non-raw processing fail before c
   await withCamera(native, {}, async (view, _page, init) => {
     init();
     for (const options of [null, [], true, 'raw']) await assert.rejects(view.takePictureAsync(options), TypeError);
-    for (const options of [{}, { skipProcessing: false }, { skipProcessing: 1 }, ...[0, 0.5, 2, NaN, Infinity, null, '1'].map((quality) => ({ skipProcessing: true, quality }))]) {
+    for (const options of [
+      {},
+      { skipProcessing: false },
+      { skipProcessing: 1 },
+      ...[0, 0.5, 2, NaN, Infinity, null, '1'].map((quality) => ({ skipProcessing: true, quality })),
+    ]) {
       await assert.rejects(view.takePictureAsync(options), { code: 'ERR_CAMERA_UNAVAILABLE' });
     }
-    for (const [key, value] of Object.entries({ base64: true, exif: true, pictureRef: true, onPictureSaved: () => {}, additionalExif: {}, mirror: true, shutterSound: true, scale: 0.5, imageType: 'png', isImageMirror: true, id: 'photo', fastMode: true, maxDownsampling: 2 })) {
-      await assert.rejects(view.takePictureAsync({ ...rawCameraPhoto, [key]: value }), new RegExp(`${key}.*(no equivalent|unsupported)`));
+    for (const [key, value] of Object.entries({
+      base64: true,
+      exif: true,
+      pictureRef: true,
+      onPictureSaved: () => {},
+      additionalExif: {},
+      mirror: true,
+      shutterSound: true,
+      scale: 0.5,
+      imageType: 'png',
+      isImageMirror: true,
+      id: 'photo',
+      fastMode: true,
+      maxDownsampling: 2,
+    })) {
+      await assert.rejects(
+        view.takePictureAsync({ ...rawCameraPhoto, [key]: value }),
+        new RegExp(`${key}.*(no equivalent|unsupported)`),
+      );
     }
     assert.equal(native.settingCalls, 0);
     assert.equal(native.photos.items.length, 0);
@@ -1909,35 +2963,46 @@ test('expo-camera explicit false-valued unsupported photo controls fail closed w
     init();
     const outcomes: any[] = [];
     for (const options of [{ shutterSound: false }, { mirror: false }]) {
-      outcomes.push(await view.takePictureAsync({ ...rawCameraPhoto, ...options }).then(
-        (value) => ({ value }), (error: any) => ({ code: error.code }),
-      ));
+      outcomes.push(
+        await view.takePictureAsync({ ...rawCameraPhoto, ...options }).then(
+          (value) => ({ value }),
+          (error: any) => ({ code: error.code }),
+        ),
+      );
     }
-    assert.equal(native.photos.items.length, 0, 'shutterSound:false and per-photo mirror:false must not silently dispatch capture');
+    assert.equal(
+      native.photos.items.length,
+      0,
+      'shutterSound:false and per-photo mirror:false must not silently dispatch capture',
+    );
     assert.deepEqual(outcomes, [{ code: 'ERR_CAMERA_UNAVAILABLE' }, { code: 'ERR_CAMERA_UNAVAILABLE' }]);
   });
 });
 
 test('expo-camera photo native failures retain identity and malformed artifacts never manufacture dimensions', async () => {
-  for (const method of ['takePhoto', 'getImageInfo']) for (const throws of [false, true]) {
-    const native = fakeCameraWx();
-    const failure = throws ? new Error(`${method} threw`) : { errMsg: `${method}:fail`, errno: 103 };
-    if (throws) (method === 'takePhoto' ? native.camera : native.api)[method] = () => { throw failure; };
-    await withCamera(native, {}, async (view, _page, init) => {
-      init();
-      const photo = view.takePictureAsync(rawCameraPhoto);
-      const rejected = assert.rejects(photo, (error) => error === failure);
-      if (method !== 'takePhoto' || !throws) {
-        const capture = await native.photos.at(0);
-        if (method === 'takePhoto') capture.fail(failure);
-        else {
-          capture.success({ tempImagePath: 'wxfile://tmp/photo.jpg' });
-          if (!throws) (await native.images.at(0)).fail(failure);
+  for (const method of ['takePhoto', 'getImageInfo'])
+    for (const throws of [false, true]) {
+      const native = fakeCameraWx();
+      const failure = throws ? new Error(`${method} threw`) : { errMsg: `${method}:fail`, errno: 103 };
+      if (throws)
+        (method === 'takePhoto' ? native.camera : native.api)[method] = () => {
+          throw failure;
+        };
+      await withCamera(native, {}, async (view, _page, init) => {
+        init();
+        const photo = view.takePictureAsync(rawCameraPhoto);
+        const rejected = assert.rejects(photo, (error) => error === failure);
+        if (method !== 'takePhoto' || !throws) {
+          const capture = await native.photos.at(0);
+          if (method === 'takePhoto') capture.fail(failure);
+          else {
+            capture.success({ tempImagePath: 'wxfile://tmp/photo.jpg' });
+            if (!throws) (await native.images.at(0)).fail(failure);
+          }
         }
-      }
-      await rejected;
-    });
-  }
+        await rejected;
+      });
+    }
   for (const result of [undefined, {}, { tempImagePath: '' }, { tempImagePath: 42 }]) {
     const native = fakeCameraWx();
     await withCamera(native, {}, async (view, _page, init) => {
@@ -1948,7 +3013,15 @@ test('expo-camera photo native failures retain identity and malformed artifacts 
       assert.equal(native.images.items.length, 0);
     });
   }
-  for (const info of [undefined, {}, { width: 0, height: 10 }, { width: 10, height: -1 }, { width: NaN, height: 10 }, { width: 10, height: Infinity }, { width: '10', height: 10 }]) {
+  for (const info of [
+    undefined,
+    {},
+    { width: 0, height: 10 },
+    { width: 10, height: -1 },
+    { width: NaN, height: 10 },
+    { width: 10, height: Infinity },
+    { width: '10', height: 10 },
+  ]) {
     const native = fakeCameraWx();
     await withCamera(native, {}, async (view, _page, init) => {
       init();
@@ -1971,7 +3044,13 @@ test('expo-camera photo format comes from getImageInfo and unknown native format
       (await native.photos.at(0)).success({ tempImagePath: 'wxfile://tmp/not-a-format-hint.jpg' });
       (await native.images.at(0)).success({ width: 30, height: 40, type });
       if (rejected) await rejected;
-      else assert.deepEqual(await photo, { uri: 'wxfile://tmp/not-a-format-hint.jpg', width: 30, height: 40, format: type === 'png' ? 'png' : 'jpg' });
+      else
+        assert.deepEqual(await photo, {
+          uri: 'wxfile://tmp/not-a-format-hint.jpg',
+          width: 30,
+          height: 40,
+          format: type === 'png' ? 'png' : 'jpg',
+        });
     });
   }
 });
@@ -1982,7 +3061,10 @@ test('expo-camera recording starts do not complete the promise and stopRecording
     await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
       init();
       let settled = false;
-      const video = view.recordAsync({ maxDuration }).then((value) => { settled = true; return value; });
+      const video = view.recordAsync({ maxDuration }).then((value) => {
+        settled = true;
+        return value;
+      });
       const start = await native.starts.at(0);
       assert.equal(start.timeout, maxDuration);
       assert.equal(start.selfieMirror, false);
@@ -2038,7 +3120,10 @@ test('expo-camera early stop during the start race waits for start acknowledgeme
   await withCamera(native, { mode: 'video', mirror: true }, async (view, _page, init) => {
     init();
     let settled = false;
-    const video = view.recordAsync({ maxDuration: 30 }).then((value) => { settled = true; return value; });
+    const video = view.recordAsync({ maxDuration: 30 }).then((value) => {
+      settled = true;
+      return value;
+    });
     const start = await native.starts.at(0);
     assert.equal(start.selfieMirror, true);
     view.stopRecording();
@@ -2065,18 +3150,22 @@ test('expo-camera timeoutCallback supplies the completed recording and rejects m
     assert.deepEqual(await video, { uri: 'wxfile://tmp/timeout.mp4' });
     assert.equal(native.stops.items.length, 0);
   });
-  for (const finish of ['timeout', 'stop']) for (const artifact of [undefined, {}, { tempVideoPath: '' }, { tempVideoPath: 42 }]) {
-    const native = fakeCameraWx();
-    await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
-      init();
-      const rejected = assert.rejects(view.recordAsync({ maxDuration: 1 }), /no recorded video path/);
-      const start = await native.starts.at(0);
-      start.success();
-      if (finish === 'timeout') start.timeoutCallback(artifact);
-      else { view.stopRecording(); (await native.stops.at(0)).success(artifact); }
-      await rejected;
-    });
-  }
+  for (const finish of ['timeout', 'stop'])
+    for (const artifact of [undefined, {}, { tempVideoPath: '' }, { tempVideoPath: 42 }]) {
+      const native = fakeCameraWx();
+      await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
+        init();
+        const rejected = assert.rejects(view.recordAsync({ maxDuration: 1 }), /no recorded video path/);
+        const start = await native.starts.at(0);
+        start.success();
+        if (finish === 'timeout') start.timeoutCallback(artifact);
+        else {
+          view.stopRecording();
+          (await native.stops.at(0)).success(artifact);
+        }
+        await rejected;
+      });
+    }
 });
 
 test('expo-camera recording requires mode video and explicit bounded duration and rejects unsupported options without starting', async () => {
@@ -2087,8 +3176,17 @@ test('expo-camera recording requires mode video and explicit bounded duration an
     for (const maxDuration of [undefined, 0, -1, 0.9, 300.1, 301, Infinity, NaN, '30', null]) {
       await assert.rejects(view.recordAsync({ maxDuration }), /explicit maxDuration of 1–300/);
     }
-    for (const [key, value] of Object.entries({ maxFileSize: 100, codec: 'h264', mirror: true, videoBitrate: 1000, progressUpdateInterval: 100 })) {
-      await assert.rejects(view.recordAsync({ maxDuration: 30, [key]: value }), new RegExp(`${key}.*(no equivalent|unsupported)`));
+    for (const [key, value] of Object.entries({
+      maxFileSize: 100,
+      codec: 'h264',
+      mirror: true,
+      videoBitrate: 1000,
+      progressUpdateInterval: 100,
+    })) {
+      await assert.rejects(
+        view.recordAsync({ maxDuration: 30, [key]: value }),
+        new RegExp(`${key}.*(no equivalent|unsupported)`),
+      );
     }
     assert.equal(native.settingCalls, 0);
     assert.equal(native.starts.items.length, 0);
@@ -2101,34 +3199,38 @@ test('expo-camera recording requires mode video and explicit bounded duration an
 });
 
 test('expo-camera start and stop failures or throws preserve identity and stop failure invalidates readiness', async () => {
-  for (const method of ['startRecord', 'stopRecord']) for (const throws of [false, true]) {
-    const native = fakeCameraWx();
-    const failure = throws ? new Error(`${method} threw`) : { errMsg: `${method}:fail`, errno: 103 };
-    if (throws) native.camera[method] = () => { throw failure; };
-    await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
-      init();
-      const rejected = assert.rejects(view.recordAsync({ maxDuration: 30 }), (error) => error === failure);
-      let start: any;
-      if (method !== 'startRecord' || !throws) {
-        start = await native.starts.at(0);
-        if (method === 'startRecord') start.fail(failure);
-        else {
-          start.success();
-          view.stopRecording();
-          if (!throws) (await native.stops.at(0)).fail(failure);
+  for (const method of ['startRecord', 'stopRecord'])
+    for (const throws of [false, true]) {
+      const native = fakeCameraWx();
+      const failure = throws ? new Error(`${method} threw`) : { errMsg: `${method}:fail`, errno: 103 };
+      if (throws)
+        native.camera[method] = () => {
+          throw failure;
+        };
+      await withCamera(native, { mode: 'video' }, async (view, _page, init) => {
+        init();
+        const rejected = assert.rejects(view.recordAsync({ maxDuration: 30 }), (error) => error === failure);
+        let start: any;
+        if (method !== 'startRecord' || !throws) {
+          start = await native.starts.at(0);
+          if (method === 'startRecord') start.fail(failure);
+          else {
+            start.success();
+            view.stopRecording();
+            if (!throws) (await native.stops.at(0)).fail(failure);
+          }
         }
-      }
-      await rejected;
-      if (method === 'stopRecord') {
-        await assert.rejects(view.recordAsync({ maxDuration: 30 }), /wait for onCameraReady/);
-        assert.equal(native.starts.items.length, 1);
-      } else if (!throws) {
-        const retry = view.recordAsync({ maxDuration: 1 });
-        (await native.starts.at(1)).timeoutCallback({ tempVideoPath: 'wxfile://tmp/retry.mp4' });
-        assert.deepEqual(await retry, { uri: 'wxfile://tmp/retry.mp4' });
-      }
-    });
-  }
+        await rejected;
+        if (method === 'stopRecord') {
+          await assert.rejects(view.recordAsync({ maxDuration: 30 }), /wait for onCameraReady/);
+          assert.equal(native.starts.items.length, 1);
+        } else if (!throws) {
+          const retry = view.recordAsync({ maxDuration: 1 });
+          (await native.starts.at(1)).timeoutCallback({ tempVideoPath: 'wxfile://tmp/retry.mp4' });
+          assert.deepEqual(await retry, { uri: 'wxfile://tmp/retry.mp4' });
+        }
+      });
+    }
 });
 
 test('expo-camera unmount rejects pending photos and ignores stale photo/image callbacks without resurrection', async () => {
@@ -2175,7 +3277,11 @@ test('expo-camera unmount rejects pending recordings across start/stop races and
       assert.equal(native.stops.items.length, Number(stage !== 'starting'));
       const count = writes.length;
       if (stage === 'starting') start.success();
-      assert.equal(native.stops.items.length, 1, 'late start success must stop native recording, not resurrect the promise');
+      assert.equal(
+        native.stops.items.length,
+        1,
+        'late start success must stop native recording, not resurrect the promise',
+      );
       const stop = await native.stops.at(0);
       start.timeoutCallback({ tempVideoPath: 'wxfile://tmp/stale-timeout.mp4' });
       start.fail({ errMsg: 'stale start failure' });
@@ -2198,65 +3304,128 @@ test('expo-camera native error/stop dispatch rejects in-flight captures with det
     const native = fakeCameraWx();
     const failure = { errMsg: `camera:${type}`, errno: 103 };
     const mountErrors: any[] = [];
-    await withCamera(native, { mode: 'video', onMountError: (error: any) => mountErrors.push(error) }, async (view, page, init) => {
-      init();
-      const rejected = assert.rejects(view.recordAsync({ maxDuration: 30 }), (error) => error === failure);
-      const start = await native.starts.at(0);
-      start.success();
-      const node = allNodes(page.data.tree).find((node: any) => node.type === 'camera');
-      page.onWeappEvent({ type, detail: failure, currentTarget: { dataset: { nodeId: node.id } } });
-      await rejected;
-      assert.deepEqual(mountErrors, [{ message: failure.errMsg }]);
-      assert.equal(native.stops.items.length, 1);
-      await assert.rejects(view.recordAsync({ maxDuration: 30 }), /wait for onCameraReady/);
-      start.timeoutCallback({ tempVideoPath: 'wxfile://tmp/stale.mp4' });
-    });
+    await withCamera(
+      native,
+      { mode: 'video', onMountError: (error: any) => mountErrors.push(error) },
+      async (view, page, init) => {
+        init();
+        const rejected = assert.rejects(view.recordAsync({ maxDuration: 30 }), (error) => error === failure);
+        const start = await native.starts.at(0);
+        start.success();
+        const node = allNodes(page.data.tree).find((node: any) => node.type === 'camera');
+        page.onWeappEvent({ type, detail: failure, currentTarget: { dataset: { nodeId: node.id } } });
+        await rejected;
+        assert.deepEqual(mountErrors, [{ message: failure.errMsg }]);
+        assert.equal(native.stops.items.length, 1);
+        await assert.rejects(view.recordAsync({ maxDuration: 30 }), /wait for onCameraReady/);
+        start.timeoutCallback({ tempVideoPath: 'wxfile://tmp/stale.mp4' });
+      },
+    );
   }
 });
 
 test('expo-camera validates facing/mirror/flash/torch props and maps supported preview attributes and photo mirroring', async () => {
-  for (const facing of ['front', 'back']) for (const flash of ['off', 'on', 'auto']) for (const enableTorch of [false, true]) {
-    const native = fakeCameraWx();
-    await withCamera(native, { facing, flash, enableTorch, mirror: true }, async (view, page, init) => {
-      const node = allNodes(page.data.tree).find((node: any) => node.type === 'camera');
-      assert.deepEqual(node.attributes, { mode: 'normal', 'device-position': facing, flash: enableTorch ? 'torch' : flash });
-      init();
-      const photo = view.takePictureAsync(rawCameraPhoto);
-      const capture = await native.photos.at(0);
-      assert.equal(capture.selfieMirror, true);
-      assert.equal(capture.quality, 'original');
-      capture.success({ tempImagePath: 'wxfile://tmp/mirror.jpg' });
-      (await native.images.at(0)).success({ width: 100, height: 200, type: 'jpeg' });
-      assert.deepEqual(await photo, { uri: 'wxfile://tmp/mirror.jpg', width: 100, height: 200, format: 'jpg' });
-    });
-  }
+  for (const facing of ['front', 'back'])
+    for (const flash of ['off', 'on', 'auto'])
+      for (const enableTorch of [false, true]) {
+        const native = fakeCameraWx();
+        await withCamera(native, { facing, flash, enableTorch, mirror: true }, async (view, page, init) => {
+          const node = allNodes(page.data.tree).find((node: any) => node.type === 'camera');
+          assert.deepEqual(node.attributes, {
+            mode: 'normal',
+            'device-position': facing,
+            flash: enableTorch ? 'torch' : flash,
+          });
+          init();
+          const photo = view.takePictureAsync(rawCameraPhoto);
+          const capture = await native.photos.at(0);
+          assert.equal(capture.selfieMirror, true);
+          assert.equal(capture.quality, 'original');
+          capture.success({ tempImagePath: 'wxfile://tmp/mirror.jpg' });
+          (await native.images.at(0)).success({ width: 100, height: 200, type: 'jpeg' });
+          assert.deepEqual(await photo, { uri: 'wxfile://tmp/mirror.jpg', width: 100, height: 200, format: 'jpg' });
+        });
+      }
 });
 
 test('expo-camera invalid props and paused/lens/scanner features fail closed through an ErrorBoundary with expected logs', async (t) => {
-  for (const props of [{ facing: 'sideways' }, { flash: 'torch' }, { mode: 'scanner' }, { mirror: 1 }, { mirror: null }, { enableTorch: 'true' }, { enableTorch: null }]) {
-    await expectCameraMountError(t, fakeCameraWx(), createElement(CameraView, props), /Invalid CameraView|must be booleans/, true, TypeError);
+  for (const props of [
+    { facing: 'sideways' },
+    { flash: 'torch' },
+    { mode: 'scanner' },
+    { mirror: 1 },
+    { mirror: null },
+    { enableTorch: 'true' },
+    { enableTorch: null },
+  ]) {
+    await expectCameraMountError(
+      t,
+      fakeCameraWx(),
+      createElement(CameraView, props),
+      /Invalid CameraView|must be booleans/,
+      true,
+      TypeError,
+    );
   }
   for (const [key, value] of Object.entries({
-    autofocus: 'on', ratio: '4:3', pictureSize: '640x480', videoQuality: '1080p', videoBitrate: 1000, selectedLens: 'wide',
-    barcodeScannerSettings: {}, onBarcodeScanned: () => {}, onAvailableLensesChanged: () => {}, responsiveOrientationWhenOrientationLocked: true,
-    onResponsiveOrientationChanged: () => {}, onRecordingProgress: () => {}, poster: 'photo.jpg', animateShutter: true, videoStabilizationMode: 'auto',
+    autofocus: 'on',
+    ratio: '4:3',
+    pictureSize: '640x480',
+    videoQuality: '1080p',
+    videoBitrate: 1000,
+    selectedLens: 'wide',
+    barcodeScannerSettings: {},
+    onBarcodeScanned: () => {},
+    onAvailableLensesChanged: () => {},
+    responsiveOrientationWhenOrientationLocked: true,
+    onResponsiveOrientationChanged: () => {},
+    onRecordingProgress: () => {},
+    poster: 'photo.jpg',
+    animateShutter: true,
+    videoStabilizationMode: 'auto',
   })) {
-    await expectCameraMountError(t, fakeCameraWx(), createElement(CameraView, { [key]: value }), new RegExp(`${key}.*(no equivalent|unsupported)`));
+    await expectCameraMountError(
+      t,
+      fakeCameraWx(),
+      createElement(CameraView, { [key]: value }),
+      new RegExp(`${key}.*(no equivalent|unsupported)`),
+    );
   }
   for (const props of [{ children: createElement('view') }, { mute: true }, { active: false }, { zoom: 0.5 }]) {
-    await expectCameraMountError(t, fakeCameraWx(), createElement(CameraView, props), /children, mute, active=false and nonzero zoom are unsupported/);
+    await expectCameraMountError(
+      t,
+      fakeCameraWx(),
+      createElement(CameraView, props),
+      /children, mute, active=false and nonzero zoom are unsupported/,
+    );
   }
   const native = fakeCameraWx();
   await withCamera(native, {}, async (view) => {
-    for (const operation of [() => view.pausePreview(), () => view.resumePreview(), () => view.getAvailableLensesAsync(), () => view.getAvailablePictureSizesAsync(), () => view.toggleRecordingAsync()]) {
+    for (const operation of [
+      () => view.pausePreview(),
+      () => view.resumePreview(),
+      () => view.getAvailableLensesAsync(),
+      () => view.getAvailablePictureSizesAsync(),
+      () => view.toggleRecordingAsync(),
+    ]) {
       await assert.rejects(operation(), { code: 'ERR_CAMERA_UNAVAILABLE' });
     }
-    assert.deepEqual(view.getSupportedFeatures(), { isModernBarcodeScannerAvailable: false, toggleRecordingAsyncAvailable: false });
+    assert.deepEqual(view.getSupportedFeatures(), {
+      isModernBarcodeScannerAvailable: false,
+      toggleRecordingAsyncAvailable: false,
+    });
     assert.equal(native.contextCalls, 0);
   });
   assert.equal(CameraView.isModernBarcodeScannerAvailable, false);
   assert.equal(CameraView.isDocumentScannerAvailable, false);
-  for (const operation of [CameraView.isAvailableAsync, CameraView.getAvailableVideoCodecsAsync, CameraView.launchScanner, CameraView.dismissScanner, CameraView.scanDocumentAsync, Camera.scanFromURLAsync]) {
+  for (const operation of [
+    CameraView.isAvailableAsync,
+    CameraView.getAvailableVideoCodecsAsync,
+    CameraView.launchScanner,
+    CameraView.dismissScanner,
+    CameraView.scanDocumentAsync,
+    Camera.scanFromURLAsync,
+  ]) {
     await assert.rejects(operation(), { code: 'ERR_CAMERA_UNAVAILABLE' });
   }
   assert.throws(() => CameraView.onModernBarcodeScanned(), { code: 'ERR_CAMERA_UNAVAILABLE' });
@@ -2264,11 +3433,22 @@ test('expo-camera invalid props and paused/lens/scanner features fail closed thr
 });
 
 test('expo-camera rejects current-Page mismatch, deep rn-segment ownership and multiple cameras without uncaught errors', async (t) => {
-  await expectCameraMountError(t, fakeCameraWx(), createElement(CameraView), /different or unavailable active Page/, false);
+  await expectCameraMountError(
+    t,
+    fakeCameraWx(),
+    createElement(CameraView),
+    /different or unavailable active Page/,
+    false,
+  );
   let deep: any = createElement(CameraView);
   for (let depth = 0; depth < templateDepth; depth++) deep = createElement('view', null, deep);
   await expectCameraMountError(t, fakeCameraWx(), deep, /mounted directly in the Page, outside rn-segment/);
-  await expectCameraMountError(t, fakeCameraWx(), createElement('view', null, createElement(CameraView), createElement(CameraView)), /only one camera may be mounted per Page/);
+  await expectCameraMountError(
+    t,
+    fakeCameraWx(),
+    createElement('view', null, createElement(CameraView), createElement(CameraView)),
+    /only one camera may be mounted per Page/,
+  );
   const native = fakeCameraWx();
   await withCamera(native, {}, async (view, _page, init) => {
     init();
@@ -2296,11 +3476,20 @@ test('expo-camera rejects unsupported native libraries/capabilities and unavaila
   for (const method of ['takePhoto', 'startRecord', 'stopRecord', 'getImageInfo']) {
     const native = fakeCameraWx();
     delete (method === 'getImageInfo' ? native.api : native.camera)[method];
-    await withCamera(native, { mode: method === 'startRecord' || method === 'stopRecord' ? 'video' : 'picture' }, async (view, _page, init) => {
-      init();
-      await assert.rejects(method === 'takePhoto' || method === 'getImageInfo' ? view.takePictureAsync(rawCameraPhoto) : view.recordAsync({ maxDuration: 1 }), new RegExp(`${method}.*(unsupported|not supported)`));
-      assert.equal(native.photos.items.length + native.starts.items.length, 0);
-    });
+    await withCamera(
+      native,
+      { mode: method === 'startRecord' || method === 'stopRecord' ? 'video' : 'picture' },
+      async (view, _page, init) => {
+        init();
+        await assert.rejects(
+          method === 'takePhoto' || method === 'getImageInfo'
+            ? view.takePictureAsync(rawCameraPhoto)
+            : view.recordAsync({ maxDuration: 1 }),
+          new RegExp(`${method}.*(unsupported|not supported)`),
+        );
+        assert.equal(native.photos.items.length + native.starts.items.length, 0);
+      },
+    );
   }
   const native = fakeCameraWx();
   native.api.getAppBaseInfo = () => ({ SDKVersion: '2.22.0' });
@@ -2324,18 +3513,37 @@ test('expo-camera Web compile constant true rejects before injected wx access ev
   try {
     const { output } = await bundle.generate({ format: 'cjs' });
     const module = { exports: {} };
-    new Function('require', 'module', 'exports', output[0].code)(createRequire(import.meta.url), module, module.exports);
+    new Function('require', 'module', 'exports', output[0].code)(
+      createRequire(import.meta.url),
+      module,
+      module.exports,
+    );
     web = module.exports;
-  } finally { await bundle.close(); }
+  } finally {
+    await bundle.close();
+  }
   const previousWeb = Object.getOwnPropertyDescriptor(globalThis, '__RN_WEAPP_WEB__');
   Object.defineProperty(globalThis, '__RN_WEAPP_WEB__', { configurable: true, writable: true, value: false });
   try {
     const native = fakeCameraWx();
     let accesses = 0;
-    native.api = new Proxy(native.api, { get() { accesses++; throw new Error('Web must never touch wx'); } });
+    native.api = new Proxy(native.api, {
+      get() {
+        accesses++;
+        throw new Error('Web must never touch wx');
+      },
+    });
     await withWx(native.api, async () => {
-      for (const operation of [web.Camera.getCameraPermissionsAsync, web.Camera.requestCameraPermissionsAsync, web.Camera.getMicrophonePermissionsAsync, web.Camera.requestMicrophonePermissionsAsync]) {
-        await assert.rejects(operation(), (error: any) => error.code === 'ERR_CAMERA_UNAVAILABLE' && /Web preview/.test(error.message));
+      for (const operation of [
+        web.Camera.getCameraPermissionsAsync,
+        web.Camera.requestCameraPermissionsAsync,
+        web.Camera.getMicrophonePermissionsAsync,
+        web.Camera.requestMicrophonePermissionsAsync,
+      ]) {
+        await assert.rejects(
+          operation(),
+          (error: any) => error.code === 'ERR_CAMERA_UNAVAILABLE' && /Web preview/.test(error.message),
+        );
       }
       assert.throws(() => new web.CameraView({}).render(), /Web preview/);
       assert.equal(accesses, 0);
@@ -2367,7 +3575,8 @@ function fakeFileSystem(): any {
   const stat = (path) => {
     path = normalize(path);
     if (dirs.has(path)) return { size: 0, isDirectory: () => true, isFile: () => false, lastModifiedTime: 1 };
-    if (files.has(path)) return { size: files.get(path).length, isDirectory: () => false, isFile: () => true, lastModifiedTime: 2 };
+    if (files.has(path))
+      return { size: files.get(path).length, isDirectory: () => false, isFile: () => true, lastModifiedTime: 2 };
     throw new Error('no such file');
   };
   return {
@@ -2379,7 +3588,14 @@ function fakeFileSystem(): any {
     },
     writeFileSync(path, data, encoding): any {
       path = normalize(path);
-      files.set(path, encoding === 'utf8' ? String(data) : typeof data === 'string' ? `b64:${data}` : `bin:${data.byteLength ?? data.length}`);
+      files.set(
+        path,
+        encoding === 'utf8'
+          ? String(data)
+          : typeof data === 'string'
+            ? `b64:${data}`
+            : `bin:${data.byteLength ?? data.length}`,
+      );
     },
     readFileSync(path, encoding): any {
       path = normalize(path);
@@ -2499,11 +3715,18 @@ test('directory copy and move reject overlapping paths before creating anything'
     const source = new Directory(Paths.document, 'source');
     source.create();
     source.createDirectory('nested').createFile('file.txt').writeSync('original');
-    const writes = ['mkdirSync', 'copyFileSync', 'renameSync'].map((name) => t.mock.method(manager, name, () => {
-      throw new Error('unexpected filesystem write');
-    }));
+    const writes = ['mkdirSync', 'copyFileSync', 'renameSync'].map((name) =>
+      t.mock.method(manager, name, () => {
+        throw new Error('unexpected filesystem write');
+      }),
+    );
 
-    for (const target of [source, Paths.document, new Directory(source, 'child'), new Directory(source, '..', 'source', '.', 'child')]) {
+    for (const target of [
+      source,
+      Paths.document,
+      new Directory(source, 'child'),
+      new Directory(source, '..', 'source', '.', 'child'),
+    ]) {
       for (const method of ['copy', 'move']) {
         assert.throws(() => source[method](target), { code: 'ERR_FILESYSTEM_OVERLAPPING_DIRECTORIES' });
       }
@@ -2513,7 +3736,10 @@ test('directory copy and move reject overlapping paths before creating anything'
     for (const method of ['copy', 'move']) {
       assert.throws(() => missing[method](destination), { code: 'ERR_FILESYSTEM_DIRECTORY_NOT_FOUND' });
     }
-    assert.deepEqual(writes.map((method) => method.mock.callCount()), [0, 0, 0]);
+    assert.deepEqual(
+      writes.map((method) => method.mock.callCount()),
+      [0, 0, 0],
+    );
   });
 });
 
@@ -2548,10 +3774,14 @@ test('expo-file-system async APIs reject filesystem errors without throwing sync
   for (const [method, invoke] of cases) {
     const manager = fakeFileSystem();
     manager.writeFileSync('wxfile://usr/file', 'data', 'utf8');
-    manager[method] = () => { throw failure; };
+    manager[method] = () => {
+      throw failure;
+    };
     await withWx(fakeWx({ getFileSystemManager: () => manager }), async () => {
       let result;
-      assert.doesNotThrow(() => { result = invoke(); });
+      assert.doesNotThrow(() => {
+        result = invoke();
+      });
       assert.ok(result instanceof Promise);
       await assert.rejects(result, (error: any) => error === failure);
     });
@@ -2566,11 +3796,13 @@ test('expo-file-system async APIs reject filesystem errors without throwing sync
 });
 
 test('expo-image-manipulator renders geometry through a fake canvas', async () => {
-  const { ImageManipulator, manipulateAsync, SaveFormat }: any = await import('../packages/shims/src/shims/expo-image-manipulator.js');
+  const { ImageManipulator, manipulateAsync, SaveFormat }: any =
+    await import('../packages/shims/src/shims/expo-image-manipulator.js');
   const drawn: any[] = [];
   const files = new Map<any, any>();
   const fakeCanvas = {
-    width: 0, height: 0,
+    width: 0,
+    height: 0,
     createImage(): any {
       const image: Record<string, any> = {};
       queueMicrotask(() => image.onload?.());
@@ -2578,19 +3810,36 @@ test('expo-image-manipulator renders geometry through a fake canvas', async () =
     },
     getContext(): any {
       return {
-        save() {}, restore() {},
-        translate(x, y) { drawn.push(['translate', x, y]); },
-        rotate(deg) { drawn.push(['rotate', deg]); },
-        scale(x, y) { drawn.push(['scale', x, y]); },
-        drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh) { drawn.push(['draw', sx, sy, sw, sh, dx, dy, dw, dh]); },
+        save() {},
+        restore() {},
+        translate(x, y) {
+          drawn.push(['translate', x, y]);
+        },
+        rotate(deg) {
+          drawn.push(['rotate', deg]);
+        },
+        scale(x, y) {
+          drawn.push(['scale', x, y]);
+        },
+        drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh) {
+          drawn.push(['draw', sx, sy, sw, sh, dx, dy, dw, dh]);
+        },
       };
     },
     toDataURL: (mime, quality) => `data:${mime};base64,QUJD`,
   };
   const wx = fakeWx({
     getImageInfo: ({ success }) => success({ width: 400, height: 200 }),
-    createOffscreenCanvas: ({ width, height }) => { fakeCanvas.width = width; fakeCanvas.height = height; return fakeCanvas; },
-    getFileSystemManager: () => ({ writeFileSync(path, data, encoding) { files.set(path, [data, encoding]); } }),
+    createOffscreenCanvas: ({ width, height }) => {
+      fakeCanvas.width = width;
+      fakeCanvas.height = height;
+      return fakeCanvas;
+    },
+    getFileSystemManager: () => ({
+      writeFileSync(path, data, encoding) {
+        files.set(path, [data, encoding]);
+      },
+    }),
   });
   await withWx(wx, async () => {
     const context = ImageManipulator.manipulate('img://x');
@@ -2615,15 +3864,31 @@ test('expo-secure-store fails closed without touching wx or memory', async () =>
   const prefixedKey = `rnw-secure:${key}`;
   const storageCalls: any[] = [];
   const wx = fakeWx({
-    getStorageSync(name) { storageCalls.push(['get', name]); return (this as any).storage.get(name); },
-    setStorageSync(name, value) { storageCalls.push(['set', name]); (this as any).storage.set(name, value); },
-    removeStorageSync(name) { storageCalls.push(['delete', name]); (this as any).storage.delete(name); },
-    getStorageInfoSync() { storageCalls.push(['info']); return { keys: [...(this as any).storage.keys()] }; },
+    getStorageSync(name) {
+      storageCalls.push(['get', name]);
+      return (this as any).storage.get(name);
+    },
+    setStorageSync(name, value) {
+      storageCalls.push(['set', name]);
+      (this as any).storage.set(name, value);
+    },
+    removeStorageSync(name) {
+      storageCalls.push(['delete', name]);
+      (this as any).storage.delete(name);
+    },
+    getStorageInfoSync() {
+      storageCalls.push(['info']);
+      return { keys: [...(this as any).storage.keys()] };
+    },
   });
   wx.storage.set(prefixedKey, 'existing-plaintext-token');
   wx.storage.set('native-key', 'native-value');
   const originalStorage = [...wx.storage.entries()];
-  const unavailable = { name: 'Error', code: 'ERR_SECURE_STORE_UNAVAILABLE', message: /expo-secure-store is unavailable/ };
+  const unavailable = {
+    name: 'Error',
+    code: 'ERR_SECURE_STORE_UNAVAILABLE',
+    message: /expo-secure-store is unavailable/,
+  };
   const exercise = async () => {
     assert.equal(await secure.isAvailableAsync(), false);
     assert.equal(secure.canUseBiometricAuthentication(), false);
@@ -2659,8 +3924,14 @@ test('async-storage keeps its namespace and storage semantics', async () => {
     await asyncStorage.setItem('obj', JSON.stringify({ a: 1, b: 2 }));
     await asyncStorage.mergeItem('obj', JSON.stringify({ b: 3 }));
     assert.deepEqual(JSON.parse(await asyncStorage.getItem('obj')), { a: 1, b: 3 });
-    await asyncStorage.multiSet([['k1', 'v1'], ['k2', 'v2']]);
-    assert.deepEqual(await asyncStorage.multiGet(['k1', 'k2']), [['k1', 'v1'], ['k2', 'v2']]);
+    await asyncStorage.multiSet([
+      ['k1', 'v1'],
+      ['k2', 'v2'],
+    ]);
+    assert.deepEqual(await asyncStorage.multiGet(['k1', 'k2']), [
+      ['k1', 'v1'],
+      ['k2', 'v2'],
+    ]);
     assert.ok((await asyncStorage.getAllKeys()).includes('k1'));
     await asyncStorage.multiRemove(['k1']);
     assert.equal(await asyncStorage.getItem('k1'), null);
@@ -2693,14 +3964,22 @@ test('async-storage returns rejected promises and invokes callbacks when WeChat 
   ];
   for (const [method, invoke, multi] of cases as any[]) {
     const failure = new Error(`failed ${method}`);
-    const wx = fakeWx({ [method]() { throw failure; } });
+    const wx = fakeWx({
+      [method]() {
+        throw failure;
+      },
+    });
     wx.storage.set('rnw-async:k', { v: '{}' });
     await withWx(wx, async () => {
       const calls: any[] = [];
       let result;
-      assert.doesNotThrow(() => { result = invoke((...args) => calls.push(args)); });
+      assert.doesNotThrow(() => {
+        result = invoke((...args) => calls.push(args));
+      });
       assert.ok(result instanceof Promise);
-      await assert.rejects(result, (error: any) => multi === 'multiWrite' ? Array.isArray(error) && error[0] === failure : error === failure);
+      await assert.rejects(result, (error: any) =>
+        multi === 'multiWrite' ? Array.isArray(error) && error[0] === failure : error === failure,
+      );
       assert.equal(calls.length, 1);
       if (multi) assert.deepEqual(calls[0][0], [failure]);
       else assert.equal(calls[0][0], failure);
@@ -2711,21 +3990,44 @@ test('async-storage returns rejected promises and invokes callbacks when WeChat 
 test('async-storage recursively merges objects and replaces arrays', async () => {
   const storage: any = (await import('../packages/shims/src/shims/async-storage.js')).default;
   await withWx(fakeWx(), async () => {
-    await storage.setItem('profile', JSON.stringify({
-      user: { name: 'Ada', settings: { theme: 'dark', language: 'en' }, roles: ['reader', 'admin'], nullable: { old: true } },
-      fromArray: [1, 2], fromObject: { old: true }, count: 1,
-    }));
+    await storage.setItem(
+      'profile',
+      JSON.stringify({
+        user: {
+          name: 'Ada',
+          settings: { theme: 'dark', language: 'en' },
+          roles: ['reader', 'admin'],
+          nullable: { old: true },
+        },
+        fromArray: [1, 2],
+        fromObject: { old: true },
+        count: 1,
+      }),
+    );
     const mergeCallbacks: any[] = [];
-    const mergePromise = storage.mergeItem('profile', JSON.stringify({
-      user: { settings: { theme: 'light', timezone: 'UTC' }, roles: ['writer'], nullable: null },
-      fromArray: { added: true }, fromObject: [3], count: 2,
-    }), (...args) => mergeCallbacks.push(args));
+    const mergePromise = storage.mergeItem(
+      'profile',
+      JSON.stringify({
+        user: { settings: { theme: 'light', timezone: 'UTC' }, roles: ['writer'], nullable: null },
+        fromArray: { added: true },
+        fromObject: [3],
+        count: 2,
+      }),
+      (...args) => mergeCallbacks.push(args),
+    );
     assert.equal(typeof mergePromise.then, 'function');
     assert.equal(await mergePromise, undefined);
     assert.deepEqual(mergeCallbacks, [[null, undefined]]);
     assert.deepEqual(JSON.parse(await storage.getItem('profile')), {
-      user: { name: 'Ada', settings: { theme: 'light', language: 'en', timezone: 'UTC' }, roles: ['writer'], nullable: null },
-      fromArray: { added: true }, fromObject: [3], count: 2,
+      user: {
+        name: 'Ada',
+        settings: { theme: 'light', language: 'en', timezone: 'UTC' },
+        roles: ['writer'],
+        nullable: null,
+      },
+      fromArray: { added: true },
+      fromObject: [3],
+      count: 2,
     });
 
     await storage.multiSet([
@@ -2733,12 +4035,15 @@ test('async-storage recursively merges objects and replaces arrays', async () =>
       ['b', '{"deep":{"old":true}}'],
     ]);
     const multiCallbacks: any[] = [];
-    const multiPromise = storage.multiMerge([
-      ['a', '{"deep":{"right":2},"list":[3]}'],
-      ['b', '{"deep":{"new":true}}'],
-      ['a', '{"deep":{"later":3}}'],
-      ['missing', '{"deep":{"fresh":true}}'],
-    ], (...args) => multiCallbacks.push(args));
+    const multiPromise = storage.multiMerge(
+      [
+        ['a', '{"deep":{"right":2},"list":[3]}'],
+        ['b', '{"deep":{"new":true}}'],
+        ['a', '{"deep":{"later":3}}'],
+        ['missing', '{"deep":{"fresh":true}}'],
+      ],
+      (...args) => multiCallbacks.push(args),
+    );
     assert.equal(typeof multiPromise.then, 'function');
     assert.equal(await multiPromise, undefined);
     assert.deepEqual(multiCallbacks, [[null, undefined]]);
@@ -2760,17 +4065,35 @@ test('async-storage recursively merges objects and replaces arrays', async () =>
 
 test('async-storage merges attack keys as data without polluting prototypes', async () => {
   const storage: any = (await import('../packages/shims/src/shims/async-storage.js')).default;
-  const poisonKeys = ['__rnwRootPolluted__', '__rnwNestedPolluted__', '__rnwConstructorPolluted__', '__rnwNestedConstructorPolluted__'];
+  const poisonKeys = [
+    '__rnwRootPolluted__',
+    '__rnwNestedPolluted__',
+    '__rnwConstructorPolluted__',
+    '__rnwNestedConstructorPolluted__',
+  ];
   const originalDescriptors = poisonKeys.map((key) => Object.getOwnPropertyDescriptor(Object.prototype, key));
   try {
     await withWx(fakeWx(), async () => {
       await storage.setItem('attack', '{"safe":{"old":true}}');
-      await storage.mergeItem('attack', '{"safe":{"new":true,"__proto__":{"__rnwNestedPolluted__":true},"constructor":{"prototype":{"__rnwNestedConstructorPolluted__":true}}},"__proto__":{"__rnwRootPolluted__":true},"constructor":{"prototype":{"__rnwConstructorPolluted__":true}}}');
-      assert.deepEqual(JSON.parse(await storage.getItem('attack')), JSON.parse('{"safe":{"old":true,"new":true,"__proto__":{"__rnwNestedPolluted__":true},"constructor":{"prototype":{"__rnwNestedConstructorPolluted__":true}}},"__proto__":{"__rnwRootPolluted__":true},"constructor":{"prototype":{"__rnwConstructorPolluted__":true}}}'));
+      await storage.mergeItem(
+        'attack',
+        '{"safe":{"new":true,"__proto__":{"__rnwNestedPolluted__":true},"constructor":{"prototype":{"__rnwNestedConstructorPolluted__":true}}},"__proto__":{"__rnwRootPolluted__":true},"constructor":{"prototype":{"__rnwConstructorPolluted__":true}}}',
+      );
+      assert.deepEqual(
+        JSON.parse(await storage.getItem('attack')),
+        JSON.parse(
+          '{"safe":{"old":true,"new":true,"__proto__":{"__rnwNestedPolluted__":true},"constructor":{"prototype":{"__rnwNestedConstructorPolluted__":true}}},"__proto__":{"__rnwRootPolluted__":true},"constructor":{"prototype":{"__rnwConstructorPolluted__":true}}}',
+        ),
+      );
 
       await storage.setItem('existing-attack-keys', '{"__proto__":{"old":1},"constructor":{"prototype":{"old":2}}}');
-      await storage.multiMerge([['existing-attack-keys', '{"__proto__":{"new":3},"constructor":{"prototype":{"new":4}}}']]);
-      assert.deepEqual(JSON.parse(await storage.getItem('existing-attack-keys')), JSON.parse('{"__proto__":{"old":1,"new":3},"constructor":{"prototype":{"old":2,"new":4}}}'));
+      await storage.multiMerge([
+        ['existing-attack-keys', '{"__proto__":{"new":3},"constructor":{"prototype":{"new":4}}}'],
+      ]);
+      assert.deepEqual(
+        JSON.parse(await storage.getItem('existing-attack-keys')),
+        JSON.parse('{"__proto__":{"old":1,"new":3},"constructor":{"prototype":{"old":2,"new":4}}}'),
+      );
       for (const [index, key] of poisonKeys.entries()) {
         assert.deepEqual(Object.getOwnPropertyDescriptor(Object.prototype, key), originalDescriptors[index]);
       }
@@ -2793,7 +4116,9 @@ test('async-storage memory fallback unwraps persisted values', async () => {
     await storage.mergeItem('memory-probe-obj', JSON.stringify({ a: 1, nested: { left: true }, list: [1, 2] }));
     await storage.multiMerge([['memory-probe-obj', JSON.stringify({ nested: { right: true }, list: [3] })]]);
     assert.deepEqual(JSON.parse(await storage.getItem('memory-probe-obj')), {
-      a: 1, nested: { left: true, right: true }, list: [3],
+      a: 1,
+      nested: { left: true, right: true },
+      list: [3],
     });
     await storage.clear();
     assert.equal(await storage.getItem('memory-probe'), null);
@@ -2809,10 +4134,18 @@ test('safe-area-context applies insets as padding and exposes hooks', async () =
   await withWx(wx, async () => {
     function Probe(): any {
       const insets = sac.useSafeAreaInsets();
-      return (createElement as any)('view', { testID: 'probe', text: `${insets.top},${insets.bottom},${insets.left},${insets.right}` });
+      return (createElement as any)('view', {
+        testID: 'probe',
+        text: `${insets.top},${insets.bottom},${insets.left},${insets.right}`,
+      });
     }
-    const tree = mountTree((createElement as any)(sac.SafeAreaProvider, null,
-      (createElement as any)(sac.SafeAreaView, { testID: 'safe' }, (createElement as any)(Probe))));
+    const tree = mountTree(
+      (createElement as any)(
+        sac.SafeAreaProvider,
+        null,
+        (createElement as any)(sac.SafeAreaView, { testID: 'safe' }, (createElement as any)(Probe)),
+      ),
+    );
     const safe = allNodes(tree).find((node) => node.testID === 'safe');
     assert.match(safe.style, /padding-bottom:34px/);
     assert.match(safe.style, /padding-top:0px/);
@@ -2821,7 +4154,8 @@ test('safe-area-context applies insets as padding and exposes hooks', async () =
 });
 
 test('SafeAreaProvider seeds its first render then reports live Mini Program metrics', { timeout: 5000 }, async () => {
-  const { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets }: any = await import('../packages/shims/src/shims/safe-area-context.js');
+  const { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets }: any =
+    await import('../packages/shims/src/shims/safe-area-context.js');
   const seed = { frame: { x: 0, y: 0, width: 100, height: 200 }, insets: { top: 0, right: 0, bottom: 8, left: 0 } };
   let info = { windowWidth: 390, windowHeight: 800, screenHeight: 844, safeArea: { right: 390, bottom: 810, left: 0 } };
   const subscriptions = new Set<any>();
@@ -2833,22 +4167,34 @@ test('SafeAreaProvider seeds its first render then reports live Mini Program met
   await withWx(wx, async () => {
     const updates: any[] = [];
     let nextLive;
-    const live = new Promise<void>((resolve) => { nextLive = resolve; });
+    const live = new Promise<void>((resolve) => {
+      nextLive = resolve;
+    });
     function Probe(): any {
       const frame = useSafeAreaFrame();
       const insets = useSafeAreaInsets();
       return (createElement as any)('text', null, `${frame.width}x${frame.height} bottom:${insets.bottom}`);
     }
-    const root = mount((createElement as any)(SafeAreaProvider, { initialMetrics: seed }, (createElement as any)(Probe)), (tree) => {
-      const value = tree[0]?.children[0].children[0].text;
-      if (value) updates.push(value);
-      if (value === '390x800 bottom:34') nextLive();
-    });
+    const root = mount(
+      (createElement as any)(SafeAreaProvider, { initialMetrics: seed }, (createElement as any)(Probe)),
+      (tree) => {
+        const value = tree[0]?.children[0].children[0].text;
+        if (value) updates.push(value);
+        if (value === '390x800 bottom:34') nextLive();
+      },
+    );
     try {
       await live;
       assert.deepEqual(updates, ['100x200 bottom:8', '390x800 bottom:34']);
-      info = { windowWidth: 844, windowHeight: 350, screenHeight: 390, safeArea: { right: 800, bottom: 369, left: 44 } };
-      runDiscreteWork(() => { for (const update of subscriptions) update(); });
+      info = {
+        windowWidth: 844,
+        windowHeight: 350,
+        screenHeight: 390,
+        safeArea: { right: 800, bottom: 369, left: 44 },
+      };
+      runDiscreteWork(() => {
+        for (const update of subscriptions) update();
+      });
       assert.equal(updates.at(-1), '844x350 bottom:21');
     } finally {
       root.unmount();
@@ -2861,18 +4207,35 @@ test('react-native-svg serializes elements to a data uri', async () => {
   const svg: any = await import('../packages/shims/src/shims/svg.js');
   const { forwardRef }: any = await import('react');
   const IconInner = forwardRef(function Icon({ color = 'currentColor', size = 24, strokeWidth = 2 }, ref?): any {
-    return (createElement as any)(svg.G, null,
+    return (createElement as any)(
+      svg.G,
+      null,
       (createElement as any)(svg.Path, { d: 'M1 2L3 4', stroke: color, strokeWidth, strokeLinecap: 'round' }),
-      (createElement as any)(svg.Circle, { cx: 5, cy: 6, r: 3, fill: 'none' }));
+      (createElement as any)(svg.Circle, { cx: 5, cy: 6, r: 3, fill: 'none' }),
+    );
   });
-  const tree = mountTree((createElement as any)(svg.default, { width: 24, height: 24, color: '#ff0000', testID: 'svg' }, (createElement as any)(IconInner)));
+  const tree = mountTree(
+    (createElement as any)(
+      svg.default,
+      { width: 24, height: 24, color: '#ff0000', testID: 'svg' },
+      (createElement as any)(IconInner),
+    ),
+  );
   const node = allNodes(tree).find((n) => n.testID === 'svg');
   const xml = decodeDataUri(node.style);
   assert.ok(xml, 'data uri present');
   assert.match(xml, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24"/);
   assert.match(xml, /<path d="M1 2L3 4" stroke="#ff0000" stroke-width="2" stroke-linecap="round"\/>/);
   assert.match(xml, /<circle cx="5" cy="6" r="3" fill="none"\/>/);
-  const xmlTree = mountTree((createElement as any)(svg.SvgXml, { xml: '<svg viewBox="0 0 4 4"><path d="M0 0" fill="currentColor"/></svg>', width: 4, height: 4, color: '#00ff00', testID: 'xml' }));
+  const xmlTree = mountTree(
+    (createElement as any)(svg.SvgXml, {
+      xml: '<svg viewBox="0 0 4 4"><path d="M0 0" fill="currentColor"/></svg>',
+      width: 4,
+      height: 4,
+      color: '#00ff00',
+      testID: 'xml',
+    }),
+  );
   const xmlNode = allNodes(xmlTree).find((n) => n.testID === 'xml');
   assert.match(decodeDataUri(xmlNode.style), /fill="#00ff00"/);
 });
@@ -2882,10 +4245,16 @@ test('expo-linking preserves query delimiters and fragment placement', async () 
   const url = createURL('/pets/1?source=a=b#details', { queryParams: { next: 'x?y=z', skip: null } });
   assert.equal(url, 'weapp:///pets/1?source=a=b&next=x%3Fy%3Dz#details');
   assert.deepEqual(parse(url), {
-    scheme: 'weapp', hostname: null, path: 'pets/1', queryParams: { source: 'a=b', next: 'x?y=z' },
+    scheme: 'weapp',
+    hostname: null,
+    path: 'pets/1',
+    queryParams: { source: 'a=b', next: 'x?y=z' },
   });
   assert.deepEqual(parse('weapp:///pets/1?name=hello+world&m=m=n?q&broken=%zz&empty').queryParams, {
-    name: 'hello world', m: 'm=n?q', broken: '%zz', empty: '',
+    name: 'hello world',
+    m: 'm=n?q',
+    broken: '%zz',
+    empty: '',
   });
 });
 
@@ -2894,7 +4263,16 @@ test('gesture-handler, screens and linking expose their compatibility surfaces',
   const screens: any = await import('../packages/shims/src/shims/screens.js');
   const linking: any = await import('../packages/shims/src/shims/expo-linking.js');
   const rn = await import('../src/index.js');
-  for (const name of ['FlatList', 'ScrollView', 'Switch', 'TextInput', 'TouchableHighlight', 'TouchableNativeFeedback', 'TouchableOpacity', 'TouchableWithoutFeedback'] as const) {
+  for (const name of [
+    'FlatList',
+    'ScrollView',
+    'Switch',
+    'TextInput',
+    'TouchableHighlight',
+    'TouchableNativeFeedback',
+    'TouchableOpacity',
+    'TouchableWithoutFeedback',
+  ] as const) {
     assert.equal(gh[name], rn[name], `${name} retains facade identity`);
   }
   assert.equal(typeof gh.Gesture.Pan().onBegin, 'function');
@@ -2903,7 +4281,12 @@ test('gesture-handler, screens and linking expose their compatibility surfaces',
   assert.equal(screens.screensEnabled(), false);
   assert.deepEqual(screens.useTransitionProgress().progress.value, 0);
   assert.equal(linking.createURL('/pets/1', { queryParams: { a: 'b c' } }), 'weapp:///pets/1?a=b%20c');
-  assert.deepEqual(linking.parse('weapp:///pets/1?a=b%20c'), { scheme: 'weapp', hostname: null, path: 'pets/1', queryParams: { a: 'b c' } });
+  assert.deepEqual(linking.parse('weapp:///pets/1?a=b%20c'), {
+    scheme: 'weapp',
+    hostname: null,
+    path: 'pets/1',
+    queryParams: { a: 'b c' },
+  });
   assert.equal(await linking.getInitialURL(), null);
 });
 
@@ -2912,7 +4295,12 @@ test('DateTimePicker translates local time selection and cancellation', async ()
   const value = new Date(2025, 4, 10, 9, 8, 7);
   const calls: any[] = [];
   let tree;
-  const root = mount((createElement as any)(DateTimePicker, { value, mode: 'time', onChange: (...args) => calls.push(args) }), (next) => { tree = next; });
+  const root = mount(
+    (createElement as any)(DateTimePicker, { value, mode: 'time', onChange: (...args) => calls.push(args) }),
+    (next) => {
+      tree = next;
+    },
+  );
   try {
     const [picker] = tree;
     assert.equal(picker.attributes.mode, 'time');
@@ -2922,8 +4310,14 @@ test('DateTimePicker translates local time selection and cancellation', async ()
     root.dispatch(picker.id, { type: 'cancel' });
     const picked = new Date(2025, 4, 10, 23, 45);
     assert.deepEqual(calls, [
-      [{ type: 'set', nativeEvent: { timestamp: picked.getTime(), utcOffset: -picked.getTimezoneOffset() || 0 } }, picked],
-      [{ type: 'dismissed', nativeEvent: { timestamp: value.getTime(), utcOffset: -value.getTimezoneOffset() || 0 } }, value],
+      [
+        { type: 'set', nativeEvent: { timestamp: picked.getTime(), utcOffset: -picked.getTimezoneOffset() || 0 } },
+        picked,
+      ],
+      [
+        { type: 'dismissed', nativeEvent: { timestamp: value.getTime(), utcOffset: -value.getTimezoneOffset() || 0 } },
+        value,
+      ],
     ]);
   } finally {
     root.unmount();
@@ -2935,14 +4329,27 @@ test('DateTimePicker translates local time selection and cancellation', async ()
 function fakeAudioWx(options: any = {}): any {
   const native: any = { contexts: [], creates: 0, probes: [], options };
   native.api = {
-    getAppBaseInfo() { native.probes.push('sdk'); return { SDKVersion: options.sdk ?? '3.0.0' }; },
-    getDeviceInfo() { native.probes.push('device'); return { platform: options.platform ?? 'android', system: options.system ?? 'Android 14' }; },
+    getAppBaseInfo() {
+      native.probes.push('sdk');
+      return { SDKVersion: options.sdk ?? '3.0.0' };
+    },
+    getDeviceInfo() {
+      native.probes.push('device');
+      return { platform: options.platform ?? 'android', system: options.system ?? 'Android 14' };
+    },
     createInnerAudioContext() {
       native.creates++;
       const listeners = new Map<string, Set<Function>>();
       const context: any = {
-        currentTime: 0, duration: 12.5, buffered: 4.25, paused: true,
-        calls: [], writes: [], registered: [], removed: [], destroyed: false,
+        currentTime: 0,
+        duration: 12.5,
+        buffered: 4.25,
+        paused: true,
+        calls: [],
+        writes: [],
+        registered: [],
+        removed: [],
+        destroyed: false,
         emit(event: string, detail?: any) {
           if (event === 'Play') context.paused = false;
           if (['Pause', 'Stop', 'Ended'].includes(event)) context.paused = true;
@@ -2955,7 +4362,14 @@ function fakeAudioWx(options: any = {}): any {
           options.destroy?.(context);
         },
       };
-      for (const [property, initial] of Object.entries({ src: '', startTime: 0, autoplay: false, loop: false, volume: 1, playbackRate: 1 })) {
+      for (const [property, initial] of Object.entries({
+        src: '',
+        startTime: 0,
+        autoplay: false,
+        loop: false,
+        volume: 1,
+        playbackRate: 1,
+      })) {
         let value = initial;
         Object.defineProperty(context, property, {
           configurable: true,
@@ -2967,7 +4381,18 @@ function fakeAudioWx(options: any = {}): any {
           },
         });
       }
-      for (const event of ['Canplay', 'Play', 'Pause', 'Stop', 'Ended', 'Waiting', 'Seeking', 'Seeked', 'TimeUpdate', 'Error']) {
+      for (const event of [
+        'Canplay',
+        'Play',
+        'Pause',
+        'Stop',
+        'Ended',
+        'Waiting',
+        'Seeking',
+        'Seeked',
+        'TimeUpdate',
+        'Error',
+      ]) {
         listeners.set(event, new Set());
         context[`on${event}`] = (callback) => {
           context.registered.push([event, callback]);
@@ -2976,18 +4401,24 @@ function fakeAudioWx(options: any = {}): any {
         };
         context[`off${event}`] = (callback) => {
           assert.equal(context.destroyed, false, 'listeners are removed before destroy');
-          assert.ok(context.registered.some(([registeredEvent, original]) => registeredEvent === event && original === callback), 'off receives the original callback');
+          assert.ok(
+            context.registered.some(
+              ([registeredEvent, original]) => registeredEvent === event && original === callback,
+            ),
+            'off receives the original callback',
+          );
           context.removed.push([event, callback]);
           context.calls.push([`off${event}`, callback]);
           listeners.get(event)!.delete(callback);
           options.off?.(context, event, callback);
         };
       }
-      for (const method of ['play', 'pause', 'stop', 'seek']) context[method] = (...args) => {
-        context.calls.push([method, ...args]);
-        options.command?.(context, method, ...args);
-        return { errMsg: `${method}:ok` }; // A command return is not a playback acknowledgement.
-      };
+      for (const method of ['play', 'pause', 'stop', 'seek'])
+        context[method] = (...args) => {
+          context.calls.push([method, ...args]);
+          options.command?.(context, method, ...args);
+          return { errMsg: `${method}:ok` }; // A command return is not a playback acknowledgement.
+        };
       options.setup?.(context);
       native.contexts.push(context);
       return context;
@@ -2996,7 +4427,12 @@ function fakeAudioWx(options: any = {}): any {
   return native;
 }
 
-async function loadAudioSound(Sound: any, native: any, source: any = 'https://example.test/audio.mp3', status: any = {}): Promise<any> {
+async function loadAudioSound(
+  Sound: any,
+  native: any,
+  source: any = 'https://example.test/audio.mp3',
+  status: any = {},
+): Promise<any> {
   const sound = new Sound();
   const pending = sound.loadAsync(source, status);
   native.contexts.at(-1).emit('Canplay');
@@ -3014,7 +4450,12 @@ test('AV and SDK video root exports preserve legacy enum values without exportin
   const av = await import('../packages/shims/src/shims/expo-av.js');
   const video = await import('../packages/shims/src/shims/expo-video.js');
   assert.deepEqual(av.ResizeMode, { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'stretch' });
-  assert.deepEqual(av.VideoFullscreenUpdate, { PLAYER_WILL_PRESENT: 0, PLAYER_DID_PRESENT: 1, PLAYER_WILL_DISMISS: 2, PLAYER_DID_DISMISS: 3 });
+  assert.deepEqual(av.VideoFullscreenUpdate, {
+    PLAYER_WILL_PRESENT: 0,
+    PLAYER_DID_PRESENT: 1,
+    PLAYER_WILL_DISMISS: 2,
+    PLAYER_DID_DISMISS: 3,
+  });
   assert.equal(typeof av.Audio.Sound.createAsync, 'function');
   assert.equal(typeof video.VideoView, 'function');
   assert.equal('VideoPlayer' in video, false);
@@ -3071,7 +4512,14 @@ test('expo-av audio initial status and createAsync wait for actual canplay, not 
     await assert.rejects(sound.playAsync(), { code: 'ERR_AV_UNAVAILABLE' });
     const updates: any[] = [];
     let settled = false;
-    const pending = module.Sound.createAsync({ uri: 'https://example.test/audio.mp3' }, { shouldPlay: true, positionMillis: 8500 }, (status) => updates.push(status)).then((value) => { settled = true; return value; });
+    const pending = module.Sound.createAsync(
+      { uri: 'https://example.test/audio.mp3' },
+      { shouldPlay: true, positionMillis: 8500 },
+      (status) => updates.push(status),
+    ).then((value) => {
+      settled = true;
+      return value;
+    });
     const context = native.contexts[0];
     assert.equal(context.src, 'https://example.test/audio.mp3');
     assert.equal(context.startTime, 8.5);
@@ -3089,10 +4537,22 @@ test('expo-av audio initial status and createAsync wait for actual canplay, not 
     context.emit('Canplay');
     const result = await pending;
     assert.deepEqual(result.status, {
-      isLoaded: true, uri: context.src, progressUpdateIntervalMillis: 500,
-      positionMillis: 1234.567, durationMillis: 42125, playableDurationMillis: 6750,
-      shouldPlay: true, isPlaying: true, isBuffering: false, rate: 1,
-      shouldCorrectPitch: false, volume: 1, isMuted: false, audioPan: 0, isLooping: false, didJustFinish: false,
+      isLoaded: true,
+      uri: context.src,
+      progressUpdateIntervalMillis: 500,
+      positionMillis: 1234.567,
+      durationMillis: 42125,
+      playableDurationMillis: 6750,
+      shouldPlay: true,
+      isPlaying: true,
+      isBuffering: false,
+      rate: 1,
+      shouldCorrectPitch: false,
+      volume: 1,
+      isMuted: false,
+      audioPan: 0,
+      isLooping: false,
+      didJustFinish: false,
     });
     assert.deepEqual(updates[0], { isLoaded: false });
     assert.equal(updates.filter((status) => status.isLoaded).length, 1);
@@ -3107,14 +4567,28 @@ test('expo-av audio play pause stop and seek resolve only their matching native 
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
     const context = native.contexts[0];
-    for (const [method, event, argument] of [['playAsync', 'Play'], ['pauseAsync', 'Pause'], ['stopAsync', 'Stop'], ['setPositionAsync', 'Seeked', 7250]] as const) {
+    for (const [method, event, argument] of [
+      ['playAsync', 'Play'],
+      ['pauseAsync', 'Pause'],
+      ['stopAsync', 'Stop'],
+      ['setPositionAsync', 'Seeked', 7250],
+    ] as const) {
       let settled = false;
-      const pending = sound[method](argument).then((status) => { settled = true; return status; });
+      const pending = sound[method](argument).then((status) => {
+        settled = true;
+        return status;
+      });
       await audioMicrotasks();
       assert.equal(settled, false, `${method} must not resolve on command return`);
       const before = await sound.getStatusAsync();
-      if (method === 'playAsync') { assert.equal(before.shouldPlay, true); assert.equal(before.isPlaying, false); }
-      if (method === 'pauseAsync') { assert.equal(before.shouldPlay, false); assert.equal(before.isPlaying, true); }
+      if (method === 'playAsync') {
+        assert.equal(before.shouldPlay, true);
+        assert.equal(before.isPlaying, false);
+      }
+      if (method === 'pauseAsync') {
+        assert.equal(before.shouldPlay, false);
+        assert.equal(before.isPlaying, true);
+      }
       for (const unrelated of ['Canplay', 'Waiting', 'Seeking', 'TimeUpdate']) context.emit(unrelated);
       await audioMicrotasks();
       assert.equal(settled, false);
@@ -3129,7 +4603,10 @@ test('expo-av audio play pause stop and seek resolve only their matching native 
       if (event === 'Stop') assert.equal(status.positionMillis, 0);
       assert.equal(status.didJustFinish, false);
     }
-    assert.deepEqual(context.calls.filter(([method]) => ['play', 'pause', 'stop', 'seek'].includes(method)), [['play'], ['pause'], ['stop'], ['seek', 7.25]]);
+    assert.deepEqual(
+      context.calls.filter(([method]) => ['play', 'pause', 'stop', 'seek'].includes(method)),
+      [['play'], ['pause'], ['stop'], ['seek', 7.25]],
+    );
     await sound.unloadAsync();
   });
 });
@@ -3177,17 +4654,32 @@ test('expo-av audio serializes multi-step status within one command and rejects 
     const sound = await loadAudioSound(Sound, native);
     const context = native.contexts[0];
     let settled = false;
-    const pending = sound.setStatusAsync({ positionMillis: 2400, shouldPlay: true, volume: 0.6 }).then((status) => { settled = true; return status; });
+    const pending = sound.setStatusAsync({ positionMillis: 2400, shouldPlay: true, volume: 0.6 }).then((status) => {
+      settled = true;
+      return status;
+    });
     assert.deepEqual(context.calls.at(-1), ['seek', 2.4]);
     const writes = context.writes.length;
-    for (const operation of [() => sound.playAsync(), () => sound.pauseAsync(), () => sound.setPositionAsync(100), () => sound.setVolumeAsync(0.2), () => sound.setStatusAsync({})]) {
-      await assert.rejects(operation(), (error: any) => error.code === 'ERR_AV_UNAVAILABLE' && /overlapping/.test(error.message));
+    for (const operation of [
+      () => sound.playAsync(),
+      () => sound.pauseAsync(),
+      () => sound.setPositionAsync(100),
+      () => sound.setVolumeAsync(0.2),
+      () => sound.setStatusAsync({}),
+    ]) {
+      await assert.rejects(
+        operation(),
+        (error: any) => error.code === 'ERR_AV_UNAVAILABLE' && /overlapping/.test(error.message),
+      );
     }
     assert.equal(context.writes.length, writes);
     context.emit('Play');
     await audioMicrotasks();
     assert.equal(settled, false);
-    assert.equal(context.calls.some(([method]) => method === 'play'), false);
+    assert.equal(
+      context.calls.some(([method]) => method === 'play'),
+      false,
+    );
     context.currentTime = 2.25;
     context.emit('Seeked');
     await audioMicrotasks();
@@ -3213,7 +4705,10 @@ test('expo-av audio replay and playFromPosition wait for seeked then play', asyn
     await assert.rejects(sound.replayAsync({ positionMillis: 10 }), RangeError);
     await assert.rejects(sound.replayAsync({ shouldPlay: 'wrong' }), TypeError);
     assert.equal(context.calls.length, 0);
-    for (const [operation, seconds] of [[() => sound.replayAsync({ shouldPlay: false }), 0], [() => sound.playFromPositionAsync(1750), 1.75]] as const) {
+    for (const [operation, seconds] of [
+      [() => sound.replayAsync({ shouldPlay: false }), 0],
+      [() => sound.playFromPositionAsync(1750), 1.75],
+    ] as const) {
       const pending = operation();
       assert.deepEqual(context.calls.at(-1), ['seek', seconds]);
       context.currentTime = seconds;
@@ -3249,7 +4744,10 @@ test('expo-av audio muted volume is separate from the native zero and restores t
     assert.equal((await sound.setVolumeAsync(0)).isMuted, false, 'zero volume is not a mute request');
     assert.equal((await sound.setIsLoopingAsync(true)).isLooping, true);
     assert.equal(context.loop, true);
-    assert.equal(context.writes.some(([name]) => name === 'obeyMuteSwitch'), false);
+    assert.equal(
+      context.writes.some(([name]) => name === 'obeyMuteSwitch'),
+      false,
+    );
     await sound.unloadAsync();
     const muted = await loadAudioSound(Sound, native, 'audio.mp3', { volume: 0.4, isMuted: true });
     assert.equal((await muted.getStatusAsync()).volume, 0.4);
@@ -3266,18 +4764,46 @@ test('expo-av audio validates full status and finite boundaries before any nativ
     const sound = await loadAudioSound(Sound, native);
     const context = native.contexts[0];
     const writes = context.writes.length;
-    for (const status of [null, [], 42, { volume: 0.2, positionMillis: NaN }, { volume: 0.2, shouldPlay: 'true' }, { isMuted: 1 }, { isLooping: 'false' }, { shouldCorrectPitch: 0 }]) {
+    for (const status of [
+      null,
+      [],
+      42,
+      { volume: 0.2, positionMillis: NaN },
+      { volume: 0.2, shouldPlay: 'true' },
+      { isMuted: 1 },
+      { isLooping: 'false' },
+      { shouldCorrectPitch: 0 },
+    ]) {
       await assert.rejects(sound.setStatusAsync(status), TypeError);
     }
     for (const key of ['positionMillis', 'progressUpdateIntervalMillis', 'volume', 'rate']) {
-      for (const value of [NaN, Infinity, -Infinity, '1', null]) await assert.rejects(sound.setStatusAsync({ [key]: value }), TypeError);
+      for (const value of [NaN, Infinity, -Infinity, '1', null])
+        await assert.rejects(sound.setStatusAsync({ [key]: value }), TypeError);
       await assert.rejects(sound.setStatusAsync({ [key]: -1 }), RangeError);
     }
-    for (const [key, value] of [['volume', 1.01], ['rate', 0], ['rate', 2.01], ['rate', 0.49]]) await assert.rejects(sound.setStatusAsync({ [key]: value }), RangeError);
-    for (const key of ['audioPan', 'pitchCorrectionQuality', 'androidImplementation', 'seekMillisToleranceBefore', 'seekMillisToleranceAfter', 'playsInSilentModeIOS', 'obeyMuteSwitch', 'drm', 'unknown']) {
+    for (const [key, value] of [
+      ['volume', 1.01],
+      ['rate', 0],
+      ['rate', 2.01],
+      ['rate', 0.49],
+    ])
+      await assert.rejects(sound.setStatusAsync({ [key]: value }), RangeError);
+    for (const key of [
+      'audioPan',
+      'pitchCorrectionQuality',
+      'androidImplementation',
+      'seekMillisToleranceBefore',
+      'seekMillisToleranceAfter',
+      'playsInSilentModeIOS',
+      'obeyMuteSwitch',
+      'drm',
+      'unknown',
+    ]) {
       await assert.rejects(sound.setStatusAsync({ volume: 0.2, [key]: undefined }), { code: 'ERR_AV_UNAVAILABLE' });
     }
-    await assert.rejects(sound.setStatusAsync({ volume: 0.2, shouldCorrectPitch: true }), { code: 'ERR_AV_UNAVAILABLE' });
+    await assert.rejects(sound.setStatusAsync({ volume: 0.2, shouldCorrectPitch: true }), {
+      code: 'ERR_AV_UNAVAILABLE',
+    });
     await assert.rejects(sound.setVolumeAsync(0.2, 0), { code: 'ERR_AV_UNAVAILABLE' });
     await assert.rejects(sound.setRateAsync(1, false, 'medium'), { code: 'ERR_AV_UNAVAILABLE' });
     assert.equal(context.writes.length, writes);
@@ -3299,9 +4825,19 @@ test('expo-av audio validates full status and finite boundaries before any nativ
 test('expo-av audio rate requires actual SDK 2.11 and Android 6 or iOS capabilities', async () => {
   const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   for (const options of [
-    { sdk: '2.10.99' }, { sdk: 'invalid' }, { sdk: 3 }, { system: 'Android 5.1' },
-    { system: 'Android unknown' }, { system: 'iOS 18' }, { platform: 'devtools' },
-    { platform: 'unknown' }, { setup(context) { delete context.playbackRate; } },
+    { sdk: '2.10.99' },
+    { sdk: 'invalid' },
+    { sdk: 3 },
+    { system: 'Android 5.1' },
+    { system: 'Android unknown' },
+    { system: 'iOS 18' },
+    { platform: 'devtools' },
+    { platform: 'unknown' },
+    {
+      setup(context) {
+        delete context.playbackRate;
+      },
+    },
   ]) {
     const native = fakeAudioWx(options);
     await withWx(native.api, async () => {
@@ -3313,7 +4849,10 @@ test('expo-av audio rate requires actual SDK 2.11 and Android 6 or iOS capabilit
       await sound.unloadAsync();
     });
   }
-  for (const options of [{ sdk: '2.11.0', system: 'Android 6' }, { platform: 'ios', system: 'iOS 18' }]) {
+  for (const options of [
+    { sdk: '2.11.0', system: 'Android 6' },
+    { platform: 'ios', system: 'iOS 18' },
+  ]) {
     const native = fakeAudioWx(options);
     await withWx(native.api, async () => {
       const sound = await loadAudioSound(Sound, native, 'audio.mp3', { rate: 0.5 });
@@ -3341,10 +4880,35 @@ test('expo-av audio sources require real validated URI assets and reject headers
   const { Asset } = await import('../packages/shims/src/shims/expo-asset.js');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
-    for (const source of [42, NaN, { uri: 'audio.mp3', headers: {} }, { uri: 'audio.mp3', drm: false }, { uri: 'audio.mp3', overrideFileExtensionAndroid: 'mp3' }, { uri: 'https://example.test/audio.mp3', localUri: null }, { uri: 'audio.mp3', localUri: 'https://example.test/fake-local.mp3' }, 'data:audio/mp3;base64,eA==', 'blob:audio', 'javascript:alert(1)']) {
+    for (const source of [
+      42,
+      NaN,
+      { uri: 'audio.mp3', headers: {} },
+      { uri: 'audio.mp3', drm: false },
+      { uri: 'audio.mp3', overrideFileExtensionAndroid: 'mp3' },
+      { uri: 'https://example.test/audio.mp3', localUri: null },
+      { uri: 'audio.mp3', localUri: 'https://example.test/fake-local.mp3' },
+      'data:audio/mp3;base64,eA==',
+      'blob:audio',
+      'javascript:alert(1)',
+    ]) {
       await assert.rejects(new Sound().loadAsync(source as any), { code: 'ERR_AV_UNAVAILABLE' });
     }
-    for (const source of [null, undefined, [], {}, { uri: 42 }, '', '  audio.mp3', 'audio.mp3\n', 'https://', 'https:example.test/audio.mp3', 'https://user:password@example.test/a.mp3', { uri: 'audio.mp3', localUri: '' }, 'wxfile://']) {
+    for (const source of [
+      null,
+      undefined,
+      [],
+      {},
+      { uri: 42 },
+      '',
+      '  audio.mp3',
+      'audio.mp3\n',
+      'https://',
+      'https:example.test/audio.mp3',
+      'https://user:password@example.test/a.mp3',
+      { uri: 'audio.mp3', localUri: '' },
+      'wxfile://',
+    ]) {
       await assert.rejects(new Sound().loadAsync(source as any), TypeError);
     }
     await assert.rejects(new Sound().loadAsync('audio.mp3', {}, 'true' as any), TypeError);
@@ -3364,7 +4928,7 @@ test('expo-av audio sources require real validated URI assets and reject headers
       const context = native.contexts.at(-1);
       assert.equal(context.src, expected);
       context.emit('Canplay');
-      assert.equal((await pending as any).uri, expected);
+      assert.equal(((await pending) as any).uri, expected);
       await sound.unloadAsync();
     }
   });
@@ -3373,22 +4937,34 @@ test('expo-av audio sources require real validated URI assets and reject headers
 test('expo-av audio unload cancels pending load and native commands, removes exact listeners and ignores stale generations', async () => {
   const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const native = fakeAudioWx({
-    off(_context, event, callback) { callback(event === 'Error' ? { errMsg: 'stale off error' } : undefined); },
-    destroy(context) { for (const [event, callback] of context.registered) callback(event === 'Error' ? { errMsg: 'stale destroy error' } : undefined); },
+    off(_context, event, callback) {
+      callback(event === 'Error' ? { errMsg: 'stale off error' } : undefined);
+    },
+    destroy(context) {
+      for (const [event, callback] of context.registered)
+        callback(event === 'Error' ? { errMsg: 'stale destroy error' } : undefined);
+    },
   });
   await withWx(native.api, async () => {
     const sound = new Sound();
     const updates: any[] = [];
     sound.setOnPlaybackStatusUpdate((status) => updates.push(status));
     const loading = sound.loadAsync('first.mp3');
-    const canceledLoad = assert.rejects(loading, (error: any) => error.code === 'ERR_AV_UNAVAILABLE' && /canceled/.test(error.message));
+    const canceledLoad = assert.rejects(
+      loading,
+      (error: any) => error.code === 'ERR_AV_UNAVAILABLE' && /canceled/.test(error.message),
+    );
     const first = native.contexts[0];
     const stale = [...first.registered];
     await sound.unloadAsync();
     await canceledLoad;
     assert.equal(first.removed.length, first.registered.length);
     assert.equal(first.calls.at(-1)[0], 'destroy');
-    assert.equal(updates.some((status) => status.error), false, 'cleanup callbacks are invalid before off is called');
+    assert.equal(
+      updates.some((status) => status.error),
+      false,
+      'cleanup callbacks are invalid before off is called',
+    );
     assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false });
     const reloading = sound.loadAsync('second.mp3');
     const second = native.contexts[1];
@@ -3407,7 +4983,8 @@ test('expo-av audio unload cancels pending load and native commands, removes exa
       const load = sound.loadAsync('replacement.mp3');
       native.contexts.at(-1).emit('Canplay');
       await load;
-      for (const [event, callback] of context.registered) callback(event === 'Error' ? { errMsg: 'late error' } : undefined);
+      for (const [event, callback] of context.registered)
+        callback(event === 'Error' ? { errMsg: 'late error' } : undefined);
       const status = await sound.getStatusAsync();
       assert.equal(status.isLoaded, true);
       assert.equal(status.isPlaying, false);
@@ -3430,10 +5007,13 @@ test('expo-av audio unload after seeked cancels composite continuation before a 
     context.emit('Seeked');
     await sound.unloadAsync();
     await canceled;
-    assert.equal(context.calls.some(([method]) => method === 'play'), false);
+    assert.equal(
+      context.calls.some(([method]) => method === 'play'),
+      false,
+    );
     const load = sound.loadAsync('new.mp3');
     native.contexts[1].emit('Canplay');
-    assert.equal((await load as any).shouldPlay, false);
+    assert.equal(((await load) as any).shouldPlay, false);
     await sound.unloadAsync();
   });
 });
@@ -3448,7 +5028,11 @@ test('expo-av audio native source and playback errors preserve identity, report 
       sound.setOnPlaybackStatusUpdate((status) => updates.push(status));
       let pending = sound.loadAsync('audio.mp3');
       const context = native.contexts[0];
-      if (!duringLoad) { context.emit('Canplay'); await pending; pending = sound.playAsync(); }
+      if (!duringLoad) {
+        context.emit('Canplay');
+        await pending;
+        pending = sound.playAsync();
+      }
       const failure = { errCode: 10003, errMsg: 'real native decode failure' };
       const rejected = assert.rejects(pending, (error) => error === failure);
       context.emit('Error', failure);
@@ -3457,7 +5041,11 @@ test('expo-av audio native source and playback errors preserve identity, report 
       assert.equal(context.removed.length, 10);
       assert.deepEqual(updates.at(-1), { isLoaded: false, error: failure.errMsg });
       assert.equal(updates.filter((status) => status.error).length, 1);
-      assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false }, 'the legacy fatal error is delivered once, not replayed');
+      assert.deepEqual(
+        await sound.getStatusAsync(),
+        { isLoaded: false },
+        'the legacy fatal error is delivered once, not replayed',
+      );
       const reload = sound.loadAsync('retry.mp3');
       native.contexts[1].emit('Canplay');
       assert.equal((await reload).isLoaded, true);
@@ -3469,7 +5057,9 @@ test('expo-av audio native source and playback errors preserve identity, report 
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
     let errorStatus: any;
-    sound.setOnPlaybackStatusUpdate((status) => { if (!status.isLoaded && status.error) errorStatus = status; });
+    sound.setOnPlaybackStatusUpdate((status) => {
+      if (!status.isLoaded && status.error) errorStatus = status;
+    });
     native.contexts[0].emit('Error', failure);
     assert.deepEqual(errorStatus, { isLoaded: false, error: failure.message });
     assert.equal(native.contexts[0].destroyed, true);
@@ -3480,10 +5070,32 @@ test('expo-av audio synchronous source command and registration throws retain id
   const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const failure = new Error('native threw');
   for (const options of [
-    { write(_context, property) { if (property === 'src') throw failure; } },
-    { write(context, property) { if (property === 'src') context.emit('Error', failure); } },
-    { on(_context, event) { if (event === 'Play') throw failure; } },
-    { setup(context) { context.destroy = () => { context.destroyed = true; throw new Error('secondary cleanup failure'); }; }, write(_context, property) { if (property === 'src') throw failure; } },
+    {
+      write(_context, property) {
+        if (property === 'src') throw failure;
+      },
+    },
+    {
+      write(context, property) {
+        if (property === 'src') context.emit('Error', failure);
+      },
+    },
+    {
+      on(_context, event) {
+        if (event === 'Play') throw failure;
+      },
+    },
+    {
+      setup(context) {
+        context.destroy = () => {
+          context.destroyed = true;
+          throw new Error('secondary cleanup failure');
+        };
+      },
+      write(_context, property) {
+        if (property === 'src') throw failure;
+      },
+    },
   ]) {
     const native = fakeAudioWx(options);
     await withWx(native.api, async () => {
@@ -3493,7 +5105,11 @@ test('expo-av audio synchronous source command and registration throws retain id
     });
   }
   for (const method of ['playAsync', 'pauseAsync', 'stopAsync', 'setPositionAsync']) {
-    const native = fakeAudioWx({ command() { throw failure; } });
+    const native = fakeAudioWx({
+      command() {
+        throw failure;
+      },
+    });
     await withWx(native.api, async () => {
       const sound = await loadAudioSound(Sound, native);
       if (method === 'pauseAsync') native.contexts[0].emit('Play');
@@ -3508,8 +5124,13 @@ test('expo-av audio unload continues off cleanup after throws and preserves the 
   const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const failure = { errMsg: 'offPlay failed' };
   const native = fakeAudioWx({
-    off(_context, event, callback) { callback(); if (event === 'Play') throw failure; },
-    destroy() { throw new Error('destroy failed too'); },
+    off(_context, event, callback) {
+      callback();
+      if (event === 'Play') throw failure;
+    },
+    destroy() {
+      throw new Error('destroy failed too');
+    },
   });
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
@@ -3529,7 +5150,9 @@ test('expo-av audio progress intervals only throttle native time events and neve
   let now = 1000;
   const previousNow = Date.now;
   Date.now = () => now;
-  t.after(() => { Date.now = previousNow; });
+  t.after(() => {
+    Date.now = previousNow;
+  });
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     const sound = await loadAudioSound(Sound, native);
@@ -3544,7 +5167,11 @@ test('expo-av audio progress intervals only throttle native time events and neve
     context.currentTime = 2;
     context.emit('TimeUpdate');
     assert.equal(updates.length, 1);
-    assert.equal((await sound.getStatusAsync()).positionMillis, 2000, 'queries read fresh native state even when progress is throttled');
+    assert.equal(
+      (await sound.getStatusAsync()).positionMillis,
+      2000,
+      'queries read fresh native state even when progress is throttled',
+    );
     updates.length = 0;
     now += 100;
     context.emit('TimeUpdate');
@@ -3568,11 +5195,35 @@ test('expo-av audio progress intervals only throttle native time events and neve
 
 test('expo-av audio missing native contexts properties and every event capability fail closed', async () => {
   const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
-  for (const api of [undefined, {}, { createInnerAudioContext: true }, { createInnerAudioContext: () => undefined }, { createInnerAudioContext: () => 42 }]) {
-    await withWx(api, async () => { await assert.rejects(new Sound().loadAsync('audio.mp3'), { code: 'ERR_AV_UNAVAILABLE' }); });
+  for (const api of [
+    undefined,
+    {},
+    { createInnerAudioContext: true },
+    { createInnerAudioContext: () => undefined },
+    { createInnerAudioContext: () => 42 },
+  ]) {
+    await withWx(api, async () => {
+      await assert.rejects(new Sound().loadAsync('audio.mp3'), { code: 'ERR_AV_UNAVAILABLE' });
+    });
   }
-  for (const missing of ['play', 'pause', 'stop', 'seek', 'volume', 'loop', 'autoplay', 'startTime', ...['Canplay', 'Play', 'Pause', 'Stop', 'Ended', 'Waiting', 'Seeking', 'Seeked', 'TimeUpdate', 'Error'].flatMap((event) => [`on${event}`, `off${event}`])]) {
-    const native = fakeAudioWx({ setup(context) { delete context[missing]; } });
+  for (const missing of [
+    'play',
+    'pause',
+    'stop',
+    'seek',
+    'volume',
+    'loop',
+    'autoplay',
+    'startTime',
+    ...['Canplay', 'Play', 'Pause', 'Stop', 'Ended', 'Waiting', 'Seeking', 'Seeked', 'TimeUpdate', 'Error'].flatMap(
+      (event) => [`on${event}`, `off${event}`],
+    ),
+  ]) {
+    const native = fakeAudioWx({
+      setup(context) {
+        delete context[missing];
+      },
+    });
     await withWx(native.api, async () => {
       await assert.rejects(new Sound().loadAsync('audio.mp3'), { code: 'ERR_AV_UNAVAILABLE' });
       assert.equal(native.contexts[0].destroyed, true, missing);
@@ -3603,7 +5254,9 @@ test('expo-av audio Web compile guard precedes injected wx even with a false run
     const module = { exports: {} };
     new Function('module', 'exports', output[0].code)(module, module.exports);
     web = module.exports;
-  } finally { await bundle.close(); }
+  } finally {
+    await bundle.close();
+  }
   const previousWeb = Object.getOwnPropertyDescriptor(globalThis, '__RN_WEAPP_WEB__');
   Object.defineProperty(globalThis, '__RN_WEAPP_WEB__', { configurable: true, writable: true, value: false });
   t.after(() => {
@@ -3611,15 +5264,34 @@ test('expo-av audio Web compile guard precedes injected wx even with a false run
     else delete (globalThis as any).__RN_WEAPP_WEB__;
   });
   let accesses = 0;
-  await withWx(new Proxy({}, { get() { accesses++; throw new Error('Web must never touch wx'); } }), async () => {
-    const sound = new web.Sound();
-    for (const operation of [() => sound.loadAsync('audio.mp3'), () => sound.playAsync(), () => sound.setStatusAsync({ volume: 0.5 }), () => web.Sound.createAsync('audio.mp3')]) {
-      await assert.rejects(operation(), (error: any) => error.code === 'ERR_AV_UNAVAILABLE' && /Web preview/.test(error.message));
-    }
-    assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false });
-    await sound.unloadAsync();
-    assert.equal(accesses, 0);
-  });
+  await withWx(
+    new Proxy(
+      {},
+      {
+        get() {
+          accesses++;
+          throw new Error('Web must never touch wx');
+        },
+      },
+    ),
+    async () => {
+      const sound = new web.Sound();
+      for (const operation of [
+        () => sound.loadAsync('audio.mp3'),
+        () => sound.playAsync(),
+        () => sound.setStatusAsync({ volume: 0.5 }),
+        () => web.Sound.createAsync('audio.mp3'),
+      ]) {
+        await assert.rejects(
+          operation(),
+          (error: any) => error.code === 'ERR_AV_UNAVAILABLE' && /Web preview/.test(error.message),
+        );
+      }
+      assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false });
+      await sound.unloadAsync();
+      assert.equal(accesses, 0);
+    },
+  );
 });
 
 test('expo-av audio runtime Web guard and unsupported recording policy permissions samples fail closed without wx access', async (t) => {
@@ -3636,19 +5308,39 @@ test('expo-av audio runtime Web guard and unsupported recording policy permissio
     else delete (globalThis as any).__RN_WEAPP_WEB__;
   });
   let accesses = 0;
-  await withWx(new Proxy({}, { get() { accesses++; throw new Error('unsupported APIs must not read wx'); } }), async () => {
-    const sound = new audio.Sound();
-    assert.throws(() => new audio.Recording(), { code: 'ERR_AV_UNAVAILABLE' });
-    assert.throws(() => sound.setOnAudioSampleReceived(() => {}), { code: 'ERR_AV_UNAVAILABLE' });
-    assert.throws(() => sound.setOnMetadataUpdate(() => {}), { code: 'ERR_AV_UNAVAILABLE' });
-    assert.throws(() => audio.usePermissions(), { code: 'ERR_AV_UNAVAILABLE' });
-    for (const operation of [audio.getPermissionsAsync, audio.requestPermissionsAsync, () => audio.Recording.createAsync(), () => audio.setAudioModeAsync({}), () => audio.setAudioModeAsync({ playsInSilentModeIOS: true }), () => audio.setAudioModeAsync({ playThroughEarpieceAndroid: false }), () => audio.setIsEnabledAsync(true), () => audio.setIsEnabledAsync(false)]) {
-      await assert.rejects(operation(), { code: 'ERR_AV_UNAVAILABLE' });
-    }
-    Object.defineProperty(globalThis, '__RN_WEAPP_WEB__', { configurable: true, writable: true, value: true });
-    await assert.rejects(sound.loadAsync('audio.mp3'), /Web preview/);
-    assert.equal(accesses, 0);
-  });
+  await withWx(
+    new Proxy(
+      {},
+      {
+        get() {
+          accesses++;
+          throw new Error('unsupported APIs must not read wx');
+        },
+      },
+    ),
+    async () => {
+      const sound = new audio.Sound();
+      assert.throws(() => new audio.Recording(), { code: 'ERR_AV_UNAVAILABLE' });
+      assert.throws(() => sound.setOnAudioSampleReceived(() => {}), { code: 'ERR_AV_UNAVAILABLE' });
+      assert.throws(() => sound.setOnMetadataUpdate(() => {}), { code: 'ERR_AV_UNAVAILABLE' });
+      assert.throws(() => audio.usePermissions(), { code: 'ERR_AV_UNAVAILABLE' });
+      for (const operation of [
+        audio.getPermissionsAsync,
+        audio.requestPermissionsAsync,
+        () => audio.Recording.createAsync(),
+        () => audio.setAudioModeAsync({}),
+        () => audio.setAudioModeAsync({ playsInSilentModeIOS: true }),
+        () => audio.setAudioModeAsync({ playThroughEarpieceAndroid: false }),
+        () => audio.setIsEnabledAsync(true),
+        () => audio.setIsEnabledAsync(false),
+      ]) {
+        await assert.rejects(operation(), { code: 'ERR_AV_UNAVAILABLE' });
+      }
+      Object.defineProperty(globalThis, '__RN_WEAPP_WEB__', { configurable: true, writable: true, value: true });
+      await assert.rejects(sound.loadAsync('audio.mp3'), /Web preview/);
+      assert.equal(accesses, 0);
+    },
+  );
 });
 
 test('expo-av audio native errors between acknowledgement and continuation retain identity', async () => {
@@ -3663,11 +5355,16 @@ test('expo-av audio native errors between acknowledgement and continuation retai
     context.emit('Seeked');
     context.emit('Error', failure);
     await rejected;
-    assert.equal(context.calls.some(([method]) => method === 'play'), false);
+    assert.equal(
+      context.calls.some(([method]) => method === 'play'),
+      false,
+    );
     assert.equal(context.destroyed, true);
   });
   const synchronous = fakeAudioWx({
-    write(context, property) { if (property === 'src') context.emit('Canplay'); },
+    write(context, property) {
+      if (property === 'src') context.emit('Canplay');
+    },
     command(context, method) {
       const event = { play: 'Play', pause: 'Pause', stop: 'Stop', seek: 'Seeked' }[method];
       context.emit(event);
@@ -3676,7 +5373,11 @@ test('expo-av audio native errors between acknowledgement and continuation retai
   });
   await withWx(synchronous.api, async () => {
     const sound = new Sound();
-    assert.equal((await sound.loadAsync('audio.mp3')).isLoaded, true, 'a real synchronous event is still a valid load acknowledgement');
+    assert.equal(
+      (await sound.loadAsync('audio.mp3')).isLoaded,
+      true,
+      'a real synchronous event is still a valid load acknowledgement',
+    );
     await assert.rejects(sound.playAsync(), (error) => error === failure);
     assert.equal(synchronous.contexts[0].destroyed, true);
   });
@@ -3729,13 +5430,19 @@ test('expo-av audio throwing consumer callbacks cannot prevent acknowledgements 
   const { Sound } = await import('../packages/shims/src/shims/expo-av-audio.js');
   const previousError = console.error;
   const logged: any[] = [];
-  console.error = (...args) => { logged.push(args); };
-  t.after(() => { console.error = previousError; });
+  console.error = (...args) => {
+    logged.push(args);
+  };
+  t.after(() => {
+    console.error = previousError;
+  });
   const failure = new Error('consumer callback threw');
   const native = fakeAudioWx();
   await withWx(native.api, async () => {
     const sound = new Sound();
-    sound.setOnPlaybackStatusUpdate(() => { throw failure; });
+    sound.setOnPlaybackStatusUpdate(() => {
+      throw failure;
+    });
     const loading = sound.loadAsync('audio.mp3');
     const context = native.contexts[0];
     context.emit('Canplay');

@@ -30,7 +30,18 @@ export function useTransitionProgress() {
 export const isSearchBarAvailableForCurrentPlatform = false;
 export const ScreenContext: any = null;
 export default {
-  Screen, ScreenContainer, ScreenStack, ScreenStackItem, ScreenStackHeaderConfig, FullWindowOverlay,
-  NativeScreen, NativeScreenContainer, SearchBar, enableScreens, enableFreeze, screensEnabled, useTransitionProgress,
+  Screen,
+  ScreenContainer,
+  ScreenStack,
+  ScreenStackItem,
+  ScreenStackHeaderConfig,
+  FullWindowOverlay,
+  NativeScreen,
+  NativeScreenContainer,
+  SearchBar,
+  enableScreens,
+  enableFreeze,
+  screensEnabled,
+  useTransitionProgress,
   isSearchBarAvailableForCurrentPlatform,
 };

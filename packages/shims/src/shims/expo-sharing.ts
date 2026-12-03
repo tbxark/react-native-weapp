@@ -1,6 +1,8 @@
 function unavailableError(method: string) {
   return Object.assign(
-    new Error(`[react-native-weapp] expo-sharing.${method} is unavailable: WeChat chat forwarding is not equivalent to system sharing across apps, and incoming OS shares are not supported`),
+    new Error(
+      `[react-native-weapp] expo-sharing.${method} is unavailable: WeChat chat forwarding is not equivalent to system sharing across apps, and incoming OS shares are not supported`,
+    ),
     { code: 'ERR_SHARING_UNAVAILABLE' },
   );
 }

@@ -24,4 +24,13 @@ export function setStatusBarTranslucent() {}
 export function setStatusBarNetworkActivityIndicatorVisible() {}
 export const StatusBarStyle = { light: 'light', dark: 'dark', auto: 'auto' };
 export const StatusBarAnimation = { none: 'none', fade: 'fade', slide: 'slide' };
-export default { StatusBar, setStatusBarStyle, setStatusBarBackgroundColor, setStatusBarHidden, setStatusBarTranslucent, setStatusBarNetworkActivityIndicatorVisible, StatusBarStyle, StatusBarAnimation };
+export default {
+  StatusBar,
+  setStatusBarStyle,
+  setStatusBarBackgroundColor,
+  setStatusBarHidden,
+  setStatusBarTranslucent,
+  setStatusBarNetworkActivityIndicatorVisible,
+  StatusBarStyle,
+  StatusBarAnimation,
+};

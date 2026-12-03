@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Alert, Appearance, AppState, Dimensions, Keyboard, PixelRatio, ToastAndroid, Vibration } from '../packages/components/src/apis/apis.js';
+import {
+  Alert,
+  Appearance,
+  AppState,
+  Dimensions,
+  Keyboard,
+  PixelRatio,
+  ToastAndroid,
+  Vibration,
+} from '../packages/components/src/apis/apis.js';
 
 function replaceWx(t?, api?): any {
   const previous = globalThis.wx;
@@ -24,7 +33,9 @@ test('Dimensions and PixelRatio read wx window info and remove resize listeners'
   assert.equal(PixelRatio.getPixelSizeForLayoutSize(2), 6);
   assert.equal(PixelRatio.roundToNearestPixel(2.4), 7 / 3);
   let changed;
-  const subscription = Dimensions.addEventListener('change', (value) => { changed = value; });
+  const subscription = Dimensions.addEventListener('change', (value) => {
+    changed = value;
+  });
   assert.equal(listeners.size, 1);
   [...listeners][0]();
   assert.equal(changed.window.width, 390);
@@ -46,8 +57,19 @@ test('Alert maps one two and many buttons to wx modal and action sheet', (t) => 
 
   let picked = '';
   Alert.alert('Title', 'Message', [
-    { text: 'No', style: 'cancel', onPress: () => { picked = 'cancel'; } },
-    { text: 'Yes', onPress: () => { picked = 'confirm'; } },
+    {
+      text: 'No',
+      style: 'cancel',
+      onPress: () => {
+        picked = 'cancel';
+      },
+    },
+    {
+      text: 'Yes',
+      onPress: () => {
+        picked = 'confirm';
+      },
+    },
   ]);
   assert.equal(calls[1][1].cancelText, 'No');
   assert.equal(calls[1][1].confirmText, 'Yes');
@@ -56,7 +78,17 @@ test('Alert maps one two and many buttons to wx modal and action sheet', (t) => 
 
   let choice = '';
   let dismissed = 0;
-  Alert.alert('Title', 'Message', ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((text) => ({ text, onPress: () => { choice = text; } })), { onDismiss: () => dismissed++ });
+  Alert.alert(
+    'Title',
+    'Message',
+    ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((text) => ({
+      text,
+      onPress: () => {
+        choice = text;
+      },
+    })),
+    { onDismiss: () => dismissed++ },
+  );
   assert.equal(calls[2][0], 'sheet');
   assert.equal(calls[2][1].alertText, 'Title\nMessage');
   assert.deepEqual(calls[2][1].itemList, ['A', 'B', 'C', 'D', 'E', 'F']);
@@ -87,7 +119,9 @@ test('Keyboard Appearance Vibration ToastAndroid and AppState use wx listeners',
   Keyboard.dismiss();
   assert.deepEqual(calls[0], ['hideKeyboard']);
   let keyboardEvent;
-  const keyboard = Keyboard.addListener('keyboardDidShow', (event) => { keyboardEvent = event; });
+  const keyboard = Keyboard.addListener('keyboardDidShow', (event) => {
+    keyboardEvent = event;
+  });
   [...handlers.keyboard][0]({ height: 216 });
   assert.equal(keyboardEvent.endCoordinates.height, 216);
   keyboard.remove();
@@ -95,7 +129,9 @@ test('Keyboard Appearance Vibration ToastAndroid and AppState use wx listeners',
 
   assert.equal(Appearance.getColorScheme(), 'dark');
   let scheme;
-  const appearance = Appearance.addChangeListener(({ colorScheme }) => { scheme = colorScheme; });
+  const appearance = Appearance.addChangeListener(({ colorScheme }) => {
+    scheme = colorScheme;
+  });
   [...handlers.theme][0]({ theme: 'light' });
   assert.equal(scheme, 'light');
   appearance.remove();
@@ -113,7 +149,10 @@ test('Keyboard Appearance Vibration ToastAndroid and AppState use wx listeners',
   const [hide] = handlers.hide;
   hide();
   [...handlers.show][0]();
-  assert.deepEqual(states, [['background', 'background'], ['active', 'active']]);
+  assert.deepEqual(states, [
+    ['background', 'background'],
+    ['active', 'active'],
+  ]);
   appState.remove();
   appState.remove();
   hide();

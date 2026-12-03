@@ -38,7 +38,8 @@ export function hideRoute(page: any) {
   if (entry && currentRoute.entry === entry) currentRoute.entry = null;
 }
 
-export const pendingParamsStore = typeof globalThis !== 'undefined' ? ((globalThis as any).__rnweappPendingParams ??= {}) : {};
+export const pendingParamsStore =
+  typeof globalThis !== 'undefined' ? ((globalThis as any).__rnweappPendingParams ??= {}) : {};
 
 function restSplit(value: any) {
   return typeof value === 'string' && value.includes('/') ? value.split('/') : value;
@@ -48,7 +49,7 @@ export function encodeRouteSegment(value: any) {
   // Dot and parenthesized segments otherwise have routing semantics.
   const text = String(value);
   if (text === '.' || text === '..') return text.replace(/\./g, '%2E');
-  return encodeURIComponent(text).replace(/[()]/g, (character: any) => character === '(' ? '%28' : '%29');
+  return encodeURIComponent(text).replace(/[()]/g, (character: any) => (character === '(' ? '%28' : '%29'));
 }
 
 // WeChat delivers page query values still percent-encoded (verified in DevTools:
@@ -81,7 +82,10 @@ export function createRouteScreen({ route, layouts = [], Screen }: any) {
     const focusStore = useMemo(() => focus ?? createFocusStore(), [focus]);
     // Read the initial tab parameters without consuming them during render:
     // a render may be abandoned before it commits.
-    const pending = useMemo(() => Object.keys(query).length === 0 ? pendingParamsStore[route.page] ?? null : null, []);
+    const pending = useMemo(
+      () => (Object.keys(query).length === 0 ? (pendingParamsStore[route.page] ?? null) : null),
+      [],
+    );
     const info = useMemo(() => {
       const merged = { ...decodeQuery(query, route.segments), ...(pending ?? {}) };
       for (const segment of route.segments ?? []) {
@@ -98,23 +102,27 @@ export function createRouteScreen({ route, layouts = [], Screen }: any) {
         if (segment.type === 'rest') {
           const placeholder = `[...${segment.name}]`;
           const value = (Array.isArray(raw) ? raw : String(text ?? '').split('/')).map(encodeRouteSegment).join('/');
-          pathname = !value && pathname.includes(`${placeholder}/`)
-            ? pathname.replace(`${placeholder}/`, '')
-            : pathname.replace(placeholder, value);
+          pathname =
+            !value && pathname.includes(`${placeholder}/`)
+              ? pathname.replace(`${placeholder}/`, '')
+              : pathname.replace(placeholder, value);
         }
       }
       if (route.notFound) pathname = typeof params.__path === 'string' ? params.__path : '/+not-found';
       return { route, params, pathname, segments: route.name.split('/') };
     }, [query, override]);
-    const contextValue = useMemo(() => ({
-      ...info,
-      setParams(next: any, nextFocusToken: any) {
-        setOverride((previous: any) => ({
-          params: { ...previous.params, ...next },
-          focusToken: nextFocusToken ?? previous.focusToken,
-        }));
-      },
-    }), [info]);
+    const contextValue = useMemo(
+      () => ({
+        ...info,
+        setParams(next: any, nextFocusToken: any) {
+          setOverride((previous: any) => ({
+            params: { ...previous.params, ...next },
+            focusToken: nextFocusToken ?? previous.focusToken,
+          }));
+        },
+      }),
+      [info],
+    );
     // Register in the commit phase before descendant layout and passive effects.
     // This avoids publishing an uncommitted render or losing first-effect calls.
     useInsertionEffect(() => {
@@ -148,8 +156,11 @@ export function createRouteScreen({ route, layouts = [], Screen }: any) {
       const Layout = layouts[index];
       child = createElement(SlotContext.Provider, { value: child }, createElement(Layout));
     }
-    return createElement(RouteContext.Provider, { value: contextValue },
-      createElement(FocusContext.Provider, { value: focusStore }, child));
+    return createElement(
+      RouteContext.Provider,
+      { value: contextValue },
+      createElement(FocusContext.Provider, { value: focusStore }, child),
+    );
   };
 }
 

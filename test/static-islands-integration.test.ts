@@ -13,7 +13,9 @@ import { buildWeapp } from '../dist/build.js';
 async function project(t?): Promise<any> {
   const cwd = await mkdtemp(join(tmpdir(), 'weapp-static-islands-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'App.tsx'), `
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `
     import { useState } from 'react';
     import { View, Text, Pressable } from 'react-native';
     export default function App() {
@@ -23,7 +25,8 @@ async function project(t?): Promise<any> {
         <Pressable testID="toggle" onPress={() => setName(name === null ? 'Ada' : null)}><Text>toggle</Text></Pressable>
       </View>;
     }
-  `);
+  `,
+  );
   return cwd;
 }
 
@@ -34,11 +37,25 @@ function executePage(output?, wx = {}): any {
     if (modules.has(path)) return modules.get(path).exports;
     const module = { exports: {} };
     modules.set(path, module);
-    runInNewContext(readFileSync(path, 'utf8'), {
-      module, exports: module.exports, require: (id) => load(resolve(dirname(path), id)),
-      Page: (page) => { definition = page; }, Component() {}, console,
-      wx, performance, setTimeout, clearTimeout, queueMicrotask,
-    }, { filename: path });
+    runInNewContext(
+      readFileSync(path, 'utf8'),
+      {
+        module,
+        exports: module.exports,
+        require: (id) => load(resolve(dirname(path), id)),
+        Page: (page) => {
+          definition = page;
+        },
+        Component() {},
+        console,
+        wx,
+        performance,
+        setTimeout,
+        clearTimeout,
+        queueMicrotask,
+      },
+      { filename: path },
+    );
     return module.exports;
   }
   load(join(output, 'pages/index/index.js'));
@@ -68,51 +85,87 @@ function nodes(node?): any {
 function tap(page?, testID?): any {
   const node = page.data.tree.flatMap(nodes).find((item) => item.testID === testID);
   assert.ok(node, `missing node ${testID}`);
-  page.onWeappEvent({ type: 'tap', timeStamp: Date.now(), currentTarget: { dataset: { nodeId: String(node.id) } }, detail: {} });
+  page.onWeappEvent({
+    type: 'tap',
+    timeStamp: Date.now(),
+    currentTarget: { dataset: { nodeId: String(node.id) } },
+    detail: {},
+  });
 }
 
 test('opt-in build emits WXML islands and preserves dynamic fallback and event flow', async (t) => {
-  for (const reactCompiler of [false, true]) await t.test(`React Compiler ${reactCompiler ? 'on' : 'off'}`, async (subtest) => {
-    const cwd = await project(subtest);
-    const config = { pages: { 'pages/index/index': './App.tsx' }, web: true, reactCompiler };
-    await buildWeapp({ ...config, outDir: 'baseline', web: { outDir: 'baseline-web' } }, cwd);
-    await buildWeapp({ ...config, outDir: 'optimized', web: { outDir: 'optimized-web' }, renderOptimization: { staticIslands: true } }, cwd);
-    const baselineTemplate = await readFile(join(cwd, 'baseline/templates/node.wxml'), 'utf8');
-    const optimizedTemplate = await readFile(join(cwd, 'optimized/templates/node.wxml'), 'utf8');
-    assert.doesNotMatch(baselineTemplate, /<template name="s[0-9a-f]+"/);
-    assert.match(optimizedTemplate, /<template name="s[0-9a-f]+"/);
-    assert.match(optimizedTemplate, /node\.slots\[2\]\.text/);
-    const baseline = executePage(join(cwd, 'baseline'));
-    const page = executePage(join(cwd, 'optimized'));
-    subtest.after(() => { baseline.onUnload(); page.onUnload(); });
-    const getIsland = () => page.data.tree.flatMap(nodes).find((node) => node.shape);
-    assert.equal(getIsland().slots[2].text, 'Ada');
-    assert.equal(baseline.data.tree.flatMap(nodes).some((node) => node.shape), false);
-    tap(page, 'toggle');
-    assert.equal(getIsland(), undefined);
-    tap(page, 'toggle');
-    assert.equal(getIsland().slots[2].text, 'Ada');
-    const browser = await readFile(join(cwd, 'optimized-web/app.js'), 'utf8');
-    const baselineBrowser = await readFile(join(cwd, 'baseline-web/app.js'), 'utf8');
-    assert.equal(browser, baselineBrowser);
-  });
+  for (const reactCompiler of [false, true])
+    await t.test(`React Compiler ${reactCompiler ? 'on' : 'off'}`, async (subtest) => {
+      const cwd = await project(subtest);
+      const config = { pages: { 'pages/index/index': './App.tsx' }, web: true, reactCompiler };
+      await buildWeapp({ ...config, outDir: 'baseline', web: { outDir: 'baseline-web' } }, cwd);
+      await buildWeapp(
+        {
+          ...config,
+          outDir: 'optimized',
+          web: { outDir: 'optimized-web' },
+          renderOptimization: { staticIslands: true },
+        },
+        cwd,
+      );
+      const baselineTemplate = await readFile(join(cwd, 'baseline/templates/node.wxml'), 'utf8');
+      const optimizedTemplate = await readFile(join(cwd, 'optimized/templates/node.wxml'), 'utf8');
+      assert.doesNotMatch(baselineTemplate, /<template name="s[0-9a-f]+"/);
+      assert.match(optimizedTemplate, /<template name="s[0-9a-f]+"/);
+      assert.match(optimizedTemplate, /node\.slots\[2\]\.text/);
+      const baseline = executePage(join(cwd, 'baseline'));
+      const page = executePage(join(cwd, 'optimized'));
+      subtest.after(() => {
+        baseline.onUnload();
+        page.onUnload();
+      });
+      const getIsland = () => page.data.tree.flatMap(nodes).find((node) => node.shape);
+      assert.equal(getIsland().slots[2].text, 'Ada');
+      assert.equal(
+        baseline.data.tree.flatMap(nodes).some((node) => node.shape),
+        false,
+      );
+      tap(page, 'toggle');
+      assert.equal(getIsland(), undefined);
+      tap(page, 'toggle');
+      assert.equal(getIsland().slots[2].text, 'Ada');
+      const browser = await readFile(join(cwd, 'optimized-web/app.js'), 'utf8');
+      const baselineBrowser = await readFile(join(cwd, 'baseline-web/app.js'), 'utf8');
+      assert.equal(browser, baselineBrowser);
+    });
 });
 
 test('profiling is opt-in, data-free, and cannot break page rendering', async (t) => {
   const cwd = await project(t);
   const config = { pages: { 'pages/index/index': './App.tsx' } };
   await buildWeapp({ ...config, outDir: 'plain', web: { outDir: 'plain-web' } }, cwd);
-  await buildWeapp({ ...config, outDir: 'profiled', web: { outDir: 'profiled-web' }, renderOptimization: { staticIslands: true, metrics: true } }, cwd);
+  await buildWeapp(
+    {
+      ...config,
+      outDir: 'profiled',
+      web: { outDir: 'profiled-web' },
+      renderOptimization: { staticIslands: true, metrics: true },
+    },
+    cwd,
+  );
   const plainBrowser = await readFile(join(cwd, 'plain-web/app.js'), 'utf8');
   const profiledBrowser = await readFile(join(cwd, 'profiled-web/app.js'), 'utf8');
   assert.equal(profiledBrowser, plainBrowser);
   assert.doesNotMatch(profiledBrowser, /__RN_WEAPP_METRICS__/);
   const records: any[] = [];
-  const wx = { __rnWeappMetrics: (record) => { records.push(record); throw new Error('observer failure'); } };
+  const wx = {
+    __rnWeappMetrics: (record) => {
+      records.push(record);
+      throw new Error('observer failure');
+    },
+  };
   const plain = executePage(join(cwd, 'plain'), wx);
   assert.equal(records.length, 0);
   const profiled = executePage(join(cwd, 'profiled'), wx);
-  t.after(() => { plain.onUnload(); profiled.onUnload(); });
+  t.after(() => {
+    plain.onUnload();
+    profiled.onUnload();
+  });
   await Promise.resolve();
   assert.ok(records.some((item) => item.kind === 'commit' && item.nodes > 0));
   const rendered = records.filter((item) => item.kind === 'react-render');
@@ -132,19 +185,24 @@ test('profiling is opt-in, data-free, and cannot break page rendering', async (t
 
 test('profiling callbacks cannot reenter a commit or leak rejected promises', async (t) => {
   const cwd = await project(t);
-  const config = { pages: { 'pages/index/index': './App.tsx' }, renderOptimization: { staticIslands: true, metrics: true } };
+  const config = {
+    pages: { 'pages/index/index': './App.tsx' },
+    renderOptimization: { staticIslands: true, metrics: true },
+  };
   await buildWeapp(config, cwd);
   const output = join(cwd, 'dist-weapp');
   let page;
   let armed = false;
   let fired = false;
-  const wx = { __rnWeappMetrics(record) {
-    if (armed && !fired && record.kind === 'diff') {
-      fired = true;
-      tap(page, 'toggle');
-    }
-    return Promise.reject(new Error('observer rejected'));
-  } };
+  const wx = {
+    __rnWeappMetrics(record) {
+      if (armed && !fired && record.kind === 'diff') {
+        fired = true;
+        tap(page, 'toggle');
+      }
+      return Promise.reject(new Error('observer rejected'));
+    },
+  };
   page = executePage(output, wx);
   t.after(() => page.onUnload());
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -154,7 +212,11 @@ test('profiling callbacks cannot reenter a commit or leak rejected promises', as
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(fired, true);
   assert.equal(page.data.tree.flatMap(nodes).find((node) => node.shape)?.slots[2].text, 'Ada');
-  const throwing = Object.defineProperty({}, '__rnWeappMetrics', { get() { throw new Error('observer getter failed'); } });
+  const throwing = Object.defineProperty({}, '__rnWeappMetrics', {
+    get() {
+      throw new Error('observer getter failed');
+    },
+  });
   const other = executePage(output, throwing);
   t.after(() => other.onUnload());
   assert.ok(other.data.tree.flatMap(nodes).some((node) => node.shape));
@@ -193,7 +255,10 @@ test('failed optimized builds preserve the previous complete output', async (t) 
   const output = join(cwd, 'dist-weapp');
   const template = await readFile(join(output, 'templates/node.wxml'), 'utf8');
   const entry = await readFile(join(output, 'pages/index/index.js'), 'utf8');
-  await writeFile(join(cwd, 'App.tsx'), `import { View, Text } from 'react-native'; export default () => <View><Text></View>`);
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `import { View, Text } from 'react-native'; export default () => <View><Text></View>`,
+  );
   await assert.rejects(buildWeapp(config, cwd));
   assert.equal(await readFile(join(output, 'templates/node.wxml'), 'utf8'), template);
   assert.equal(await readFile(join(output, 'pages/index/index.js'), 'utf8'), entry);
@@ -204,13 +269,19 @@ test('failed optimized builds preserve the previous complete output', async (t) 
 
 test('tree-shaken shapes are reported conservatively and retained in WXML', async (t) => {
   const cwd = await project(t);
-  await writeFile(join(cwd, 'App.tsx'), `
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `
     import { View, Text } from 'react-native';
     export function unused() { return <View><View/><Text>unused</Text></View>; }
     export default function App() { return <View><Text>used</Text></View>; }
-  `);
+  `,
+  );
   const config = join(cwd, 'weapp.config.mjs');
-  await writeFile(config, `export default { pages: { 'pages/index/index': './App.tsx' }, renderOptimization: { staticIslands: true } };`);
+  await writeFile(
+    config,
+    `export default { pages: { 'pages/index/index': './App.tsx' }, renderOptimization: { staticIslands: true } };`,
+  );
   const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
   const { stderr } = await promisify(execFile)(process.execPath, [cli, config]);
   assert.match(stderr, /2 candidates, 2 templates/);
@@ -225,11 +296,19 @@ test('tree-shaken shapes are reported conservatively and retained in WXML', asyn
 test('concurrent projects keep separate shape registries', async (t) => {
   const first = await project(t);
   const second = await project(t);
-  await writeFile(join(first, 'App.tsx'), `import { View, Text } from 'react-native'; export default () => <View><Text>one</Text></View>`);
-  await writeFile(join(second, 'App.tsx'), `import { View, Text } from 'react-native'; export default () => <View><View/><Text>two</Text></View>`);
+  await writeFile(
+    join(first, 'App.tsx'),
+    `import { View, Text } from 'react-native'; export default () => <View><Text>one</Text></View>`,
+  );
+  await writeFile(
+    join(second, 'App.tsx'),
+    `import { View, Text } from 'react-native'; export default () => <View><View/><Text>two</Text></View>`,
+  );
   const config = { pages: { 'pages/index/index': './App.tsx' }, renderOptimization: { staticIslands: true } };
   await Promise.all([buildWeapp(config, first), buildWeapp(config, second)]);
-  const files = await Promise.all([first, second].map((cwd) => readFile(join(cwd, 'dist-weapp/templates/node.wxml'), 'utf8')));
+  const files = await Promise.all(
+    [first, second].map((cwd) => readFile(join(cwd, 'dist-weapp/templates/node.wxml'), 'utf8')),
+  );
   const shapes = files.map((text) => [...text.matchAll(/<template name="(s[0-9a-f]+)"/g)].map((match) => match[1]));
   assert.equal(shapes[0].length, 1);
   assert.equal(shapes[1].length, 1);
@@ -240,7 +319,14 @@ test('concurrent projects keep separate shape registries', async (t) => {
 
 test('excluded react-native imports cannot be optimized', async (t) => {
   const cwd = await project(t);
-  await buildWeapp({ pages: { 'pages/index/index': './App.tsx' }, exclude: ['react-native'], renderOptimization: { staticIslands: true } }, cwd);
+  await buildWeapp(
+    {
+      pages: { 'pages/index/index': './App.tsx' },
+      exclude: ['react-native'],
+      renderOptimization: { staticIslands: true },
+    },
+    cwd,
+  );
   const template = await readFile(join(cwd, 'dist-weapp/templates/node.wxml'), 'utf8');
   assert.doesNotMatch(template, /<template name="s[0-9a-f]+"/);
 });
@@ -248,11 +334,17 @@ test('excluded react-native imports cannot be optimized', async (t) => {
 test('valid CommonJS top-level return remains buildable in both modes', async (t) => {
   const cwd = await project(t);
   await writeFile(join(cwd, 'helper.js'), `const marker='import'; module.exports = require('react-native'); return;`);
-  await writeFile(join(cwd, 'App.tsx'), `import Native from './helper'; export default function App(){ return <Native.View><Native.Text>ok</Native.Text></Native.View>; }`);
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `import Native from './helper'; export default function App(){ return <Native.View><Native.Text>ok</Native.Text></Native.View>; }`,
+  );
   const config = { pages: { 'pages/index/index': './App.tsx' } };
   await buildWeapp({ ...config, outDir: 'commonjs-baseline' }, cwd);
   await buildWeapp({ ...config, outDir: 'commonjs-optimized', renderOptimization: { staticIslands: true } }, cwd);
-  await buildWeapp({ ...config, outDir: 'commonjs-compiler', reactCompiler: true, renderOptimization: { staticIslands: true } }, cwd);
+  await buildWeapp(
+    { ...config, outDir: 'commonjs-compiler', reactCompiler: true, renderOptimization: { staticIslands: true } },
+    cwd,
+  );
   for (const output of ['commonjs-baseline', 'commonjs-optimized', 'commonjs-compiler']) {
     const page = executePage(join(cwd, output));
     t.after(() => page.onUnload());
@@ -271,9 +363,15 @@ test('verification example supports opt-in, data-free profiling in both builds',
   await copyFile(fileURLToPath(new URL('../weapp.static-islands.config.mjs', import.meta.url)), config);
   const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
   const run = promisify(execFile);
-  const build = (staticIslands, metrics) => run(process.execPath, [cli, config], {
-    env: { ...process.env, STATIC_ISLANDS: String(staticIslands), RENDER_METRICS: String(metrics), WEAPP_APPID: 'touristappid' },
-  });
+  const build = (staticIslands, metrics) =>
+    run(process.execPath, [cli, config], {
+      env: {
+        ...process.env,
+        STATIC_ISLANDS: String(staticIslands),
+        RENDER_METRICS: String(metrics),
+        WEAPP_APPID: 'touristappid',
+      },
+    });
   await build(false, false);
   const offWx: Record<string, any> = {};
   const off = executePage(join(cwd, 'dist-weapp-static-baseline'), offWx);
@@ -287,7 +385,10 @@ test('verification example supports opt-in, data-free profiling in both builds',
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.ok(wx.__rnWeappMetricRecords.some((record) => record.kind === 'commit'));
     assert.ok(wx.__rnWeappMetricRecords.some((record) => record.kind === 'setData'));
-    assert.equal(page.data.tree.flatMap(nodes).some((node) => node.shape), enabled);
+    assert.equal(
+      page.data.tree.flatMap(nodes).some((node) => node.shape),
+      enabled,
+    );
     tap(page, 'island-next');
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.ok(!JSON.stringify(wx.__rnWeappMetricRecords).includes('静态岛文本'));

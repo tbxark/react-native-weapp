@@ -1,5 +1,10 @@
 import Reconciler from 'react-reconciler';
-import { ConcurrentRoot, DefaultEventPriority, DiscreteEventPriority, NoEventPriority } from 'react-reconciler/constants.js';
+import {
+  ConcurrentRoot,
+  DefaultEventPriority,
+  DiscreteEventPriority,
+  NoEventPriority,
+} from 'react-reconciler/constants.js';
 import { hosts, templateDepth } from '@react-native-weapp/host-spec';
 import { hostStaticIsland } from './static-islands.js';
 import { emitMetric, metricObserver, metricTime } from './metrics.js';
@@ -10,7 +15,23 @@ let priority = NoEventPriority;
 let nextId = 1;
 
 function createNode(container: any, type: any, props: any, text: any = '') {
-  return { id: nextId++, type, props, text, hidden: false, children: [], layoutChildren: 0, cls: '', classDirty: true, parent: null, root: container, dirty: true, cache: null, cacheDepth: -1, segmentChildren: undefined };
+  return {
+    id: nextId++,
+    type,
+    props,
+    text,
+    hidden: false,
+    children: [],
+    layoutChildren: 0,
+    cls: '',
+    classDirty: true,
+    parent: null,
+    root: container,
+    dirty: true,
+    cache: null,
+    cacheDepth: -1,
+    segmentChildren: undefined,
+  };
 }
 
 function markDirty(node: any) {
@@ -37,13 +58,22 @@ function layoutEvent(node: any, layout: any) {
   let defaultPrevented = false;
   const target = String(node.id);
   return {
-    type: 'layout', timeStamp: Date.now(), nativeEvent: { layout }, target, currentTarget: target,
-    bubbles: false, cancelable: true,
+    type: 'layout',
+    timeStamp: Date.now(),
+    nativeEvent: { layout },
+    target,
+    currentTarget: target,
+    bubbles: false,
+    cancelable: true,
     persist() {},
     isPropagationStopped: () => propagationStopped,
     isDefaultPrevented: () => defaultPrevented,
-    stopPropagation() { propagationStopped = true; },
-    preventDefault() { defaultPrevented = true; },
+    stopPropagation() {
+      propagationStopped = true;
+    },
+    preventDefault() {
+      defaultPrevented = true;
+    },
   };
 }
 
@@ -61,15 +91,25 @@ function pointerClass(pointerEvents: any) {
 }
 
 function islandSlots(node: any, shape: any, depth: any, insideText: any, diagnostic: any) {
-  const reject = (reason: any) => { if (diagnostic) diagnostic.reason = reason; return false; };
+  const reject = (reason: any) => {
+    if (diagnostic) diagnostic.reason = reason;
+    return false;
+  };
   if (insideText) return reject('text-ancestor');
-  if (shape?.version !== 1 || !Array.isArray(shape.nodes) || typeof shape.id !== 'string') return reject('invalid-shape');
+  if (shape?.version !== 1 || !Array.isArray(shape.nodes) || typeof shape.id !== 'string')
+    return reject('invalid-shape');
   const slots: any[] = [];
   let index = 0;
   function visit(current: any, path: any) {
     const expected = shape.nodes[index];
-    if (!expected || expected.slot !== index || expected.type !== current.type ||
-        expected.path.length !== path.length || expected.path.some((part: any, i: any) => part !== path[i])) return reject('structure');
+    if (
+      !expected ||
+      expected.slot !== index ||
+      expected.type !== current.type ||
+      expected.path.length !== path.length ||
+      expected.path.some((part: any, i: any) => part !== path[i])
+    )
+      return reject('structure');
     if (depth + path.length >= templateDepth) return reject('depth-boundary');
     if (current.hidden) return reject('hidden');
     if (current.segmentChildren) return reject('segment-boundary');
@@ -77,12 +117,19 @@ function islandSlots(node: any, shape: any, depth: any, insideText: any, diagnos
     if (current.type === '#text') {
       slots.push({ id: current.id, text: current.text });
     } else {
-      if (!['view', 'text'].includes(current.type) || current.props.events || current.props.onLayout ||
-          current.props.pointerEvents != null || current.props.testID != null ||
-          (current.props.attributes && Object.keys(current.props.attributes).length)) return reject('unsupported-props');
+      if (
+        !['view', 'text'].includes(current.type) ||
+        current.props.events ||
+        current.props.onLayout ||
+        current.props.pointerEvents != null ||
+        current.props.testID != null ||
+        (current.props.attributes && Object.keys(current.props.attributes).length)
+      )
+        return reject('unsupported-props');
       if (current.type === 'text') {
         const value = current.props.children;
-        if (!((typeof value === 'string' && value.length) || typeof value === 'number')) return reject('non-scalar-text');
+        if (!((typeof value === 'string' && value.length) || typeof value === 'number'))
+          return reject('non-scalar-text');
       }
       const cache = current.cache.shape ? current.cache.slots[0] : current.cache;
       slots.push({ id: current.id, testID: cache.testID, style: cache.style, cls: cache.cls });
@@ -106,13 +153,19 @@ function serialize(node: any, events: any, depth: any, segments: any, owner: any
   node.segmentChildren = undefined;
   if (depth % templateDepth === templateDepth - 1 && node.children.length) {
     if (node.type === 'text') {
-      children = [{ id: -node.id, type: '#text', testID: '', text: joinedText(node), style: '', hidden: false, children: [] }];
+      children = [
+        { id: -node.id, type: '#text', testID: '', text: joinedText(node), style: '', hidden: false, children: [] },
+      ];
     } else {
       segment = true;
-      node.segmentChildren = node.children.map((child: any) => serialize(child, events, 0, segments, node.id, insideText));
+      node.segmentChildren = node.children.map((child: any) =>
+        serialize(child, events, 0, segments, node.id, insideText),
+      );
     }
   } else {
-    children = node.children.map((child: any) => serialize(child, events, depth + 1, segments, owner, insideText || node.type === 'text'));
+    children = node.children.map((child: any) =>
+      serialize(child, events, depth + 1, segments, owner, insideText || node.type === 'text'),
+    );
   }
   if (node.classDirty) {
     const layout = node.props.onLayout || node.layoutChildren ? `rn-l${node.id}` : '';
@@ -213,9 +266,10 @@ function setHidden(node: any, hidden: any) {
   markDirty(node);
   // Descendants can stay cached while an ancestor is hidden. Remeasure them
   // when it returns, even if a previous pending query was already consumed.
-  if (!hidden) walk(node, (child: any) => {
-    if (child.props.onLayout) child.root.layoutPending.add(child.id);
-  });
+  if (!hidden)
+    walk(node, (child: any) => {
+      if (child.props.onLayout) child.root.layoutPending.add(child.id);
+    });
 }
 
 const renderer = Reconciler({
@@ -243,7 +297,11 @@ const renderer = Reconciler({
       const durationMs = metricTime() - started;
       let nodes = 0;
       let candidates = 0;
-      for (const root of container.children) walk(root, (node: any) => { nodes++; if (hostStaticIsland(node.props)) candidates++; });
+      for (const root of container.children)
+        walk(root, (node: any) => {
+          nodes++;
+          if (hostStaticIsland(node.props)) candidates++;
+        });
       let islands = 0;
       const countIslands = (items: any) => {
         for (const item of items) {
@@ -253,7 +311,16 @@ const renderer = Reconciler({
       };
       countIslands(tree);
       for (const children of container.segments.values()) countIslands(children);
-      emitMetric(observer, { kind: 'commit', durationMs, nodes, candidates, islands, islandChecks: islandMetrics.checks, islandVerificationMs: islandMetrics.verificationMs, fallbacks: islandMetrics.fallbacks });
+      emitMetric(observer, {
+        kind: 'commit',
+        durationMs,
+        nodes,
+        candidates,
+        islands,
+        islandChecks: islandMetrics.checks,
+        islandVerificationMs: islandMetrics.verificationMs,
+        fallbacks: islandMetrics.fallbacks,
+      });
     }
     container.write(tree, container.segments);
   },
@@ -297,7 +364,10 @@ const renderer = Reconciler({
     instance.props = props;
     markDirty(instance);
   },
-  commitTextUpdate(instance: any, _old: any, text: any) { instance.text = text; markDirty(instance); },
+  commitTextUpdate(instance: any, _old: any, text: any) {
+    instance.text = text;
+    markDirty(instance);
+  },
   hideInstance: (node: any) => setHidden(node, true),
   hideTextInstance: (node: any) => setHidden(node, true),
   unhideInstance: (node: any) => setHidden(node, false),
@@ -307,12 +377,16 @@ const renderer = Reconciler({
   cancelTimeout: (id: any) => clearTimeout(id),
   noTimeout: -1,
   supportsMicrotasks: true,
-  scheduleMicrotask: (callback: any) => { void Promise.resolve().then(callback); },
-  setCurrentUpdatePriority: (next: any) => { priority = next; },
+  scheduleMicrotask: (callback: any) => {
+    void Promise.resolve().then(callback);
+  },
+  setCurrentUpdatePriority: (next: any) => {
+    priority = next;
+  },
   getCurrentUpdatePriority: () => priority,
   resolveUpdatePriority: () => priority || DefaultEventPriority,
   trackSchedulerEvent: noop,
-  resolveEventType: () => priority === DiscreteEventPriority ? 'tap' : null,
+  resolveEventType: () => (priority === DiscreteEventPriority ? 'tap' : null),
   resolveEventTimeStamp: () => -1.1,
   shouldAttemptEagerTransition: () => false,
   maySuspendCommit: () => false,
@@ -325,19 +399,48 @@ const renderer = Reconciler({
 });
 
 export function mount(element: any, write: any): any {
-  const container: any = { children: [], closed: false, events: new Map(), segments: new Map(), layouts: new Map(), owners: new Map(), layoutPending: new Set(), write, isContainer: true };
-  const report = (error: any) => { throw error; };
-  const reportCaught = (error: any) => { console.error(error); };
-  const root = renderer.createContainer(container, ConcurrentRoot, null, false, null, '', report, reportCaught, report, null);
+  const container: any = {
+    children: [],
+    closed: false,
+    events: new Map(),
+    segments: new Map(),
+    layouts: new Map(),
+    owners: new Map(),
+    layoutPending: new Set(),
+    write,
+    isContainer: true,
+  };
+  const report = (error: any) => {
+    throw error;
+  };
+  const reportCaught = (error: any) => {
+    console.error(error);
+  };
+  const root = renderer.createContainer(
+    container,
+    ConcurrentRoot,
+    null,
+    false,
+    null,
+    '',
+    report,
+    reportCaught,
+    report,
+    null,
+  );
   if (typeof __RN_WEAPP_METRICS__ !== 'undefined' && __RN_WEAPP_METRICS__) {
     const { createElement, Profiler } = require('react');
-    element = createElement(Profiler, {
-      id: 'root',
-      onRender(_id: string, phase: string, actualDuration: number) {
-        const observer = metricObserver();
-        if (observer) emitMetric(observer, { kind: 'react-render', phase, durationMs: actualDuration });
+    element = createElement(
+      Profiler,
+      {
+        id: 'root',
+        onRender(_id: string, phase: string, actualDuration: number) {
+          const observer = metricObserver();
+          if (observer) emitMetric(observer, { kind: 'react-render', phase, durationMs: actualDuration });
+        },
       },
-    }, element);
+      element,
+    );
   }
   renderer.updateContainerSync(element, root, null, null);
   renderer.flushSyncWork();
@@ -427,7 +530,7 @@ export function mount(element: any, write: any): any {
       if (states?.has(defaultTouch)) states.get(defaultTouch).ambiguous = true;
       if (!node.props.events?.longpress || isBubbled(trackedStarts, node, event)) return;
       rememberPath(trackedStarts, node, event);
-      if (!states) pressStates.set(node, states = new Map());
+      if (!states) pressStates.set(node, (states = new Map()));
       for (const touch of new Set(touches)) {
         const previous = states.get(touch);
         if (previous?.timer != null) clearTimeout(previous.timer);
@@ -471,7 +574,10 @@ export function mount(element: any, write: any): any {
     let ended = [...states.values()].filter((state: any) => state.ended).length;
     for (const [touch, state] of states) {
       if (ended <= 64) break;
-      if (state.ended) { states.delete(touch); ended--; }
+      if (state.ended) {
+        states.delete(touch);
+        ended--;
+      }
     }
     if (!states.size) pressStates.delete(node);
     if (suppress) return 'suppress';
@@ -486,7 +592,12 @@ export function mount(element: any, write: any): any {
       // (verified in DevTools). touchstart arms a timer; a tap is suppressed only when
       // a long press actually fired for the same node during the same press.
       if (!node || !isVisible(node)) return;
-      if (event.type === 'touchstart' || event.type === 'touchend' || event.type === 'touchcancel' || event.type === 'tap') {
+      if (
+        event.type === 'touchstart' ||
+        event.type === 'touchend' ||
+        event.type === 'touchcancel' ||
+        event.type === 'tap'
+      ) {
         const result = trackPress(node, event);
         if (result === 'suppress') {
           rememberPath(handledEvents, node, event);
@@ -527,7 +638,12 @@ export function mount(element: any, write: any): any {
           if (owner !== undefined && nodeOwner !== owner) continue;
           container.layoutPending.delete(id);
           const parent = node.parent?.isContainer ? null : node.parent;
-          items.push({ id, owner: nodeOwner, parent: parent?.id ?? null, parentOwner: parent ? container.owners.get(parent.id) ?? 0 : 0 });
+          items.push({
+            id,
+            owner: nodeOwner,
+            parent: parent?.id ?? null,
+            parentOwner: parent ? (container.owners.get(parent.id) ?? 0) : 0,
+          });
         }
         return items;
       },
@@ -535,7 +651,12 @@ export function mount(element: any, write: any): any {
         const node = container.layouts.get(Number(id));
         if (!node || !isVisible(node)) return;
         const parent = node.parent?.isContainer ? null : node.parent;
-        return { id: node.id, owner: container.owners.get(node.id) ?? 0, parent: parent?.id ?? null, parentOwner: parent ? container.owners.get(parent.id) ?? 0 : 0 };
+        return {
+          id: node.id,
+          owner: container.owners.get(node.id) ?? 0,
+          parent: parent?.id ?? null,
+          parentOwner: parent ? (container.owners.get(parent.id) ?? 0) : 0,
+        };
       },
       all(owner?: any) {
         return [...container.layouts.keys()].flatMap((id: any) => {
@@ -544,7 +665,14 @@ export function mount(element: any, write: any): any {
           const node = container.layouts.get(id);
           if (!isVisible(node)) return [];
           const parent = node.parent?.isContainer ? null : node.parent;
-          return [{ id, owner: nodeOwner, parent: parent?.id ?? null, parentOwner: parent ? container.owners.get(parent.id) ?? 0 : 0 }];
+          return [
+            {
+              id,
+              owner: nodeOwner,
+              parent: parent?.id ?? null,
+              parentOwner: parent ? (container.owners.get(parent.id) ?? 0) : 0,
+            },
+          ];
         });
       },
       report(id: any, rect: any, parentRect: any) {
@@ -558,7 +686,14 @@ export function mount(element: any, write: any): any {
           height: round(rect.height ?? 0),
         };
         const previous = node.lastLayout;
-        if (previous && previous.x === layout.x && previous.y === layout.y && previous.width === layout.width && previous.height === layout.height) return;
+        if (
+          previous &&
+          previous.x === layout.x &&
+          previous.y === layout.y &&
+          previous.width === layout.width &&
+          previous.height === layout.height
+        )
+          return;
         node.lastLayout = layout;
         node.props.onLayout(layoutEvent(node, layout));
         renderer.flushSyncWork();

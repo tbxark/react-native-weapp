@@ -3,14 +3,38 @@ import { VideoElementContext } from '@react-native-weapp/runtime/runtime/page-co
 import { hosts } from '@react-native-weapp/host-spec';
 import { mount } from '@react-native-weapp/runtime/runtime/renderer';
 
-const tags: Record<string, string> = { view: 'div', text: 'span', image: 'img', input: 'input', textarea: 'textarea', switch: 'input', picker: 'input', button: 'button', camera: 'div', map: 'div', video: 'video', 'web-view': 'div', progress: 'progress', 'scroll-view': 'div' };
-const objectFit: Record<string, string> = { aspectFill: 'cover', aspectFit: 'contain', scaleToFill: 'fill', center: 'none' };
+const tags: Record<string, string> = {
+  view: 'div',
+  text: 'span',
+  image: 'img',
+  input: 'input',
+  textarea: 'textarea',
+  switch: 'input',
+  picker: 'input',
+  button: 'button',
+  camera: 'div',
+  map: 'div',
+  video: 'video',
+  'web-view': 'div',
+  progress: 'progress',
+  'scroll-view': 'div',
+};
+const objectFit: Record<string, string> = {
+  aspectFill: 'cover',
+  aspectFit: 'contain',
+  scaleToFill: 'fill',
+  center: 'none',
+};
 const voidTags = new Set(['img', 'input']);
 const pressTypes = new Set(['tap', 'longpress', 'touchstart', 'touchend', 'touchcancel']);
-const stylesheet = 'div,span,img,input,textarea,button,progress{box-sizing:border-box}html,body,#root{height:100%;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px}button{font:inherit}button[data-weapp-open-type]::after{display:block;content:"微信能力仅在小程序中可用";font-size:12px;font-weight:normal}input,textarea{font:inherit;margin:0}.rnw-pe-none,.rnw-pe-none *{pointer-events:none!important}.rnw-box-none *{pointer-events:auto}.rnw-box-only *{pointer-events:none!important}@keyframes rn-weapp-spin{to{transform:rotate(360deg)}}span{display:inline}';
+const stylesheet =
+  'div,span,img,input,textarea,button,progress{box-sizing:border-box}html,body,#root{height:100%;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px}button{font:inherit}button[data-weapp-open-type]::after{display:block;content:"微信能力仅在小程序中可用";font-size:12px;font-weight:normal}input,textarea{font:inherit;margin:0}.rnw-pe-none,.rnw-pe-none *{pointer-events:none!important}.rnw-box-none *{pointer-events:auto}.rnw-box-only *{pointer-events:none!important}@keyframes rn-weapp-spin{to{transform:rotate(360deg)}}span{display:inline}';
 
 function escapeText(value: any) {
-  return String(value).replace(/[&<>]/g, (char: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as Record<string, string>)[char]);
+  return String(value).replace(
+    /[&<>]/g,
+    (char: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as Record<string, string>)[char],
+  );
 }
 
 function escapeAttribute(value: any) {
@@ -88,8 +112,12 @@ function describe(node: any, assetBase: any) {
     attrs.playsinline = true;
     attrs.disablepictureinpicture = true;
     attrs.controlslist = `nodownload noremoteplayback${attributes['show-fullscreen-btn'] === false ? ' nofullscreen' : ''}`;
-    if (attributes.poster) attrs.poster = attributes.poster.startsWith('/') ? `${assetBase}${attributes.poster}` : attributes.poster;
-    style = css(style, `object-fit:${['contain', 'cover', 'fill'].includes(attributes['object-fit']) ? attributes['object-fit'] : 'contain'}`);
+    if (attributes.poster)
+      attrs.poster = attributes.poster.startsWith('/') ? `${assetBase}${attributes.poster}` : attributes.poster;
+    style = css(
+      style,
+      `object-fit:${['contain', 'cover', 'fill'].includes(attributes['object-fit']) ? attributes['object-fit'] : 'contain'}`,
+    );
   } else if (node.type === 'progress') {
     attrs.max = 100;
     attrs.value = attributes.percent ?? 0;
@@ -102,15 +130,17 @@ function describe(node: any, assetBase: any) {
 }
 
 function htmlAttributes(attrs: any) {
-  return Object.entries(attrs).map(([name, value]: any) => {
-    if (value == null || value === false) return '';
-    if (value === true) return ` ${name}`;
-    return ` ${name}="${escapeAttribute(value)}"`;
-  }).join('');
+  return Object.entries(attrs)
+    .map(([name, value]: any) => {
+      if (value == null || value === false) return '';
+      if (value === true) return ` ${name}`;
+      return ` ${name}="${escapeAttribute(value)}"`;
+    })
+    .join('');
 }
 
 function effectiveChildren(node: any, segments: any) {
-  return node.segment ? segments?.get(node.id) ?? [] : node.children;
+  return node.segment ? (segments?.get(node.id) ?? []) : node.children;
 }
 
 function renderNode(node: any, assetBase: any, segments: any) {
@@ -123,7 +153,13 @@ function renderNode(node: any, assetBase: any, segments: any) {
   if (node.testID) all['data-testid'] = node.testID;
   const open = `<${tag}${htmlAttributes(all)}>`;
   if (voidTags.has(tag)) return open;
-  return `${open}${content == null ? effectiveChildren(node, segments).map((child: any) => renderNode(child, assetBase, segments)).join('') : escapeText(content)}</${tag}>`;
+  return `${open}${
+    content == null
+      ? effectiveChildren(node, segments)
+          .map((child: any) => renderNode(child, assetBase, segments))
+          .join('')
+      : escapeText(content)
+  }</${tag}>`;
 }
 
 export function renderToHTML(tree: any, { assetBase = '', segments }: any = {}) {
@@ -167,14 +203,16 @@ export function mountDom(element: any, container: any, { document = globalThis.d
     else el.removeAttribute('class');
     if (node.testID) el.setAttribute('data-testid', node.testID);
     else el.removeAttribute('data-testid');
-    if (hosts[node.type]?.events?.length && node.type !== 'map' && node.type !== 'web-view') el.setAttribute('data-node-id', String(node.id));
+    if (hosts[node.type]?.events?.length && node.type !== 'map' && node.type !== 'web-view')
+      el.setAttribute('data-node-id', String(node.id));
     else el.removeAttribute('data-node-id');
     const old = el.__rnWeappAttrs ?? new Set();
     const next = new Set(Object.keys(attrs));
     for (const name of old) if (!next.has(name)) el.removeAttribute(name);
     for (const [name, value] of Object.entries(attrs)) {
       if (value == null || value === false) el.removeAttribute(name);
-      else if (node.type !== 'video' || el.getAttribute(name) !== (value === true ? '' : String(value))) el.setAttribute(name, value === true ? '' : String(value));
+      else if (node.type !== 'video' || el.getAttribute(name) !== (value === true ? '' : String(value)))
+        el.setAttribute(name, value === true ? '' : String(value));
     }
     el.__rnWeappAttrs = next;
 
@@ -195,7 +233,8 @@ export function mountDom(element: any, container: any, { document = globalThis.d
       // Focus events can update React state, and a newly created input is not yet attached.
       queueMicrotask(() => {
         const current = byId.get(node.id);
-        if (current?.el !== el || (current.node.attributes?.focus === true) !== focused || !container.contains(el)) return;
+        if (current?.el !== el || (current.node.attributes?.focus === true) !== focused || !container.contains(el))
+          return;
         if (focused) el.focus();
         else el.blur();
       });
@@ -216,7 +255,8 @@ export function mountDom(element: any, container: any, { document = globalThis.d
     seen.add(node.id);
     sync(node, el, record?.node);
     byId.set(node.id, { el, node, segmentChildren });
-    if (node.type === 'camera' || node.type === 'map' || node.type === 'web-view') el.textContent = describe(node, assetBase).content;
+    if (node.type === 'camera' || node.type === 'map' || node.type === 'web-view')
+      el.textContent = describe(node, assetBase).content;
     else if (node.type !== '#text') reconcile(el, children, segments);
     return el;
   }
@@ -237,7 +277,12 @@ export function mountDom(element: any, container: any, { document = globalThis.d
   const win = document.defaultView ?? globalThis.window;
 
   function rectOf(el: any) {
-    return { left: el.offsetLeft ?? 0, top: el.offsetTop ?? 0, width: el.offsetWidth ?? 0, height: el.offsetHeight ?? 0 };
+    return {
+      left: el.offsetLeft ?? 0,
+      top: el.offsetTop ?? 0,
+      width: el.offsetWidth ?? 0,
+      height: el.offsetHeight ?? 0,
+    };
   }
 
   function reportElement(id: any) {
@@ -258,26 +303,29 @@ export function mountDom(element: any, container: any, { document = globalThis.d
   }
 
   let root: any;
-  root = mount(createElement(VideoElementContext.Provider, { value: (id: number) => byId.get(id)?.el }, element), (tree: any, segments: any) => {
-    seen = new Set();
-    reconcile(container, tree, segments);
-    for (const [id, record] of byId) {
-      if (!seen.has(id)) {
-        if (record.node.type === 'video') {
-          if (!record.el.paused) record.el.pause();
-          record.el.removeAttribute('src');
-          if (record.el.readyState > 0) record.el.load();
+  root = mount(
+    createElement(VideoElementContext.Provider, { value: (id: number) => byId.get(id)?.el }, element),
+    (tree: any, segments: any) => {
+      seen = new Set();
+      reconcile(container, tree, segments);
+      for (const [id, record] of byId) {
+        if (!seen.has(id)) {
+          if (record.node.type === 'video') {
+            if (!record.el.paused) record.el.pause();
+            record.el.removeAttribute('src');
+            if (record.el.readyState > 0) record.el.load();
+          }
+          record.el.remove();
+          byId.delete(id);
         }
-        record.el.remove();
-        byId.delete(id);
       }
-    }
-    for (const [id, items] of pointers) {
-      if (!items.some(isLive)) pointers.delete(id);
-    }
-    syncObservers();
-    queueMeasure();
-  });
+      for (const [id, items] of pointers) {
+        if (!items.some(isLive)) pointers.delete(id);
+      }
+      syncObservers();
+      queueMeasure();
+    },
+  );
 
   let observer: any;
   const observed = new Map();
@@ -315,7 +363,11 @@ export function mountDom(element: any, container: any, { document = globalThis.d
   function chain(target: any) {
     const start = target?.nodeType === 1 ? target : target?.parentElement;
     const items: any[] = [];
-    for (let el = start?.closest?.('[data-node-id]'); el && container.contains(el); el = el.parentElement?.closest?.('[data-node-id]')) {
+    for (
+      let el = start?.closest?.('[data-node-id]');
+      el && container.contains(el);
+      el = el.parentElement?.closest?.('[data-node-id]')
+    ) {
       items.push(el);
     }
     return items;
@@ -325,13 +377,22 @@ export function mountDom(element: any, container: any, { document = globalThis.d
     return container.contains(el) && byId.get(Number(el.dataset.nodeId))?.el === el;
   }
 
-  function send(target: any, type: any, native: any, detail: any = {}, bubble: any = pressTypes.has(type), items: any = chain(target)) {
+  function send(
+    target: any,
+    type: any,
+    native: any,
+    detail: any = {},
+    bubble: any = pressTypes.has(type),
+    items: any = chain(target),
+  ) {
     if (!items.length) return;
     const x = native.clientX ?? 0;
     const y = native.clientY ?? 0;
     const identifier = native.pointerId;
     const base = {
-      type, timeStamp: native.timeStamp, detail,
+      type,
+      timeStamp: native.timeStamp,
+      detail,
       changedTouches: [{ pageX: x, pageY: y, ...(Number.isFinite(identifier) && identifier >= 0 && { identifier }) }],
       target: { dataset: { nodeId: String(items[0].dataset.nodeId) } },
     };
@@ -384,7 +445,8 @@ export function mountDom(element: any, container: any, { document = globalThis.d
   on('keydown', (event: any) => {
     const host = chain(event.target)[0];
     const node = byId.get(Number(host?.dataset.nodeId))?.node;
-    if (event.key === 'Enter' && node?.type === 'input') send(event.target, 'confirm', event, { value: event.target?.value ?? '' }, false);
+    if (event.key === 'Enter' && node?.type === 'input')
+      send(event.target, 'confirm', event, { value: event.target?.value ?? '' }, false);
   });
   on('change', (event: any) => {
     const el = event.target;
@@ -399,52 +461,85 @@ export function mountDom(element: any, container: any, { document = globalThis.d
     else el.value = current.node.attributes?.value ?? '';
   });
   const nearEnd = new Set();
-  on('scroll', (event: any) => {
-    const host = chain(event.target)[0];
-    const record = byId.get(Number(host?.dataset.nodeId));
-    if (record?.node.type !== 'scroll-view') return;
-    const detail = {
-      scrollLeft: event.target.scrollLeft, scrollTop: event.target.scrollTop,
-      scrollWidth: event.target.scrollWidth, scrollHeight: event.target.scrollHeight,
-    };
-    send(event.target, 'scroll', event, detail, false);
-    const horizontal = Boolean(record.node.attributes?.['scroll-x']);
-    const distance = horizontal
-      ? event.target.scrollWidth - event.target.scrollLeft - event.target.clientWidth
-      : event.target.scrollHeight - event.target.scrollTop - event.target.clientHeight;
-    const threshold = Number(record.node.attributes?.['lower-threshold'] ?? 50);
-    const id = String(host.dataset.nodeId);
-    if (distance <= threshold) {
-      if (!nearEnd.has(id)) {
-        nearEnd.add(id);
-        send(event.target, 'scrolltolower', event, {}, false);
+  on(
+    'scroll',
+    (event: any) => {
+      const host = chain(event.target)[0];
+      const record = byId.get(Number(host?.dataset.nodeId));
+      if (record?.node.type !== 'scroll-view') return;
+      const detail = {
+        scrollLeft: event.target.scrollLeft,
+        scrollTop: event.target.scrollTop,
+        scrollWidth: event.target.scrollWidth,
+        scrollHeight: event.target.scrollHeight,
+      };
+      send(event.target, 'scroll', event, detail, false);
+      const horizontal = Boolean(record.node.attributes?.['scroll-x']);
+      const distance = horizontal
+        ? event.target.scrollWidth - event.target.scrollLeft - event.target.clientWidth
+        : event.target.scrollHeight - event.target.scrollTop - event.target.clientHeight;
+      const threshold = Number(record.node.attributes?.['lower-threshold'] ?? 50);
+      const id = String(host.dataset.nodeId);
+      if (distance <= threshold) {
+        if (!nearEnd.has(id)) {
+          nearEnd.add(id);
+          send(event.target, 'scrolltolower', event, {}, false);
+        }
+      } else {
+        nearEnd.delete(id);
       }
-    } else {
-      nearEnd.delete(id);
-    }
-  }, true);
-  on('load', (event: any) => {
-    if (event.target?.tagName === 'IMG') {
-      send(event.target, 'load', event, { width: event.target.naturalWidth || event.target.width || 0, height: event.target.naturalHeight || event.target.height || 0 }, false);
-    }
-  }, true);
-  on('error', (event: any) => {
-    if (event.target?.tagName === 'IMG') send(event.target, 'error', event, { errMsg: 'Image load failed' }, false);
-  }, true);
+    },
+    true,
+  );
+  on(
+    'load',
+    (event: any) => {
+      if (event.target?.tagName === 'IMG') {
+        send(
+          event.target,
+          'load',
+          event,
+          {
+            width: event.target.naturalWidth || event.target.width || 0,
+            height: event.target.naturalHeight || event.target.height || 0,
+          },
+          false,
+        );
+      }
+    },
+    true,
+  );
+  on(
+    'error',
+    (event: any) => {
+      if (event.target?.tagName === 'IMG') send(event.target, 'error', event, { errMsg: 'Image load failed' }, false);
+    },
+    true,
+  );
   for (const type of ['loadedmetadata', 'play', 'pause', 'ended', 'timeupdate', 'waiting', 'error', 'seeked']) {
-    on(type, (event: any) => {
-      const el = event.target;
-      if (el?.tagName !== 'VIDEO') return;
-      if (type === 'loadedmetadata') {
-        const initial = byId.get(el.__rnWeappId)?.node.attributes?.['initial-time'];
-        if (Number.isFinite(initial) && initial >= 0) el.currentTime = initial;
-      }
-      const detail = type === 'loadedmetadata' ? { width: el.videoWidth, height: el.videoHeight, duration: el.duration }
-        : type === 'timeupdate' ? { currentTime: el.currentTime, duration: el.duration }
-        : type === 'seeked' ? { position: el.currentTime }
-        : type === 'error' ? { errMsg: el.error?.message ?? 'Video playback failed', code: el.error?.code } : {};
-      send(el, type === 'seeked' ? 'seekcomplete' : type, event, detail, false);
-    }, true);
+    on(
+      type,
+      (event: any) => {
+        const el = event.target;
+        if (el?.tagName !== 'VIDEO') return;
+        if (type === 'loadedmetadata') {
+          const initial = byId.get(el.__rnWeappId)?.node.attributes?.['initial-time'];
+          if (Number.isFinite(initial) && initial >= 0) el.currentTime = initial;
+        }
+        const detail =
+          type === 'loadedmetadata'
+            ? { width: el.videoWidth, height: el.videoHeight, duration: el.duration }
+            : type === 'timeupdate'
+              ? { currentTime: el.currentTime, duration: el.duration }
+              : type === 'seeked'
+                ? { position: el.currentTime }
+                : type === 'error'
+                  ? { errMsg: el.error?.message ?? 'Video playback failed', code: el.error?.code }
+                  : {};
+        send(el, type === 'seeked' ? 'seekcomplete' : type, event, detail, false);
+      },
+      true,
+    );
   }
   const onFullscreen = (event: any) => {
     for (const { el, node } of byId.values()) {
@@ -469,7 +564,8 @@ export function mountDom(element: any, container: any, { document = globalThis.d
       }
       observer?.disconnect();
       for (const [type, listener, options] of listeners) container.removeEventListener(type, listener, options);
-      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) document.removeEventListener(type, endPointer, true);
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+        document.removeEventListener(type, endPointer, true);
       pointers.clear();
       root.unmount();
       container.replaceChildren();

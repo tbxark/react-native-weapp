@@ -25,7 +25,10 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
   });
 
   const configFile = join(cwd, 'weapp.config.mjs');
-  await writeFile(configFile, `export default ${JSON.stringify({ router: { appDir, initialRoute: '/' }, web: true })};`);
+  await writeFile(
+    configFile,
+    `export default ${JSON.stringify({ router: { appDir, initialRoute: '/' }, web: true })};`,
+  );
   await run(process.execPath, [cli, configFile], { cwd, timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
 
   const weapp = join(cwd, 'dist-weapp');
@@ -108,8 +111,13 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
   assert.ok(q('open-layout'));
   assert.ok(q('open-visual'));
   for (const [id, title] of [
-    ['tab-weapp', '微信'], ['tab-interactions', '交互'], ['tab-lists', '列表'], ['tab-platform', '平台'], ['tab-routes', '路由'],
-  ]) assert.ok(q(id).textContent.includes(title));
+    ['tab-weapp', '微信'],
+    ['tab-interactions', '交互'],
+    ['tab-lists', '列表'],
+    ['tab-platform', '平台'],
+    ['tab-routes', '路由'],
+  ])
+    assert.ok(q(id).textContent.includes(title));
 
   await click('open-layout');
   assert.equal(q('detail-title').textContent, '布局');
@@ -144,9 +152,15 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
   await click('open-wx-device');
   assert.equal(q('detail-title').textContent, '设备能力');
   await click('wx-clipboard-write', 0);
-  await waitForText('wx-clipboard-result', '失败：[react-native-weapp] expo-clipboard.setClipboardData is unavailable: Web preview does not access the clipboard');
+  await waitForText(
+    'wx-clipboard-result',
+    '失败：[react-native-weapp] expo-clipboard.setClipboardData is unavailable: Web preview does not access the clipboard',
+  );
   await click('wx-location-current', 0);
-  await waitForText('wx-location-result', '失败：[react-native-weapp] expo-location.getLocation is unavailable: Web preview does not access device location');
+  await waitForText(
+    'wx-location-result',
+    '失败：[react-native-weapp] expo-location.getLocation is unavailable: Web preview does not access device location',
+  );
   await click('detail-back', 120);
   await click('open-wx-host');
   assert.equal(q('wx-env-result').textContent, '无 wx：Web 预览不提供微信宿主信息');
@@ -251,7 +265,10 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
   const entryLabel = q('entry-label');
   entryLabel.value = 'a+b & 宝?';
   entryLabel.dispatchEvent(new Event('input', { bubbles: true }));
-  assert.match(q('entry-encoded').textContent, /weapp:\/\/\/pages\/case\/_id_\?id=route&label=a%2Bb%20%26%20%E5%AE%9D%3F/);
+  assert.match(
+    q('entry-encoded').textContent,
+    /weapp:\/\/\/pages\/case\/_id_\?id=route&label=a%2Bb%20%26%20%E5%AE%9D%3F/,
+  );
   assert.equal(q('entry-decoded').textContent, '解码后的标签 · a+b & 宝?');
   await click('route-push', 180);
   assert.match(q('route-detail-result').textContent, /id=42/);
@@ -262,7 +279,6 @@ test('showcase builds tabs and case routes and supports the web navigation flow'
   assert.equal(q('tab-title').textContent, '路由');
 });
 
-
 // Loads a compiled case page with a fake wx, following router-integration.test.ts, including rn-segment instances.
 function loadCasePage(output: string, id: string, wx: any, pages: { route: string }[]) {
   const modules = new Map<string, any>();
@@ -272,17 +288,43 @@ function loadCasePage(output: string, id: string, wx: any, pages: { route: strin
     if (modules.has(path)) return modules.get(path).exports;
     const module = { exports: {} };
     modules.set(path, module);
-    runInNewContext(readFileSync(path, 'utf8'), {
-      module, exports: module.exports, require: (request: string) => load(resolve(dirname(path), request)),
-      Page: (definition: any) => { pageDefinition = definition; }, Component: (definition: any) => { component = definition; },
-      console, wx, getCurrentPages: () => pages, setTimeout, clearTimeout, queueMicrotask,
-    }, { filename: path });
+    runInNewContext(
+      readFileSync(path, 'utf8'),
+      {
+        module,
+        exports: module.exports,
+        require: (request: string) => load(resolve(dirname(path), request)),
+        Page: (definition: any) => {
+          pageDefinition = definition;
+        },
+        Component: (definition: any) => {
+          component = definition;
+        },
+        console,
+        wx,
+        getCurrentPages: () => pages,
+        setTimeout,
+        clearTimeout,
+        queueMicrotask,
+      },
+      { filename: path },
+    );
     return module.exports;
   };
   load(join(output, 'components/rn-segment/index.js'));
   load(join(output, 'pages/case/_id_.js'));
   const instances = new Map<string, any>();
-  const query = () => ({ select() { return this; }, boundingClientRect() { return this; }, exec(callback: any) { queueMicrotask(() => callback([])); } });
+  const query = () => ({
+    select() {
+      return this;
+    },
+    boundingClientRect() {
+      return this;
+    },
+    exec(callback: any) {
+      queueMicrotask(() => callback([]));
+    },
+  });
   const assign = (target: any, change: any) => {
     for (const [path, value] of Object.entries(change)) {
       const parts = path.match(/\w+/g)!;
@@ -295,7 +337,17 @@ function loadCasePage(output: string, id: string, wx: any, pages: { route: strin
       for (const node of tree) {
         walk(node.children ?? []);
         if (!node.segment || instances.has(node.id)) continue;
-        const instance = { properties: { segment: node.id }, data: { tree: [] }, createSelectorQuery: query, setData(change: any, callback?: any) { assign(this, change); sync(); if (callback) queueMicrotask(() => callback.call(this)); }, ...component.methods };
+        const instance = {
+          properties: { segment: node.id },
+          data: { tree: [] },
+          createSelectorQuery: query,
+          setData(change: any, callback?: any) {
+            assign(this, change);
+            sync();
+            if (callback) queueMicrotask(() => callback.call(this));
+          },
+          ...component.methods,
+        };
         instances.set(node.id, instance);
         component.lifetimes.attached.call(instance);
         walk(instance.data.tree);
@@ -303,24 +355,53 @@ function loadCasePage(output: string, id: string, wx: any, pages: { route: strin
     };
     walk(page.data.tree);
   };
-  const page: any = { ...pageDefinition, route: 'pages/case/_id_', options: { id }, data: { tree: [] }, createSelectorQuery: query,
-    setData(change: any, callback?: any) { assign(this, change); sync(); if (callback) queueMicrotask(() => callback.call(this)); } };
+  const page: any = {
+    ...pageDefinition,
+    route: 'pages/case/_id_',
+    options: { id },
+    data: { tree: [] },
+    createSelectorQuery: query,
+    setData(change: any, callback?: any) {
+      assign(this, change);
+      sync();
+      if (callback) queueMicrotask(() => callback.call(this));
+    },
+  };
   page.onLoad({ id });
-  const all = (tree: any[]): any[] => tree.flatMap((node) => [node, ...all(node.children ?? []), ...(node.segment && instances.has(node.id) ? all(instances.get(node.id).data.tree) : [])]);
+  const all = (tree: any[]): any[] =>
+    tree.flatMap((node) => [
+      node,
+      ...all(node.children ?? []),
+      ...(node.segment && instances.has(node.id) ? all(instances.get(node.id).data.tree) : []),
+    ]);
   const node = (testID: string) => {
     const found = all(page.data.tree).find((entry) => entry.testID === testID);
     assert.ok(found, `Missing ${testID}`);
     return found;
   };
-  const text = (testID: string) => all([node(testID)]).map((entry) => entry.text ?? '').join('');
+  const text = (testID: string) =>
+    all([node(testID)])
+      .map((entry) => entry.text ?? '')
+      .join('');
   let timeStamp = 0;
   const send = async (testID: string, type = 'tap', detail: any = {}) => {
     const target = node(testID);
     const owner = [...instances.values()].find((instance) => all(instance.data.tree).includes(target)) ?? page;
-    owner.onWeappEvent({ type, detail, timeStamp: ++timeStamp, currentTarget: { dataset: { nodeId: String(target.id) } } });
+    owner.onWeappEvent({
+      type,
+      detail,
+      timeStamp: ++timeStamp,
+      currentTarget: { dataset: { nodeId: String(target.id) } },
+    });
     for (let index = 0; index < 4; index++) await tick();
   };
-  return { page, node, text, send, exists: (testID: string) => all(page.data.tree).some((entry) => entry.testID === testID) };
+  return {
+    page,
+    node,
+    text,
+    send,
+    exists: (testID: string) => all(page.data.tree).some((entry) => entry.testID === testID),
+  };
 }
 
 test('showcase WeChat cases call wx APIs and hide credentials in the Mini Program build', async (t) => {
@@ -333,23 +414,47 @@ test('showcase WeChat cases call wx APIs and hide credentials in the Mini Progra
 
   const calls: string[] = [];
   let networkListener: any;
-  const ok = (name: string, result: any = {}) => (options: any = {}) => { calls.push(name); options.success?.(typeof result === 'function' ? result(options) : result); };
+  const ok =
+    (name: string, result: any = {}) =>
+    (options: any = {}) => {
+      calls.push(name);
+      options.success?.(typeof result === 'function' ? result(options) : result);
+    };
   let clipboard = '';
   const wx = {
-    getWindowInfo: () => ({ windowWidth: 390, windowHeight: 844, screenWidth: 390, screenHeight: 844, pixelRatio: 3, statusBarHeight: 47, safeArea: { top: 47, left: 0, right: 390, bottom: 810, width: 390, height: 763 } }),
-    onWindowResize() {}, offWindowResize() {},
+    getWindowInfo: () => ({
+      windowWidth: 390,
+      windowHeight: 844,
+      screenWidth: 390,
+      screenHeight: 844,
+      pixelRatio: 3,
+      statusBarHeight: 47,
+      safeArea: { top: 47, left: 0, right: 390, bottom: 810, width: 390, height: 763 },
+    }),
+    onWindowResize() {},
+    offWindowResize() {},
     login: ok('login', { code: 'secret-login-code' }),
     checkSession: ok('checkSession'),
     getSetting: ok('getSetting', { authSetting: { 'scope.userLocation': true, 'scope.camera': false } }),
     authorize: ok('authorize'),
-    getPrivacySetting: ok('getPrivacySetting', { needAuthorization: true, privacyContractName: '《示例隐私保护指引》' }),
-    setClipboardData: ok('setClipboardData', (options: any) => { clipboard = options.data; return {}; }),
+    getPrivacySetting: ok('getPrivacySetting', {
+      needAuthorization: true,
+      privacyContractName: '《示例隐私保护指引》',
+    }),
+    setClipboardData: ok('setClipboardData', (options: any) => {
+      clipboard = options.data;
+      return {};
+    }),
     getClipboardData: ok('getClipboardData', () => ({ data: clipboard })),
     getLocation: ok('getLocation', { latitude: 31.2304, longitude: 121.4737, horizontalAccuracy: 12.4, speed: -1 }),
     scanCode: ok('scanCode', { scanType: 'QR_CODE', result: 'https://example.com/qr' }),
     getNetworkType: ok('getNetworkType', { networkType: 'wifi', signalStrength: 3 }),
-    onNetworkStatusChange: (listener: any) => { networkListener = listener; },
-    offNetworkStatusChange: (listener: any) => { if (listener === networkListener) networkListener = undefined; },
+    onNetworkStatusChange: (listener: any) => {
+      networkListener = listener;
+    },
+    offNetworkStatusChange: (listener: any) => {
+      if (listener === networkListener) networkListener = undefined;
+    },
     getAccountInfoSync: () => ({ miniProgram: { appId: 'wx-showcase', envVersion: 'develop', version: '' } }),
     getAppBaseInfo: () => ({ SDKVersion: '2.25.0', version: '8.0.50', language: 'zh_CN' }),
     getDeviceInfo: () => ({ brand: 'devtools', model: 'iPhone 12', system: 'iOS 16.0', platform: 'devtools' }),
@@ -366,8 +471,15 @@ test('showcase WeChat cases call wx APIs and hide credentials in the Mini Progra
   await open.send('wx-check-session');
   assert.match(open.text('wx-login-result'), /checkSession 成功/);
   assert.equal(open.node('wx-phone').attributes['open-type'], 'getPhoneNumber');
-  await open.send('wx-phone', 'getphonenumber', { errMsg: 'getPhoneNumber:ok', code: 'secret-phone-code', encryptedData: 'cipher' });
-  assert.equal(open.text('wx-phone-result'), 'errMsg：getPhoneNumber:ok\n手机号 code：存在（17 字符，已隐藏）\nencryptedData：存在（6 字符，已隐藏）');
+  await open.send('wx-phone', 'getphonenumber', {
+    errMsg: 'getPhoneNumber:ok',
+    code: 'secret-phone-code',
+    encryptedData: 'cipher',
+  });
+  assert.equal(
+    open.text('wx-phone-result'),
+    'errMsg：getPhoneNumber:ok\n手机号 code：存在（17 字符，已隐藏）\nencryptedData：存在（6 字符，已隐藏）',
+  );
   assert.equal(open.exists('wx-avatar-image'), false);
   await open.send('wx-avatar', 'chooseavatar', { avatarUrl: 'wxfile://tmp/avatar.png' });
   assert.equal(open.node('wx-avatar-image').attributes.src, 'wxfile://tmp/avatar.png');
@@ -393,7 +505,10 @@ test('showcase WeChat cases call wx APIs and hide credentials in the Mini Progra
   await device.send('wx-location-permission');
   assert.equal(device.text('wx-location-permission-result'), '状态：granted；granted：true；可再次请求：true');
   await device.send('wx-location-current');
-  assert.match(device.text('wx-location-result'), /^纬度 31\.230400，经度 121\.473700（WGS84）\n水平精度：±12 米；速度：未知/);
+  assert.match(
+    device.text('wx-location-result'),
+    /^纬度 31\.230400，经度 121\.473700（WGS84）\n水平精度：±12 米；速度：未知/,
+  );
   await device.send('wx-scan');
   assert.equal(device.text('wx-scan-result'), '类型：QR_CODE\n内容：https://example.com/qr');
   await device.send('wx-network-read');
@@ -413,5 +528,8 @@ test('showcase WeChat cases call wx APIs and hide credentials in the Mini Progra
   await host.send('wx-ui-modal');
   assert.equal(host.text('wx-ui-result'), '点击确认，输入："你好"');
   host.page.onUnload();
-  assert.deepEqual(calls.filter((name) => name === 'login'), ['login']);
+  assert.deepEqual(
+    calls.filter((name) => name === 'login'),
+    ['login'],
+  );
 });

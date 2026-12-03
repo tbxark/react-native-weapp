@@ -40,7 +40,7 @@ export async function installOutputs(staging: any, targets: any) {
       outputs.push({
         project: join(staging, name),
         output,
-        previous: await outputExists(output) ? join(staging, `previous-${name}`) : undefined,
+        previous: (await outputExists(output)) ? join(staging, `previous-${name}`) : undefined,
       });
     }
     for (const { project, output, previous } of outputs) {
@@ -61,14 +61,19 @@ export async function installOutputs(staging: any, targets: any) {
       }
     }
     if (restoreErrors.length) {
-      const failure = new AggregateError([error, ...restoreErrors], `Could not restore the previous build. Recovery files are in ${staging}`);
+      const failure = new AggregateError(
+        [error, ...restoreErrors],
+        `Could not restore the previous build. Recovery files are in ${staging}`,
+      );
       (failure as any).keepStaging = true;
       throw failure;
     }
     throw error;
   } finally {
     for (const lock of locks) {
-      await rmdir(lock).catch((error: any) => console.warn(`[react-native-weapp] Could not release output lock ${lock}: ${error.message}`));
+      await rmdir(lock).catch((error: any) =>
+        console.warn(`[react-native-weapp] Could not release output lock ${lock}: ${error.message}`),
+      );
     }
   }
 }

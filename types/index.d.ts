@@ -1,5 +1,16 @@
 import type { ComponentType, ReactElement, ReactNode, Ref } from 'react';
-export type { WeappButtonProps, WeappOpenType, PhoneNumberCredential, UserInfoCredential, LoginOptions, WeappNativeProps, WeappNativeMapAttributes, WeappNativeVideoAttributes, WeappNativeWebViewAttributes, WeappNativeEvent } from './wx.js';
+export type {
+  WeappButtonProps,
+  WeappOpenType,
+  PhoneNumberCredential,
+  UserInfoCredential,
+  LoginOptions,
+  WeappNativeProps,
+  WeappNativeMapAttributes,
+  WeappNativeVideoAttributes,
+  WeappNativeWebViewAttributes,
+  WeappNativeEvent,
+} from './wx.js';
 
 export type Style = Record<string, string | number | null | undefined | readonly Record<string, string | number>[]>;
 export type StyleProp = Style | false | null | undefined | readonly StyleProp[];
@@ -44,7 +55,12 @@ export interface WeappBuildConfig {
   renderOptimization?: RenderOptimizationOptions;
 }
 
-export interface LayoutRectangle { x: number; y: number; width: number; height: number }
+export interface LayoutRectangle {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 export type LayoutEvent = NativeEvent<{ layout: LayoutRectangle }>;
 export interface ViewProps {
   children?: ReactNode;
@@ -96,7 +112,9 @@ export interface ScrollViewProps extends ViewProps {
   horizontal?: boolean;
   scrollEnabled?: boolean;
   contentOffset?: { x: number; y: number };
-  onScroll?: (event: NativeEvent<{ contentOffset: { x: number; y: number }; contentSize: { width?: number; height?: number } }>) => void;
+  onScroll?: (
+    event: NativeEvent<{ contentOffset: { x: number; y: number }; contentSize: { width?: number; height?: number } }>,
+  ) => void;
   onEndReached?: (info: { distanceFromEnd: number }) => void;
   lowerThreshold?: number;
   refreshControl?: ReactElement<RefreshControlProps>;
@@ -113,7 +131,11 @@ export function Pressable(props: PressableProps): ReactElement;
 export function ScrollView(props: ScrollViewProps): ReactElement;
 export function RefreshControl(props: RefreshControlProps): null;
 
-export interface ImageSource { uri: string; width?: number; height?: number }
+export interface ImageSource {
+  uri: string;
+  width?: number;
+  height?: number;
+}
 export interface ImageProps extends Omit<ViewProps, 'children'> {
   source?: ImageSource | readonly ImageSource[] | string | number;
   src?: string;
@@ -127,7 +149,11 @@ export interface ImageProps extends Omit<ViewProps, 'children'> {
 export function Image(props: ImageProps): ReactElement;
 export function ImageBackground(props: ImageProps & { children?: ReactNode; imageStyle?: StyleProp }): ReactElement;
 
-export interface TextInputHandle { focus(): void; blur(): void; clear(): void }
+export interface TextInputHandle {
+  focus(): void;
+  blur(): void;
+  clear(): void;
+}
 export type TextInputEvent = NativeEvent<{ text: string; target: number }>;
 export interface TextInputProps extends Omit<ViewProps, 'children'> {
   value?: string;
@@ -157,17 +183,47 @@ export interface TextInputProps extends Omit<ViewProps, 'children'> {
   ref?: Ref<TextInputHandle>;
 }
 export function TextInput(props: TextInputProps): ReactElement;
-export function Switch(props: Omit<ViewProps, 'children'> & { value?: boolean; disabled?: boolean;
-  trackColor?: { true?: string; false?: string }; onValueChange?: (value: boolean) => void;
-  onChange?: (event: NativeEvent<{ value: boolean }>) => void }): ReactElement;
-export function Button(props: { title: string; color?: string; disabled?: boolean; testID?: string; onPress?: (event: PressEvent) => void }): ReactElement;
-export function ActivityIndicator(props: Omit<ViewProps, 'children'> & { animating?: boolean; hidesWhenStopped?: boolean;
-  color?: string; size?: 'small' | 'large' | number }): ReactElement | null;
-export function ProgressBarAndroid(props: Omit<ViewProps, 'children'> & { progress?: number; indeterminate?: boolean; color?: string }): ReactElement;
+export function Switch(
+  props: Omit<ViewProps, 'children'> & {
+    value?: boolean;
+    disabled?: boolean;
+    trackColor?: { true?: string; false?: string };
+    onValueChange?: (value: boolean) => void;
+    onChange?: (event: NativeEvent<{ value: boolean }>) => void;
+  },
+): ReactElement;
+export function Button(props: {
+  title: string;
+  color?: string;
+  disabled?: boolean;
+  testID?: string;
+  onPress?: (event: PressEvent) => void;
+}): ReactElement;
+export function ActivityIndicator(
+  props: Omit<ViewProps, 'children'> & {
+    animating?: boolean;
+    hidesWhenStopped?: boolean;
+    color?: string;
+    size?: 'small' | 'large' | number;
+  },
+): ReactElement | null;
+export function ProgressBarAndroid(
+  props: Omit<ViewProps, 'children'> & { progress?: number; indeterminate?: boolean; color?: string },
+): ReactElement;
 
-export function TouchableOpacity(props: Omit<PressableProps, 'style' | 'children'> & { activeOpacity?: number; style?: StyleProp; children?: ReactNode }): ReactElement;
-export function TouchableHighlight(props: Parameters<typeof TouchableOpacity>[0] & { underlayColor?: string }): ReactElement;
-export function TouchableNativeFeedback(props: Parameters<typeof TouchableHighlight>[0] & { background?: { color?: string } }): ReactElement;
+export function TouchableOpacity(
+  props: Omit<PressableProps, 'style' | 'children'> & {
+    activeOpacity?: number;
+    style?: StyleProp;
+    children?: ReactNode;
+  },
+): ReactElement;
+export function TouchableHighlight(
+  props: Parameters<typeof TouchableOpacity>[0] & { underlayColor?: string },
+): ReactElement;
+export function TouchableNativeFeedback(
+  props: Parameters<typeof TouchableHighlight>[0] & { background?: { color?: string } },
+): ReactElement;
 export namespace TouchableNativeFeedback {
   function Ripple(color: string, borderless?: boolean, radius?: number): { color: string };
   function SelectableBackground(): { color?: string };
@@ -176,7 +232,13 @@ export namespace TouchableNativeFeedback {
 }
 export const TouchableWithoutFeedback: typeof Pressable;
 
-export interface ViewToken<T> { item: T; key: string; index: number; isViewable: boolean; section?: unknown }
+export interface ViewToken<T> {
+  item: T;
+  key: string;
+  index: number;
+  isViewable: boolean;
+  section?: unknown;
+}
 export interface ViewabilityConfig {
   itemVisiblePercentThreshold?: number;
   viewAreaCoveragePercentThreshold?: number;
@@ -206,7 +268,10 @@ export interface ListProps extends Omit<ScrollViewProps, 'children' | 'ref'> {
   onEndReachedThreshold?: number;
   onViewableItemsChanged?: (info: { viewableItems: ViewToken<unknown>[]; changed: ViewToken<unknown>[] }) => void;
   viewabilityConfig?: ViewabilityConfig;
-  viewabilityConfigCallbackPairs?: { viewabilityConfig?: ViewabilityConfig; onViewableItemsChanged?: ListProps['onViewableItemsChanged'] }[];
+  viewabilityConfigCallbackPairs?: {
+    viewabilityConfig?: ViewabilityConfig;
+    onViewableItemsChanged?: ListProps['onViewableItemsChanged'];
+  }[];
   initialScrollIndex?: number;
   scrollEventThrottle?: number;
   ref?: Ref<ListHandle>;
@@ -214,7 +279,11 @@ export interface ListProps extends Omit<ScrollViewProps, 'children' | 'ref'> {
 export interface ItemInfo<T> {
   item: T;
   index: number;
-  separators: { highlight(): void; unhighlight(): void; updateProps(select: 'leading' | 'trailing', props: object): void };
+  separators: {
+    highlight(): void;
+    unhighlight(): void;
+    updateProps(select: 'leading' | 'trailing', props: object): void;
+  };
 }
 export interface FlatListProps<T> extends ListProps {
   data?: ArrayLike<T> | null;
@@ -226,9 +295,13 @@ export interface FlatListProps<T> extends ListProps {
   extraData?: unknown;
 }
 export function FlatList<T>(props: FlatListProps<T>): ReactElement;
-export function VirtualizedList<T, Data>(props: Omit<FlatListProps<T>, 'data'> & {
-  data: Data; getItem: (data: Data, index: number) => T; getItemCount: (data: Data) => number;
-}): ReactElement;
+export function VirtualizedList<T, Data>(
+  props: Omit<FlatListProps<T>, 'data'> & {
+    data: Data;
+    getItem: (data: Data, index: number) => T;
+    getItemCount: (data: Data) => number;
+  },
+): ReactElement;
 export interface Section<T> {
   key?: string;
   data: readonly T[];
@@ -236,25 +309,49 @@ export interface Section<T> {
   keyExtractor?: (item: T, index: number) => string;
   ItemSeparatorComponent?: ComponentType<{ section: Section<T>; leadingItem: T }>;
 }
-export function SectionList<T, S extends Section<T> = Section<T>>(props: ListProps & {
-  sections: readonly S[];
-  renderItem?: (info: ItemInfo<T> & { section: S }) => ReactNode;
-  keyExtractor?: (item: T, index: number) => string;
-  renderSectionHeader?: (info: { section: S }) => ReactNode;
-  renderSectionFooter?: (info: { section: S }) => ReactNode;
-  ItemSeparatorComponent?: ComponentType<{ section: S; leadingItem: T }>;
-  SectionSeparatorComponent?: ComponentType<{ section: S }>;
-}): ReactElement;
+export function SectionList<T, S extends Section<T> = Section<T>>(
+  props: ListProps & {
+    sections: readonly S[];
+    renderItem?: (info: ItemInfo<T> & { section: S }) => ReactNode;
+    keyExtractor?: (item: T, index: number) => string;
+    renderSectionHeader?: (info: { section: S }) => ReactNode;
+    renderSectionFooter?: (info: { section: S }) => ReactNode;
+    ItemSeparatorComponent?: ComponentType<{ section: S; leadingItem: T }>;
+    SectionSeparatorComponent?: ComponentType<{ section: S }>;
+  },
+): ReactElement;
 export const VirtualizedSectionList: typeof SectionList;
 
-export function Modal(props: ViewProps & { visible?: boolean; transparent?: boolean; onRequestClose?: () => void;
-  onShow?: () => void; onDismiss?: () => void }): ReactElement | null;
-export function DrawerLayoutAndroid(props: ViewProps & { renderNavigationView?: () => ReactNode; drawerWidth?: number;
-  drawerPosition?: 'left' | 'right'; drawerBackgroundColor?: string; drawerLockMode?: 'unlocked' | 'locked-closed' | 'locked-open';
-  onDrawerOpen?: () => void; onDrawerClose?: () => void; ref?: Ref<{ openDrawer(): void; closeDrawer(): void }> }): ReactElement;
+export function Modal(
+  props: ViewProps & {
+    visible?: boolean;
+    transparent?: boolean;
+    onRequestClose?: () => void;
+    onShow?: () => void;
+    onDismiss?: () => void;
+  },
+): ReactElement | null;
+export function DrawerLayoutAndroid(
+  props: ViewProps & {
+    renderNavigationView?: () => ReactNode;
+    drawerWidth?: number;
+    drawerPosition?: 'left' | 'right';
+    drawerBackgroundColor?: string;
+    drawerLockMode?: 'unlocked' | 'locked-closed' | 'locked-open';
+    onDrawerOpen?: () => void;
+    onDrawerClose?: () => void;
+    ref?: Ref<{ openDrawer(): void; closeDrawer(): void }>;
+  },
+): ReactElement;
 export function SafeAreaView(props: ViewProps): ReactElement;
-export function KeyboardAvoidingView(props: ViewProps & { behavior?: 'padding' | 'position' | 'height'; enabled?: boolean;
-  keyboardVerticalOffset?: number; contentContainerStyle?: StyleProp }): ReactElement;
+export function KeyboardAvoidingView(
+  props: ViewProps & {
+    behavior?: 'padding' | 'position' | 'height';
+    enabled?: boolean;
+    keyboardVerticalOffset?: number;
+    contentContainerStyle?: StyleProp;
+  },
+): ReactElement;
 export function InputAccessoryView(props: ViewProps & { backgroundColor?: string }): ReactElement;
 export type StatusBarStyle = 'default' | 'light-content' | 'dark-content';
 export function StatusBar(props: { backgroundColor?: string; barStyle?: StatusBarStyle }): null;
@@ -263,7 +360,10 @@ export namespace StatusBar {
   function setBarStyle(style: StatusBarStyle): void;
 }
 
-export function experimental_LayoutConformance(props: { mode?: 'strict' | 'compatibility'; children?: ReactNode }): ReactNode;
+export function experimental_LayoutConformance(props: {
+  mode?: 'strict' | 'compatibility';
+  children?: ReactNode;
+}): ReactNode;
 export const unstable_NativeView: typeof View;
 export const unstable_NativeText: typeof Text;
 export const unstable_VirtualView: typeof View;
@@ -279,7 +379,10 @@ export interface CollectionProps<T> extends Omit<ViewProps, 'children'> {
 }
 export function unstable_VirtualColumn<T>(props: CollectionProps<T>): ReactElement;
 export function unstable_VirtualRow<T>(props: CollectionProps<T>): ReactElement;
-export function unstable_createVirtualCollectionView(Layout: ComponentType<ViewProps & { spacer?: ReactNode }>, generator?: unknown): typeof unstable_VirtualColumn;
+export function unstable_createVirtualCollectionView(
+  Layout: ComponentType<ViewProps & { spacer?: ReactNode }>,
+  generator?: unknown,
+): typeof unstable_VirtualColumn;
 
 export const StyleSheet: {
   create<T extends Record<string, Style>>(styles: T): T;
@@ -289,11 +392,19 @@ export const StyleSheet: {
   hairlineWidth: number;
 };
 
-export interface DimensionValue { width: number; height: number; scale: number; fontScale: number }
+export interface DimensionValue {
+  width: number;
+  height: number;
+  scale: number;
+  fontScale: number;
+}
 export const Dimensions: {
   get(kind: 'window' | 'screen'): DimensionValue;
   /** Subscribes to Mini Program and browser window resize events. */
-  addEventListener(type: 'change', callback: (value: { window: DimensionValue; screen: DimensionValue }) => void): { remove(): void };
+  addEventListener(
+    type: 'change',
+    callback: (value: { window: DimensionValue; screen: DimensionValue }) => void,
+  ): { remove(): void };
 };
 export function useWindowDimensions(): DimensionValue;
 export const PixelRatio: {
@@ -302,11 +413,20 @@ export const PixelRatio: {
   getPixelSizeForLayoutSize(value: number): number;
   roundToNearestPixel(value: number): number;
 };
-export interface AlertButton { text?: string; onPress?: () => void; style?: 'cancel' | 'default' | 'destructive' }
-export const Alert: { alert(title: string, message?: string, buttons?: AlertButton[], options?: { onDismiss?: () => void }): void };
+export interface AlertButton {
+  text?: string;
+  onPress?: () => void;
+  style?: 'cancel' | 'default' | 'destructive';
+}
+export const Alert: {
+  alert(title: string, message?: string, buttons?: AlertButton[], options?: { onDismiss?: () => void }): void;
+};
 export const Keyboard: {
   dismiss(): void;
-  addListener(type: 'keyboardDidShow' | 'keyboardDidHide' | 'keyboardWillShow' | 'keyboardWillHide', callback: (event?: { endCoordinates: { height: number } }) => void): { remove(): void };
+  addListener(
+    type: 'keyboardDidShow' | 'keyboardDidHide' | 'keyboardWillShow' | 'keyboardWillHide',
+    callback: (event?: { endCoordinates: { height: number } }) => void,
+  ): { remove(): void };
   removeAllListeners(): void;
 };
 export const Appearance: {
@@ -316,10 +436,17 @@ export const Appearance: {
 export function useColorScheme(): 'light' | 'dark';
 export const Vibration: { vibrate(pattern?: number | number[]): void; cancel(): void };
 export const ToastAndroid: {
-  SHORT: 0; LONG: 1;
+  SHORT: 0;
+  LONG: 1;
   show(message: string, duration?: number): void;
   showWithGravity(message: string, duration?: number, gravity?: number): void;
-  showWithGravityAndOffset(message: string, duration?: number, gravity?: number, xOffset?: number, yOffset?: number): void;
+  showWithGravityAndOffset(
+    message: string,
+    duration?: number,
+    gravity?: number,
+    xOffset?: number,
+    yOffset?: number,
+  ): void;
 };
 export const AppState: {
   /** App-level foreground or background state, with or without subscriptions. */
@@ -329,19 +456,36 @@ export const AppState: {
 
 export type EasingFunction = (value: number) => number;
 export const Easing: {
-  linear: EasingFunction; ease: EasingFunction; quad: EasingFunction; cubic: EasingFunction;
-  poly(n: number): EasingFunction; sin: EasingFunction; circle: EasingFunction; exp: EasingFunction;
-  elastic(bounciness?: number): EasingFunction; back(s?: number): EasingFunction; bounce: EasingFunction;
+  linear: EasingFunction;
+  ease: EasingFunction;
+  quad: EasingFunction;
+  cubic: EasingFunction;
+  poly(n: number): EasingFunction;
+  sin: EasingFunction;
+  circle: EasingFunction;
+  exp: EasingFunction;
+  elastic(bounciness?: number): EasingFunction;
+  back(s?: number): EasingFunction;
+  bounce: EasingFunction;
   bezier(x1: number, y1: number, x2: number, y2: number): EasingFunction;
-  in(easing: EasingFunction): EasingFunction; out(easing: EasingFunction): EasingFunction; inOut(easing: EasingFunction): EasingFunction;
-  step0: EasingFunction; step1: EasingFunction;
+  in(easing: EasingFunction): EasingFunction;
+  out(easing: EasingFunction): EasingFunction;
+  inOut(easing: EasingFunction): EasingFunction;
+  step0: EasingFunction;
+  step1: EasingFunction;
 };
 export interface AnimatedNode<T = unknown> {
   addListener(callback: (value: { value: T }) => void): string;
   removeListener(id: string): void;
   removeAllListeners(): void;
   getValue(): T;
-  interpolate(config: { inputRange: number[]; outputRange: unknown[]; extrapolate?: 'extend' | 'clamp' | 'identity'; extrapolateLeft?: 'extend' | 'clamp' | 'identity'; extrapolateRight?: 'extend' | 'clamp' | 'identity' }): AnimatedNode;
+  interpolate(config: {
+    inputRange: number[];
+    outputRange: unknown[];
+    extrapolate?: 'extend' | 'clamp' | 'identity';
+    extrapolateLeft?: 'extend' | 'clamp' | 'identity';
+    extrapolateRight?: 'extend' | 'clamp' | 'identity';
+  }): AnimatedNode;
 }
 export interface AnimatedValueNode extends AnimatedNode<number> {
   setValue(value: number): void;
@@ -353,28 +497,63 @@ export interface AnimatedValueNode extends AnimatedNode<number> {
   resetAnimation(callback?: (value: number) => void): void;
 }
 export interface AnimatedValueXYNode {
-  x: AnimatedValueNode; y: AnimatedValueNode;
+  x: AnimatedValueNode;
+  y: AnimatedValueNode;
   setValue(value: { x?: number; y?: number }): void;
   getLayout(): { left: AnimatedValueNode; top: AnimatedValueNode };
   getTranslateTransform(): [{ translateX: AnimatedValueNode }, { translateY: AnimatedValueNode }];
 }
-export interface CompositeAnimation { start(callback?: (result: { finished: boolean }) => void): void; stop(): void; reset(): void }
-export type AnimatedStyle = Record<string, Style[string] | AnimatedNode | readonly Record<string, string | number | AnimatedNode>[]>;
+export interface CompositeAnimation {
+  start(callback?: (result: { finished: boolean }) => void): void;
+  stop(): void;
+  reset(): void;
+}
+export type AnimatedStyle = Record<
+  string,
+  Style[string] | AnimatedNode | readonly Record<string, string | number | AnimatedNode>[]
+>;
 export type AnimatedStyleProp = AnimatedStyle | false | null | undefined | readonly AnimatedStyleProp[];
 type AnimatedProps<P> = { [K in keyof P]: K extends 'style' ? P[K] | AnimatedStyleProp : P[K] };
-export type TimingConfig = { toValue: number; duration?: number; easing?: EasingFunction; delay?: number; useNativeDriver?: false };
-export type SpringConfig = { toValue: number; stiffness?: number; damping?: number; mass?: number; tension?: number; friction?: number; bounciness?: number; speed?: number; velocity?: number; overshootClamping?: boolean; restDisplacementThreshold?: number; restSpeedThreshold?: number; delay?: number; useNativeDriver?: false };
+export type TimingConfig = {
+  toValue: number;
+  duration?: number;
+  easing?: EasingFunction;
+  delay?: number;
+  useNativeDriver?: false;
+};
+export type SpringConfig = {
+  toValue: number;
+  stiffness?: number;
+  damping?: number;
+  mass?: number;
+  tension?: number;
+  friction?: number;
+  bounciness?: number;
+  speed?: number;
+  velocity?: number;
+  overshootClamping?: boolean;
+  restDisplacementThreshold?: number;
+  restSpeedThreshold?: number;
+  delay?: number;
+  useNativeDriver?: false;
+};
 export const Animated: {
   Value: new (initial: number) => AnimatedValueNode;
   ValueXY: new (initial?: { x?: number; y?: number }) => AnimatedValueXYNode;
   timing(value: AnimatedValueNode, config: TimingConfig): CompositeAnimation;
   spring(value: AnimatedValueNode, config: SpringConfig): CompositeAnimation;
-  decay(value: AnimatedValueNode, config: { velocity: number; deceleration?: number; useNativeDriver?: false }): CompositeAnimation;
+  decay(
+    value: AnimatedValueNode,
+    config: { velocity: number; deceleration?: number; useNativeDriver?: false },
+  ): CompositeAnimation;
   sequence(animations: CompositeAnimation[]): CompositeAnimation;
   parallel(animations: CompositeAnimation[], options?: { stopTogether?: boolean }): CompositeAnimation;
   stagger(time: number, animations: CompositeAnimation[]): CompositeAnimation;
   delay(time: number): CompositeAnimation;
-  loop(animation: CompositeAnimation, options?: { iterations?: number; resetBeforeIteration?: boolean }): CompositeAnimation;
+  loop(
+    animation: CompositeAnimation,
+    options?: { iterations?: number; resetBeforeIteration?: boolean },
+  ): CompositeAnimation;
   add(a: unknown, b: unknown): AnimatedNode;
   subtract(a: unknown, b: unknown): AnimatedNode;
   multiply(a: unknown, b: unknown): AnimatedNode;
@@ -382,7 +561,10 @@ export const Animated: {
   modulo(a: unknown, b: unknown): AnimatedNode;
   /** Adds the input's change since the previous evaluation and clamps the result. */
   diffClamp(input: unknown, min: number, max: number): AnimatedNode<number>;
-  event(mapping: readonly unknown[], config?: { listener?: (...args: unknown[]) => void; useNativeDriver?: boolean }): (...args: unknown[]) => void;
+  event(
+    mapping: readonly unknown[],
+    config?: { listener?: (...args: unknown[]) => void; useNativeDriver?: boolean },
+  ): (...args: unknown[]) => void;
   createAnimatedComponent<P>(component: ComponentType<P>): ComponentType<AnimatedProps<P>>;
   View: ComponentType<AnimatedProps<ViewProps>>;
   Text: ComponentType<AnimatedProps<TextProps>>;
@@ -404,11 +586,25 @@ export const Platform: {
 };
 
 export namespace Image {
-  export function resolveAssetSource(source: ImageSource | readonly ImageSource[] | string | number): ImageSource & { scale: number };
+  export function resolveAssetSource(
+    source: ImageSource | readonly ImageSource[] | string | number,
+  ): ImageSource & { scale: number };
   export function getSize(uri: string): Promise<{ width: number; height: number }>;
-  export function getSize(uri: string, success: (width: number, height: number) => void, failure?: (error: Error) => void): void;
-  export function getSizeWithHeaders(uri: string, headers: Record<string, string>): Promise<{ width: number; height: number }>;
-  export function getSizeWithHeaders(uri: string, headers: Record<string, string>, success: (width: number, height: number) => void, failure?: (error: Error) => void): void;
+  export function getSize(
+    uri: string,
+    success: (width: number, height: number) => void,
+    failure?: (error: Error) => void,
+  ): void;
+  export function getSizeWithHeaders(
+    uri: string,
+    headers: Record<string, string>,
+  ): Promise<{ width: number; height: number }>;
+  export function getSizeWithHeaders(
+    uri: string,
+    headers: Record<string, string>,
+    success: (width: number, height: number) => void,
+    failure?: (error: Error) => void,
+  ): void;
   export function prefetch(uri: string): Promise<boolean>;
   export function queryCache(): Promise<Record<string, unknown>>;
   export function abortPrefetch(): void;
@@ -463,7 +659,11 @@ export const BackHandler: {
   removeEventListener(): void;
 };
 export const InteractionManager: {
-  runAfterInteractions<T>(task: () => T): { then<U>(resolve: (value: T) => U): Promise<U>; done(resolve: (value: T) => unknown): Promise<unknown>; cancel(): void };
+  runAfterInteractions<T>(task: () => T): {
+    then<U>(resolve: (value: T) => U): Promise<U>;
+    done(resolve: (value: T) => unknown): Promise<unknown>;
+    cancel(): void;
+  };
   createInteractionHandle(): number;
   clearInteractionHandle(handle: number): void;
 };
@@ -485,7 +685,10 @@ export const PermissionsAndroid: {
   requestMultiple(permissions: string[]): Promise<Record<string, string>>;
 };
 export const ActionSheetIOS: {
-  showActionSheetWithOptions(options: { options: string[]; title?: string; cancelButtonIndex?: number }, callback: (index: number) => void): void;
+  showActionSheetWithOptions(
+    options: { options: string[]; title?: string; cancelButtonIndex?: number },
+    callback: (index: number) => void,
+  ): void;
 };
 export class NativeEventEmitter {
   addListener(type: string, listener: (...args: unknown[]) => void): { remove(): void };
@@ -500,5 +703,10 @@ export const TurboModuleRegistry: {
 export function requireNativeComponent<T = ViewProps>(name: string): ComponentType<T>;
 export function codegenNativeComponent<T = ViewProps>(name: string): ComponentType<T>;
 export const DevSettings: { addMenuItem(title: string, handler?: () => void): void; reload(): void };
-export const Settings: { get(key: string): null; set(values: Record<string, unknown>): void; watchKeys(keys: string[], callback: () => void): number; clearWatch(id: number): void };
+export const Settings: {
+  get(key: string): null;
+  set(values: Record<string, unknown>): void;
+  watchKeys(keys: string[], callback: () => void): number;
+  clearWatch(id: number): void;
+};
 export function unstable_batchedUpdates<T, A>(callback: (argument: A) => T, argument: A): T;

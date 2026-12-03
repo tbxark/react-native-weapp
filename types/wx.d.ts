@@ -1,8 +1,17 @@
 import type { ReactElement } from 'react';
 import type { NativeEvent, PressEvent, ViewProps } from './index.js';
 
-export type WeappOpenType = 'contact' | 'getPhoneNumber' | 'getUserInfo' | 'chooseAvatar' | 'launchApp' | 'openSetting' | 'share' | 'feedback'
-  | 'getPhoneNumber|agreePrivacyAuthorization' | 'getUserInfo|agreePrivacyAuthorization';
+export type WeappOpenType =
+  | 'contact'
+  | 'getPhoneNumber'
+  | 'getUserInfo'
+  | 'chooseAvatar'
+  | 'launchApp'
+  | 'openSetting'
+  | 'share'
+  | 'feedback'
+  | 'getPhoneNumber|agreePrivacyAuthorization'
+  | 'getUserInfo|agreePrivacyAuthorization';
 export interface PhoneNumberCredential {
   errMsg: string;
   code?: string;
@@ -41,8 +50,12 @@ export interface WeappButtonProps extends ViewProps {
   onError?: (event: NativeEvent<{ errMsg: string; [key: string]: unknown }>) => void;
 }
 export type WeappNativeValue = string | number | boolean | null | readonly WeappNativeValue[] | WeappNativeObject;
-export interface WeappNativeObject { readonly [key: string]: WeappNativeValue | undefined }
-export interface WeappNativeEvent<T = Record<string, unknown>> extends NativeEvent<T> { causedBy?: string }
+export interface WeappNativeObject {
+  readonly [key: string]: WeappNativeValue | undefined;
+}
+export interface WeappNativeEvent<T = Record<string, unknown>> extends NativeEvent<T> {
+  causedBy?: string;
+}
 export interface WeappNativeMapAttributes {
   id?: string;
   longitude: number;
@@ -126,7 +139,9 @@ export interface WeappNativeVideoAttributes {
   'license-url'?: string;
   'preferred-peak-bit-rate'?: number;
 }
-export interface WeappNativeWebViewAttributes { src?: string }
+export interface WeappNativeWebViewAttributes {
+  src?: string;
+}
 export interface WeappNativeMapEvents {
   tap?: (event: WeappNativeEvent<{ latitude?: number; longitude?: number }>) => void;
   markertap?: (event: WeappNativeEvent<{ markerId: number }>) => void;
@@ -168,12 +183,15 @@ export interface WeappNativeWebViewEvents {
   load?: (event: WeappNativeEvent<{ src: string }>) => void;
   error?: (event: WeappNativeEvent<{ url: string; fullUrl: string }>) => void;
 }
-export interface WeappNativeBaseProps extends Omit<ViewProps, 'children'> { children?: never }
-export type WeappNativeProps = WeappNativeBaseProps & (
-  | { type: 'map'; attributes: WeappNativeMapAttributes; events?: WeappNativeMapEvents }
-  | { type: 'video'; attributes?: WeappNativeVideoAttributes; events?: WeappNativeVideoEvents }
-  | { type: 'web-view'; attributes?: WeappNativeWebViewAttributes; events?: WeappNativeWebViewEvents }
-);
+export interface WeappNativeBaseProps extends Omit<ViewProps, 'children'> {
+  children?: never;
+}
+export type WeappNativeProps = WeappNativeBaseProps &
+  (
+    | { type: 'map'; attributes: WeappNativeMapAttributes; events?: WeappNativeMapEvents }
+    | { type: 'video'; attributes?: WeappNativeVideoAttributes; events?: WeappNativeVideoEvents }
+    | { type: 'web-view'; attributes?: WeappNativeWebViewAttributes; events?: WeappNativeWebViewEvents }
+  );
 export function WeappNative(props: WeappNativeProps): ReactElement;
 
 export interface ShareMessageEvent {
@@ -181,13 +199,27 @@ export interface ShareMessageEvent {
   target?: { id?: string; dataset?: Record<string, unknown>; [key: string]: unknown };
   webViewUrl?: string;
 }
-export interface ShareMessageContent { title?: string; path?: string; imageUrl?: string }
-export interface ShareMessageResult extends ShareMessageContent { promise?: Promise<ShareMessageContent> }
-export interface ShareTimelineContent { title?: string; query?: string; imageUrl?: string }
-export interface ShareTimelineResult extends ShareTimelineContent { promise?: Promise<ShareTimelineContent> }
+export interface ShareMessageContent {
+  title?: string;
+  path?: string;
+  imageUrl?: string;
+}
+export interface ShareMessageResult extends ShareMessageContent {
+  promise?: Promise<ShareMessageContent>;
+}
+export interface ShareTimelineContent {
+  title?: string;
+  query?: string;
+  imageUrl?: string;
+}
+export interface ShareTimelineResult extends ShareTimelineContent {
+  promise?: Promise<ShareTimelineContent>;
+}
 export function useShareMessage(content: ShareMessageResult | ((event: ShareMessageEvent) => ShareMessageResult)): void;
 export function useShareTimeline(content: ShareTimelineResult | (() => ShareTimelineResult)): void;
-export interface SubscribeMessageOptions { tmplIds: string[] }
+export interface SubscribeMessageOptions {
+  tmplIds: string[];
+}
 export type SubscribeMessageResult = { errMsg: string; [templateId: string]: string };
 export function requestSubscribeMessage(options: SubscribeMessageOptions): Promise<SubscribeMessageResult>;
 export interface RequestPaymentOptions {
@@ -198,7 +230,9 @@ export interface RequestPaymentOptions {
   paySign: string;
 }
 export function requestPayment(options: RequestPaymentOptions): Promise<{ errMsg: string }>;
-export interface UpdateSubscription { remove(): void }
+export interface UpdateSubscription {
+  remove(): void;
+}
 export interface UpdateManager {
   onCheckForUpdate(listener: (result: { hasUpdate: boolean }) => void): UpdateSubscription;
   onUpdateReady(listener: () => void): UpdateSubscription;
@@ -223,7 +257,9 @@ export const LaunchScene: {
   readonly MINI_PROGRAM_CODE: 1047;
   readonly TIMELINE_SINGLE_PAGE: 1154;
 };
-export interface LoginOptions { timeout?: number }
+export interface LoginOptions {
+  timeout?: number;
+}
 export function WeappButton(props: WeappButtonProps): ReactElement;
 export function login(options?: LoginOptions): Promise<string>;
 export function checkSession(): Promise<void>;

@@ -12,7 +12,7 @@ const constants = {
   deviceName: 'WeChat',
   isDevice: true,
   sessionId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
-  statusBarHeight: wxAvailable && wx.getWindowInfo?.().statusBarHeight || 0,
+  statusBarHeight: (wxAvailable && wx.getWindowInfo?.().statusBarHeight) || 0,
   systemFonts: [],
   debugMode: false,
   nativeAppVersion: expoConfig.version ?? null,

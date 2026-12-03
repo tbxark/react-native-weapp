@@ -23,15 +23,19 @@ test('Web camera host displays an unavailable notice without native lifecycle ev
   const dom = new JSDOM('<div id="root"></div>');
   t.after(() => dom.window.close());
   let events = 0;
-  const host = createElement('camera', { testID: 'camera', attributes: { 'device-position': 'front', flash: 'torch' },
-    events: { initdone: () => events++, error: () => events++, stop: () => events++ } });
+  const host = createElement('camera', {
+    testID: 'camera',
+    attributes: { 'device-position': 'front', flash: 'torch' },
+    events: { initdone: () => events++, error: () => events++, stop: () => events++ },
+  });
   const root = mountDom(host, dom.window.document.querySelector('#root'), { document: dom.window.document });
   t.after(() => root.unmount());
   const element = dom.window.document.querySelector('[data-testid="camera"]');
   assert.equal(element.textContent, '微信相机在 Web 预览不可用');
   assert.equal(element.getAttribute('role'), 'note');
   assert.equal(element.hasAttribute('data-weapp-camera'), true);
-  for (const type of ['initdone', 'error', 'stop']) element.dispatchEvent(new dom.window.Event(type, { bubbles: true }));
+  for (const type of ['initdone', 'error', 'stop'])
+    element.dispatchEvent(new dom.window.Event(type, { bubbles: true }));
   assert.equal(events, 0);
   assert.match(renderToHTML([{ type: 'camera', attributes: {}, children: [] }]), /微信相机在 Web 预览不可用/);
 });
@@ -39,16 +43,25 @@ test('Web camera host displays an unavailable notice without native lifecycle ev
 test('web preview receives the same Expo configuration as the WeChat build', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-expo-web-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'app.json'), JSON.stringify({ expo: { name: 'Expo example', version: '1.2.3', extra: { label: 'shared' } } }));
-  await writeFile(join(cwd, 'App.tsx'), `
+  await writeFile(
+    join(cwd, 'app.json'),
+    JSON.stringify({ expo: { name: 'Expo example', version: '1.2.3', extra: { label: 'shared' } } }),
+  );
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `
     import { Text } from 'react-native';
     import Constants from 'expo-constants';
     export default function App() {
       return <Text testID="config">{Constants.expoConfig.name}:{Constants.nativeAppVersion}:{Constants.expoConfig.extra.label}</Text>;
     }
-  `);
+  `,
+  );
   const configFile = join(cwd, 'weapp.config.mjs');
-  await writeFile(configFile, 'export default { pages: { "pages/index/index": "./App.tsx" }, expoConfig: "app.json", web: true };');
+  await writeFile(
+    configFile,
+    'export default { pages: { "pages/index/index": "./App.tsx" }, expoConfig: "app.json", web: true };',
+  );
   await run(process.execPath, [cli, configFile]);
   const html = await readFile(join(cwd, 'dist-web/index.html'), 'utf8');
   const app = await readFile(join(cwd, 'dist-web/app.js'), 'utf8');
@@ -61,7 +74,9 @@ test('web preview receives the same Expo configuration as the WeChat build', asy
 test('compiled web window dimensions and safe-area frame follow resize events', { timeout: 15000 }, async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-web-resize-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'App.tsx'), `
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `
     import { Dimensions, Text, useWindowDimensions } from 'react-native';
     import { SafeAreaProvider, useSafeAreaFrame } from 'react-native-safe-area-context';
     function Probe() {
@@ -71,9 +86,13 @@ test('compiled web window dimensions and safe-area frame follow resize events', 
       return <Text testID="metrics">{[width, height, scale, frame.width, frame.height, screen.width].join(',')}</Text>;
     }
     export default function App() { return <SafeAreaProvider><Probe /></SafeAreaProvider>; }
-  `);
+  `,
+  );
   const config = join(cwd, 'weapp.config.mjs');
-  await writeFile(config, 'export default { pages: { "pages/index/index": "./App.tsx", "pages/other/index": "./Other.tsx" }, web: true };');
+  await writeFile(
+    config,
+    'export default { pages: { "pages/index/index": "./App.tsx", "pages/other/index": "./Other.tsx" }, web: true };',
+  );
   await writeFile(join(cwd, 'Other.tsx'), 'export default function Other() { return null; }');
   await run(process.execPath, [cli, config]);
 
@@ -114,28 +133,112 @@ test('compiled web window dimensions and safe-area frame follow resize events', 
 
 test('renderToHTML maps host nodes and escapes output', () => {
   const text = (id, value) => ({ id, type: '#text', testID: '', text: value, style: '', hidden: false, children: [] });
-  const html = renderToHTML([{ id: 1, type: 'view', testID: 'root', text: '', style: 'display:flex', hidden: false, children: [
-    text(2, 'A<&"'),
-    { id: 3, type: 'image', testID: 'img', text: '', style: 'width:10px', hidden: false, attributes: { src: '/assets/a.png', mode: 'aspectFit', 'lazy-load': true }, children: [] },
-    { id: 4, type: 'input', testID: 'in', text: '', style: '', hidden: false, attributes: { value: 'a"b', placeholder: 'x<', type: 'digit', maxlength: -1, 'confirm-type': 'search' }, children: [] },
-    { id: 5, type: 'textarea', testID: 'ta', text: '', style: '', hidden: false, attributes: { value: 'many < lines', placeholder: 'p' }, children: [] },
-    { id: 6, type: 'switch', testID: 'sw', text: '', style: '', hidden: false, attributes: { checked: true, color: 'red', disabled: true }, children: [] },
-    { id: 7, type: 'progress', testID: 'p', text: '', style: '', hidden: false, attributes: { percent: 65 }, children: [] },
-    { id: 8, type: 'scroll-view', testID: 'sc', text: '', style: 'height:10px', hidden: false, attributes: { 'scroll-y': true }, children: [text(9, 'inside')] },
-    { id: 10, type: 'view', testID: 'hidden', text: '', style: '', hidden: true, children: [] },
-  ] }], { assetBase: '/cdn' });
-  assert.equal(html, '<div style="display:flex" data-testid="root">A&lt;&amp;"'
-    + '<img src="/cdn/assets/a.png" loading="lazy" style="width:10px;object-fit:contain" data-testid="img">'
-    + '<input value="a&quot;b" placeholder="x&lt;" type="number" enterkeyhint="search" data-testid="in">'
-    + '<textarea placeholder="p" data-testid="ta">many &lt; lines</textarea>'
-    + '<input type="checkbox" role="switch" checked disabled style="accent-color:red" data-testid="sw">'
-    + '<progress max="100" value="65" data-testid="p"></progress>'
-    + '<div style="height:10px;overflow-x:hidden;overflow-y:auto" data-testid="sc">inside</div></div>');
-  const segmented = renderToHTML([{ id: 20, type: 'view', testID: 'segmented', text: '', style: '', hidden: false, segment: true, children: [] }], {
-    segments: new Map([[20, [text(21, 'segment child')]]]),
-  });
+  const html = renderToHTML(
+    [
+      {
+        id: 1,
+        type: 'view',
+        testID: 'root',
+        text: '',
+        style: 'display:flex',
+        hidden: false,
+        children: [
+          text(2, 'A<&"'),
+          {
+            id: 3,
+            type: 'image',
+            testID: 'img',
+            text: '',
+            style: 'width:10px',
+            hidden: false,
+            attributes: { src: '/assets/a.png', mode: 'aspectFit', 'lazy-load': true },
+            children: [],
+          },
+          {
+            id: 4,
+            type: 'input',
+            testID: 'in',
+            text: '',
+            style: '',
+            hidden: false,
+            attributes: { value: 'a"b', placeholder: 'x<', type: 'digit', maxlength: -1, 'confirm-type': 'search' },
+            children: [],
+          },
+          {
+            id: 5,
+            type: 'textarea',
+            testID: 'ta',
+            text: '',
+            style: '',
+            hidden: false,
+            attributes: { value: 'many < lines', placeholder: 'p' },
+            children: [],
+          },
+          {
+            id: 6,
+            type: 'switch',
+            testID: 'sw',
+            text: '',
+            style: '',
+            hidden: false,
+            attributes: { checked: true, color: 'red', disabled: true },
+            children: [],
+          },
+          {
+            id: 7,
+            type: 'progress',
+            testID: 'p',
+            text: '',
+            style: '',
+            hidden: false,
+            attributes: { percent: 65 },
+            children: [],
+          },
+          {
+            id: 8,
+            type: 'scroll-view',
+            testID: 'sc',
+            text: '',
+            style: 'height:10px',
+            hidden: false,
+            attributes: { 'scroll-y': true },
+            children: [text(9, 'inside')],
+          },
+          { id: 10, type: 'view', testID: 'hidden', text: '', style: '', hidden: true, children: [] },
+        ],
+      },
+    ],
+    { assetBase: '/cdn' },
+  );
+  assert.equal(
+    html,
+    '<div style="display:flex" data-testid="root">A&lt;&amp;"' +
+      '<img src="/cdn/assets/a.png" loading="lazy" style="width:10px;object-fit:contain" data-testid="img">' +
+      '<input value="a&quot;b" placeholder="x&lt;" type="number" enterkeyhint="search" data-testid="in">' +
+      '<textarea placeholder="p" data-testid="ta">many &lt; lines</textarea>' +
+      '<input type="checkbox" role="switch" checked disabled style="accent-color:red" data-testid="sw">' +
+      '<progress max="100" value="65" data-testid="p"></progress>' +
+      '<div style="height:10px;overflow-x:hidden;overflow-y:auto" data-testid="sc">inside</div></div>',
+  );
+  const segmented = renderToHTML(
+    [{ id: 20, type: 'view', testID: 'segmented', text: '', style: '', hidden: false, segment: true, children: [] }],
+    {
+      segments: new Map([[20, [text(21, 'segment child')]]]),
+    },
+  );
   assert.equal(segmented, '<div data-testid="segmented">segment child</div>');
-  const pointer = renderToHTML([{ id: 30, type: 'view', testID: 'overlay', text: '', style: 'pointer-events:none', cls: 'rnw-box-none', hidden: false, children: [] }]);
+  const pointer = renderToHTML([
+    {
+      id: 30,
+      type: 'view',
+      testID: 'overlay',
+      text: '',
+      style: 'pointer-events:none',
+      cls: 'rnw-box-none',
+      hidden: false,
+      children: [],
+    },
+  ]);
   assert.equal(pointer, '<div style="pointer-events:none" class="rnw-box-none" data-testid="overlay"></div>');
 });
 
@@ -146,10 +249,17 @@ test('web DateTimePicker uses bounded native inputs and restores controlled valu
   const selections: any[] = [];
   function Probe(): any {
     const [value, setValue] = useState(() => new Date(2025, 4, 10, 9, 8));
-    return (createElement as any)(View, null,
+    return (createElement as any)(
+      View,
+      null,
       (createElement as any)(DateTimePicker, {
-        value, minimumDate: new Date(2025, 0, 1), maximumDate: new Date(2025, 11, 31),
-        onValueChange: (event, next) => { selections.push([event.nativeEvent.timestamp, next]); setValue(next); },
+        value,
+        minimumDate: new Date(2025, 0, 1),
+        maximumDate: new Date(2025, 11, 31),
+        onValueChange: (event, next) => {
+          selections.push([event.nativeEvent.timestamp, next]);
+          setValue(next);
+        },
         onChange: () => assert.fail('onValueChange takes precedence over onChange'),
       }),
       (createElement as any)(DateTimePicker, { mode: 'time', value }),
@@ -189,15 +299,24 @@ test('Web text inputs apply autofocus and imperative focus after the DOM commit'
   for (const multiline of [false, true]) {
     const ref = createRef();
     const events: any[] = [];
-    const screen = mountDom((createElement as any)(View, null,
-      (createElement as any)(TextInput, {
-        ref, multiline, autoFocus: true, defaultValue: 'sample',
-        onFocus: ({ nativeEvent }) => events.push(['focus', nativeEvent.text]),
-        onBlur: ({ nativeEvent }) => events.push(['blur', nativeEvent.text]),
-      }),
-      (createElement as any)(Pressable, { testID: 'blur', onPress: () => (ref.current as any).blur() }),
-      (createElement as any)(Pressable, { testID: 'focus', onPress: () => (ref.current as any).focus() }),
-    ), container, { document });
+    const screen = mountDom(
+      (createElement as any)(
+        View,
+        null,
+        (createElement as any)(TextInput, {
+          ref,
+          multiline,
+          autoFocus: true,
+          defaultValue: 'sample',
+          onFocus: ({ nativeEvent }) => events.push(['focus', nativeEvent.text]),
+          onBlur: ({ nativeEvent }) => events.push(['blur', nativeEvent.text]),
+        }),
+        (createElement as any)(Pressable, { testID: 'blur', onPress: () => (ref.current as any).blur() }),
+        (createElement as any)(Pressable, { testID: 'focus', onPress: () => (ref.current as any).focus() }),
+      ),
+      container,
+      { document },
+    );
 
     const input = container.querySelector('input, textarea');
     await Promise.resolve();
@@ -208,7 +327,11 @@ test('Web text inputs apply autofocus and imperative focus after the DOM commit'
     container.querySelector('[data-testid="focus"]').click();
     await Promise.resolve();
     assert.equal(document.activeElement, input);
-    assert.deepEqual(events, [['focus', 'sample'], ['blur', 'sample'], ['focus', 'sample']]);
+    assert.deepEqual(events, [
+      ['focus', 'sample'],
+      ['blur', 'sample'],
+      ['focus', 'sample'],
+    ]);
     screen.unmount();
   }
 });
@@ -220,13 +343,22 @@ test('Web switches restore the controlled value unless the app updates it', (t) 
   const requests: any[] = [];
   function Probe(): any {
     const [accepted, setAccepted] = useState(false);
-    return (createElement as any)(View, null,
-      (createElement as any)(Switch, { testID: 'rejected', value: false, onValueChange: (value) => requests.push(value) }),
+    return (createElement as any)(
+      View,
+      null,
+      (createElement as any)(Switch, {
+        testID: 'rejected',
+        value: false,
+        onValueChange: (value) => requests.push(value),
+      }),
       (createElement as any)(Switch, { testID: 'accepted', value: accepted, onValueChange: setAccepted }),
     );
   }
   const screen = mountDom((createElement as any)(Probe), container, { document });
-  t.after(() => { screen.unmount(); dom.window.close(); });
+  t.after(() => {
+    screen.unmount();
+    dom.window.close();
+  });
   const [rejected, accepted] = container.querySelectorAll('input');
   rejected.click();
   assert.deepEqual(requests, [true]);
@@ -240,7 +372,9 @@ test('Web switches restore the controlled value unless the app updates it', (t) 
 test('web build runs pages in jsdom with DOM reuse, events, and hash routes', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-web-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'Probe.tsx'), `
+  await writeFile(
+    join(cwd, 'Probe.tsx'),
+    `
     import { useState } from 'react';
     import { View, Text, Pressable } from 'react-native';
     export default function Probe({ query }) {
@@ -255,8 +389,11 @@ test('web build runs pages in jsdom with DOM reuse, events, and hash routes', as
         </Pressable>
       </View>;
     }
-  `);
-  await writeFile(join(cwd, 'Deep.tsx'), `
+  `,
+  );
+  await writeFile(
+    join(cwd, 'Deep.tsx'),
+    `
     import { View, Text, Pressable } from 'react-native';
     import { useState } from 'react';
     export default function Deep() {
@@ -268,7 +405,8 @@ test('web build runs pages in jsdom with DOM reuse, events, and hash routes', as
       for (let index = 0; index < 34; index++) content = <View>{content}</View>;
       return <><View testID="deep-stable"><Text>stable</Text></View>{content}</>;
     }
-  `);
+  `,
+  );
   const config = {
     pages: {
       'pages/home/index': dashboard,
@@ -297,7 +435,8 @@ test('web build runs pages in jsdom with DOM reuse, events, and hash routes', as
     assert.ok(found, `Missing ${testID}`);
     return found;
   };
-  const click = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 }));
+  const click = (el) =>
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 }));
   const spanWith = (value) => [...document.querySelectorAll('span')].find((el) => el.textContent === value);
 
   assert.match(document.body.textContent, /¥2,486/);
@@ -364,30 +503,53 @@ test('web build runs pages in jsdom with DOM reuse, events, and hash routes', as
   await assert.rejects(run(process.execPath, [cli, configFile]));
 });
 
-
 test('web mountDom reports onLayout with offset metrics ResizeObserver and resize', async (t) => {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/' });
   t.after(() => dom.window.close());
   const sizes = { box: { left: 7, top: 9, width: 100, height: 50 } };
-  for (const [property, key] of [['offsetLeft', 'left'], ['offsetTop', 'top'], ['offsetWidth', 'width'], ['offsetHeight', 'height']]) {
+  for (const [property, key] of [
+    ['offsetLeft', 'left'],
+    ['offsetTop', 'top'],
+    ['offsetWidth', 'width'],
+    ['offsetHeight', 'height'],
+  ]) {
     Object.defineProperty(dom.window.HTMLElement.prototype, property, {
       configurable: true,
-      get() { return sizes[this.getAttribute('data-testid')]?.[key] ?? 0; },
+      get() {
+        return sizes[this.getAttribute('data-testid')]?.[key] ?? 0;
+      },
     });
   }
   const calls: any[] = [];
   const observers: any[] = [];
   const previousObserver = globalThis.ResizeObserver;
   globalThis.ResizeObserver = class {
-    callback: any; elements: any;
-    constructor(callback?: any) { this.callback = callback; this.elements = new Set<any>(); observers.push(this); }
-    observe(element) { this.elements.add(element); }
-    unobserve(element) { this.elements.delete(element); }
-    disconnect() { this.elements.clear(); }
+    callback: any;
+    elements: any;
+    constructor(callback?: any) {
+      this.callback = callback;
+      this.elements = new Set<any>();
+      observers.push(this);
+    }
+    observe(element) {
+      this.elements.add(element);
+    }
+    unobserve(element) {
+      this.elements.delete(element);
+    }
+    disconnect() {
+      this.elements.clear();
+    }
   };
-  t.after(() => { globalThis.ResizeObserver = previousObserver; });
+  t.after(() => {
+    globalThis.ResizeObserver = previousObserver;
+  });
 
-  const mounted = mountDom((createElement as any)(View, { testID: 'box', onLayout: (event) => calls.push(event.nativeEvent.layout) }), dom.window.document.getElementById('root'), { document: dom.window.document });
+  const mounted = mountDom(
+    (createElement as any)(View, { testID: 'box', onLayout: (event) => calls.push(event.nativeEvent.layout) }),
+    dom.window.document.getElementById('root'),
+    { document: dom.window.document },
+  );
   await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
   assert.deepEqual(calls, [{ x: 7, y: 9, width: 100, height: 50 }]);
   observers[0].callback([{ target: dom.window.document.querySelector('[data-testid="box"]') }]);
@@ -404,31 +566,61 @@ test('web remeasures a layout descendant after a Suspense ancestor is restored',
   t.after(() => dom.window.close());
   const { document } = dom.window;
   let width = 10;
-  Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return width; } });
+  Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', {
+    configurable: true,
+    get() {
+      return width;
+    },
+  });
   const observers: any[] = [];
   const previousObserver = globalThis.ResizeObserver;
   globalThis.ResizeObserver = class {
-    callback: any; elements: any;
-    constructor(callback?: any) { this.callback = callback; this.elements = new Set<any>(); observers.push(this); }
-    observe(element) { this.elements.add(element); }
-    unobserve(element) { this.elements.delete(element); }
-    disconnect() { this.elements.clear(); }
+    callback: any;
+    elements: any;
+    constructor(callback?: any) {
+      this.callback = callback;
+      this.elements = new Set<any>();
+      observers.push(this);
+    }
+    observe(element) {
+      this.elements.add(element);
+    }
+    unobserve(element) {
+      this.elements.delete(element);
+    }
+    disconnect() {
+      this.elements.clear();
+    }
   };
-  t.after(() => { globalThis.ResizeObserver = previousObserver; });
+  t.after(() => {
+    globalThis.ResizeObserver = previousObserver;
+  });
   const layouts: any[] = [];
   const pending = new Promise(() => {});
   function Content({ suspend }): any {
     if (suspend) throw pending;
-    return (createElement as any)(View, null, (createElement as any)(View, {
-      testID: 'child', onLayout: (event) => layouts.push(event.nativeEvent.layout.width),
-    }));
+    return (createElement as any)(
+      View,
+      null,
+      (createElement as any)(View, {
+        testID: 'child',
+        onLayout: (event) => layouts.push(event.nativeEvent.layout.width),
+      }),
+    );
   }
   function App(): any {
     const [suspend, setSuspend] = useState(false);
-    return (createElement as any)(View, null,
+    return (createElement as any)(
+      View,
+      null,
       (createElement as any)(Pressable, { testID: 'hide', onPress: () => setSuspend(true) }),
       (createElement as any)(Pressable, { testID: 'restore', onPress: () => setSuspend(false) }),
-      (createElement as any)(Suspense, { fallback: (createElement as any)(View, null) }, (createElement as any)(Content, { suspend })));
+      (createElement as any)(
+        Suspense,
+        { fallback: (createElement as any)(View, null) },
+        (createElement as any)(Content, { suspend }),
+      ),
+    );
   }
   const mounted = mountDom((createElement as any)(App), document.getElementById('root'), { document });
   t.after(() => mounted.unmount());
@@ -452,13 +644,25 @@ test('web releases the original press on the document and tracks each pointer', 
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { document, MouseEvent } = dom.window;
   const hits: any[] = [];
-  const mounted = mountDom((createElement as any)(View, null,
-    (createElement as any)(Pressable, {
-      testID: 'a', onLongPress: () => hits.push('a long'), onPress: () => hits.push('a tap'),
-      onPressOut: () => hits.push('a out'),
-    }),
-    (createElement as any)(Pressable, { testID: 'b', onLongPress: () => hits.push('b long'), onPressOut: () => hits.push('b out') })),
-  document.getElementById('root'), { document });
+  const mounted = mountDom(
+    (createElement as any)(
+      View,
+      null,
+      (createElement as any)(Pressable, {
+        testID: 'a',
+        onLongPress: () => hits.push('a long'),
+        onPress: () => hits.push('a tap'),
+        onPressOut: () => hits.push('a out'),
+      }),
+      (createElement as any)(Pressable, {
+        testID: 'b',
+        onLongPress: () => hits.push('b long'),
+        onPressOut: () => hits.push('b out'),
+      }),
+    ),
+    document.getElementById('root'),
+    { document },
+  );
   t.after(() => mounted.unmount());
   const a = document.querySelector('[data-testid="a"]');
   const b = document.querySelector('[data-testid="b"]');
@@ -499,9 +703,15 @@ test('web releases pointers in a detached mount container', (t) => {
   const { document, MouseEvent } = dom.window;
   const container = document.createElement('div');
   const hits: any[] = [];
-  const mounted = mountDom((createElement as any)(Pressable, {
-    testID: 'a', onPressOut: () => hits.push('out'), onLongPress: () => hits.push('long'),
-  }), container, { document });
+  const mounted = mountDom(
+    (createElement as any)(Pressable, {
+      testID: 'a',
+      onPressOut: () => hits.push('out'),
+      onLongPress: () => hits.push('long'),
+    }),
+    container,
+    { document },
+  );
   t.after(() => mounted.unmount());
   const a = container.querySelector('[data-testid="a"]');
   for (const type of ['pointerdown', 'pointerup']) {
@@ -525,8 +735,11 @@ test('web releases a press after pointerEvents changes and cleans up on unmount'
   function App(): any {
     const [blocked, setBlocked] = useState(false);
     return (createElement as any)(Pressable, {
-      testID: 'a', pointerEvents: blocked ? 'none' : 'auto',
-      onPressIn: () => setBlocked(true), onPressOut: () => hits.push('out'), onLongPress: () => hits.push('long'),
+      testID: 'a',
+      pointerEvents: blocked ? 'none' : 'auto',
+      onPressIn: () => setBlocked(true),
+      onPressOut: () => hits.push('out'),
+      onLongPress: () => hits.push('long'),
     });
   }
   const mounted = mountDom((createElement as any)(App), document.getElementById('root'), { document });
@@ -549,7 +762,11 @@ test('web releases a press after pointerEvents changes and cleans up on unmount'
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     const registration = add.mock.calls.find(({ arguments: args }) => args[0] === type && args[2] === true);
     assert.ok(registration);
-    assert.ok(remove.mock.calls.some(({ arguments: args }) => args[0] === type && args[1] === registration.arguments[1] && args[2] === true));
+    assert.ok(
+      remove.mock.calls.some(
+        ({ arguments: args }) => args[0] === type && args[1] === registration.arguments[1] && args[2] === true,
+      ),
+    );
   }
   pointer(outside, 'pointerup', 2);
   t.mock.timers.tick(500);
@@ -564,8 +781,11 @@ test('web releases the surviving ancestor when the original target is removed on
   const hits: any[] = [];
   function App(): any {
     const [shown, setShown] = useState(true);
-    return (createElement as any)(Pressable, { testID: 'outer', onLongPress: () => hits.push('long'), onPressOut: () => hits.push('out') },
-      shown && (createElement as any)(Pressable, { testID: 'inner', onPressIn: () => setShown(false) }));
+    return (createElement as any)(
+      Pressable,
+      { testID: 'outer', onLongPress: () => hits.push('long'), onPressOut: () => hits.push('out') },
+      shown && (createElement as any)(Pressable, { testID: 'inner', onPressIn: () => setShown(false) }),
+    );
   }
   const mounted = mountDom((createElement as any)(App), document.getElementById('root'), { document });
   t.after(() => mounted.unmount());
@@ -584,14 +804,20 @@ test('web releases the surviving ancestor when the original target is removed on
 test('rpx unit applies only to the WeChat bundle', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-unit-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'Unit.tsx'), `
+  await writeFile(
+    join(cwd, 'Unit.tsx'),
+    `
     import { View } from 'react-native';
     export default function Unit() {
       return <View testID="unit-box" style={{ width: 100, height: 20 }} />;
     }
-  `);
+  `,
+  );
   const configFile = join(cwd, 'weapp.config.mjs');
-  await writeFile(configFile, 'export default { pages: { "pages/unit/index": "./Unit.tsx" }, unit: "rpx", web: true };');
+  await writeFile(
+    configFile,
+    'export default { pages: { "pages/unit/index": "./Unit.tsx" }, unit: "rpx", web: true };',
+  );
   await run(process.execPath, [cli, configFile]);
 
   const modules = new Map<any, any>();
@@ -600,14 +826,32 @@ test('rpx unit applies only to the WeChat bundle', async (t) => {
     if (modules.has(path)) return modules.get(path).exports;
     const module = { exports: {} };
     modules.set(path, module);
-    runInNewContext(readFileSync(path, 'utf8'), {
-      module, exports: module.exports, require: (id) => load(resolve(dirname(path), id)),
-      Page: (page) => { definition = page; }, Component: () => {}, console, setTimeout, clearTimeout,
-    }, { filename: path });
+    runInNewContext(
+      readFileSync(path, 'utf8'),
+      {
+        module,
+        exports: module.exports,
+        require: (id) => load(resolve(dirname(path), id)),
+        Page: (page) => {
+          definition = page;
+        },
+        Component: () => {},
+        console,
+        setTimeout,
+        clearTimeout,
+      },
+      { filename: path },
+    );
     return module.exports;
   };
   load(join(cwd, 'dist-weapp/pages/unit/index.js'));
-  const page = { ...definition, data: { tree: [] }, setData(change) { this.first = change; } };
+  const page = {
+    ...definition,
+    data: { tree: [] },
+    setData(change) {
+      this.first = change;
+    },
+  };
   page.onLoad({});
   assert.match(page.first.tree[0].style, /width:200rpx/);
   assert.match(page.first.tree[0].style, /height:40rpx/);
@@ -624,7 +868,9 @@ test('rpx unit applies only to the WeChat bundle', async (t) => {
 test('web FlatList windows DOM cells and reuses nodes while scrolling', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-web-list-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'ListPage.tsx'), `
+  await writeFile(
+    join(cwd, 'ListPage.tsx'),
+    `
     import { FlatList, Text, View } from 'react-native';
     export default function ListPage() {
       const data = Array.from({ length: 500 }, (_, index) => index);
@@ -637,20 +883,28 @@ test('web FlatList windows DOM cells and reuses nodes while scrolling', async (t
         renderItem={({ item }) => <View testID={'cell-' + item} style={{ height: 100 }}><Text>{item}</Text></View>}
       />;
     }
-  `);
+  `,
+  );
   const configFile = join(cwd, 'weapp.config.mjs');
   await writeFile(configFile, 'export default { pages: { "pages/list/index": "./ListPage.tsx" }, web: true };');
   await run(process.execPath, [cli, configFile]);
 
-  const dom = new JSDOM(await readFile(join(cwd, 'dist-web/index.html'), 'utf8'), { runScripts: 'outside-only', url: 'http://localhost/' });
+  const dom = new JSDOM(await readFile(join(cwd, 'dist-web/index.html'), 'utf8'), {
+    runScripts: 'outside-only',
+    url: 'http://localhost/',
+  });
   t.after(() => dom.window.close());
   Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetHeight', {
     configurable: true,
-    get() { return this.getAttribute('data-testid') === 'list' ? 300 : 100; },
+    get() {
+      return this.getAttribute('data-testid') === 'list' ? 300 : 100;
+    },
   });
   Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', {
     configurable: true,
-    get() { return 300; },
+    get() {
+      return 300;
+    },
   });
   dom.window.eval(await readFile(join(cwd, 'dist-web/app.js'), 'utf8'));
   await new Promise<void>((resolve) => queueMicrotask(() => resolve()));

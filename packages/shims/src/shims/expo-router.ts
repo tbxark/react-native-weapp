@@ -89,40 +89,43 @@ function applyTitle(title: any) {
 export function useNavigation() {
   const context = useContext(RouteContext);
   const focus = useContext(FocusContext);
-  return useMemo(() => ({
-    navigate(name: any, params: any) {
-      const href = typeof name === 'string' && params && typeof params === 'object'
-        ? { pathname: name, params }
-        : name;
-      navigation.navigate(href);
-    },
-    push: (href: any) => navigation.push(href),
-    replace: (href: any) => navigation.replace(href),
-    goBack: () => navigation.back(),
-    canGoBack: () => navigation.canGoBack(),
-    setOptions(options: any = {}) {
-      applyTitle(typeof options.headerTitle === 'string' ? options.headerTitle : options.title);
-    },
-    addListener(type: any, callback: any) {
-      if ((type === 'focus' || type === 'blur') && focus) {
-        return focus.subscribe((value: any) => {
-          if ((type === 'focus') === value) callback({ type });
-        });
-      }
-      return () => {};
-    },
-    isFocused: () => (focus ? focus.focused : true),
-    getParent: () => undefined,
-    dispatch() {},
-    getState: () => ({ routes: [{ name: context?.route?.name }], index: 0 }),
-    setParams: (params: any) => context?.setParams?.(params),
-  }), [focus, context]);
+  return useMemo(
+    () => ({
+      navigate(name: any, params: any) {
+        const href =
+          typeof name === 'string' && params && typeof params === 'object' ? { pathname: name, params } : name;
+        navigation.navigate(href);
+      },
+      push: (href: any) => navigation.push(href),
+      replace: (href: any) => navigation.replace(href),
+      goBack: () => navigation.back(),
+      canGoBack: () => navigation.canGoBack(),
+      setOptions(options: any = {}) {
+        applyTitle(typeof options.headerTitle === 'string' ? options.headerTitle : options.title);
+      },
+      addListener(type: any, callback: any) {
+        if ((type === 'focus' || type === 'blur') && focus) {
+          return focus.subscribe((value: any) => {
+            if ((type === 'focus') === value) callback({ type });
+          });
+        }
+        return () => {};
+      },
+      isFocused: () => (focus ? focus.focused : true),
+      getParent: () => undefined,
+      dispatch() {},
+      getState: () => ({ routes: [{ name: context?.route?.name }], index: 0 }),
+      setParams: (params: any) => context?.setParams?.(params),
+    }),
+    [focus, context],
+  );
 }
 
 export function Link({ href, replace, push, asChild, style, children, onPress, ...rest }: any) {
   const press = (event: any) => {
     onPress?.(event);
-    if (event?.defaultPrevented || (typeof event?.isDefaultPrevented === 'function' && event.isDefaultPrevented())) return;
+    if (event?.defaultPrevented || (typeof event?.isDefaultPrevented === 'function' && event.isDefaultPrevented()))
+      return;
     if (replace) navigation.replace(href);
     else if (push) navigation.push(href);
     else navigation.navigate(href);
@@ -131,7 +134,12 @@ export function Link({ href, replace, push, asChild, style, children, onPress, .
     const child = Children.only(children);
     if (isValidElement(child)) {
       const element = child as any;
-      return cloneElement(element, { onPress: (event: any) => { element.props?.onPress?.(event); press(event); } });
+      return cloneElement(element, {
+        onPress: (event: any) => {
+          element.props?.onPress?.(event);
+          press(event);
+        },
+      });
     }
   }
   return createElement(Text, { ...rest, style, onPress: press }, children);
@@ -160,8 +168,9 @@ function collectScreens(children: any) {
 
 function matchScreenOptions(entries: any, name: any, screenOptions: any) {
   const group = name?.split('/')?.[0];
-  const found = entries.find((entry: any) => entry.name === name)
-    ?? (group && /^\(.*\)$/.test(group) ? entries.find((entry: any) => entry.name === group) : undefined);
+  const found =
+    entries.find((entry: any) => entry.name === name) ??
+    (group && /^\(.*\)$/.test(group) ? entries.find((entry: any) => entry.name === group) : undefined);
   return { ...(screenOptions ?? {}), ...(found?.options ?? {}) };
 }
 
@@ -197,21 +206,34 @@ function zeroInsets() {
 }
 
 function DefaultTabBar({ state, descriptors, navigation: nav, screenOptions }: any) {
-  return createElement(View, {
-    style: [{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#ddd' }, screenOptions?.tabBarStyle],
-  }, state.routes.map((route: any, index: any) => {
-    const focused = state.index === index;
-    const options = descriptors[route.key]?.options ?? {};
-    const color = focused ? (screenOptions?.tabBarActiveTintColor ?? '#111') : (screenOptions?.tabBarInactiveTintColor ?? '#888');
-    const label = options.tabBarLabel ?? options.title ?? route.name;
-    return createElement(Pressable, {
-      key: route.key,
-      style: { flex: 1, alignItems: 'center', paddingVertical: 8 },
-      onPress: () => nav.navigate(route.name),
+  return createElement(
+    View,
+    {
+      style: [{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#ddd' }, screenOptions?.tabBarStyle],
     },
-      options.tabBarIcon ? options.tabBarIcon({ focused, color, size: 24 }) : null,
-      createElement(Text, { style: { color, fontWeight: focused ? 'bold' : 'normal', fontSize: 12 } }, typeof label === 'string' ? label : route.name));
-  }));
+    state.routes.map((route: any, index: any) => {
+      const focused = state.index === index;
+      const options = descriptors[route.key]?.options ?? {};
+      const color = focused
+        ? (screenOptions?.tabBarActiveTintColor ?? '#111')
+        : (screenOptions?.tabBarInactiveTintColor ?? '#888');
+      const label = options.tabBarLabel ?? options.title ?? route.name;
+      return createElement(
+        Pressable,
+        {
+          key: route.key,
+          style: { flex: 1, alignItems: 'center', paddingVertical: 8 },
+          onPress: () => nav.navigate(route.name),
+        },
+        options.tabBarIcon ? options.tabBarIcon({ focused, color, size: 24 }) : null,
+        createElement(
+          Text,
+          { style: { color, fontWeight: focused ? 'bold' : 'normal', fontSize: 12 } },
+          typeof label === 'string' ? label : route.name,
+        ),
+      );
+    }),
+  );
 }
 
 export function Tabs({ screenOptions = {}, tabBar, children }: any) {
@@ -234,7 +256,13 @@ export function Tabs({ screenOptions = {}, tabBar, children }: any) {
       .map((route: any) => ({ name: route.name.slice(prefix.length + 1), options: {} }));
   }
   const visible = tabEntries.filter((entry: any) => entry.options?.href !== null);
-  const index = Math.max(0, visible.findIndex((entry: any) => entry.name === routeName.slice(prefix ? prefix.length + 1 : 0) || `${prefix}/${entry.name}` === routeName));
+  const index = Math.max(
+    0,
+    visible.findIndex(
+      (entry: any) =>
+        entry.name === routeName.slice(prefix ? prefix.length + 1 : 0) || `${prefix}/${entry.name}` === routeName,
+    ),
+  );
   const emitter = useMemo(() => {
     const listeners = new Map();
     return {
@@ -305,7 +333,8 @@ export function Tabs({ screenOptions = {}, tabBar, children }: any) {
   };
   const hideNativeBar = manifest.tabBarHidden === true;
   useEffect(() => {
-    if (hideNativeBar && typeof wx !== 'undefined' && typeof wx.hideTabBar === 'function') wx.hideTabBar({ animation: false, fail() {} });
+    if (hideNativeBar && typeof wx !== 'undefined' && typeof wx.hideTabBar === 'function')
+      wx.hideTabBar({ animation: false, fail() {} });
   }, [hideNativeBar]);
   const descriptors: Record<string, any> = {};
   for (const entry of visible) {
@@ -318,13 +347,18 @@ export function Tabs({ screenOptions = {}, tabBar, children }: any) {
       render: () => null,
     };
   }
-  const bar = (manifest.tabs ?? []).length && manifest.tabBarHidden !== true ? null
-    : typeof tabBar === 'function'
-      ? tabBar({ state, descriptors, navigation: nav, emitter, navigateToTab: nav.navigateToTab, insets })
-      : createElement(DefaultTabBar, { state, descriptors, navigation: nav, screenOptions });
-  return createElement(View, { style: { flex: 1 } },
+  const bar =
+    (manifest.tabs ?? []).length && manifest.tabBarHidden !== true
+      ? null
+      : typeof tabBar === 'function'
+        ? tabBar({ state, descriptors, navigation: nav, emitter, navigateToTab: nav.navigateToTab, insets })
+        : createElement(DefaultTabBar, { state, descriptors, navigation: nav, screenOptions });
+  return createElement(
+    View,
+    { style: { flex: 1 } },
     createElement(View, { style: [{ flex: 1 }, screenOptions.sceneStyle] }, createElement(Slot)),
-    bar);
+    bar,
+  );
 }
 
 (Tabs as any).Screen = TabsScreenMarker;

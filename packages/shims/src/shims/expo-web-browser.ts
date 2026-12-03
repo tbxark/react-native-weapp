@@ -18,7 +18,9 @@ export enum WebBrowserPresentationStyle {
 
 function unavailableError(method: string) {
   return Object.assign(
-    new Error(`[react-native-weapp] expo-web-browser.${method} is unavailable: system browser lifecycle and authentication sessions are not supported in WeChat Mini Programs`),
+    new Error(
+      `[react-native-weapp] expo-web-browser.${method} is unavailable: system browser lifecycle and authentication sessions are not supported in WeChat Mini Programs`,
+    ),
     { code: 'ERR_WEB_BROWSER_UNAVAILABLE' },
   );
 }

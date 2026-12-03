@@ -4,13 +4,28 @@ import { parse, useLinkingURL } from 'expo-linking';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
 const Nest = ({ depth, children }: { depth: number; children: ReactNode }) =>
-  depth === 0 ? <>{children}</> : <View><Nest depth={depth - 1}>{children}</Nest></View>;
+  depth === 0 ? (
+    <>{children}</>
+  ) : (
+    <View>
+      <Nest depth={depth - 1}>{children}</Nest>
+    </View>
+  );
 
 const rows = Array.from({ length: 2000 }, (_, index) => ({ id: String(index) }));
 
 function Row({ id, mounted }: { id: string; mounted: Set<string> }) {
-  useEffect(() => { mounted.add(id); return () => { mounted.delete(id); }; }, [id, mounted]);
-  return <View style={styles.row}><Text>{`row ${id}`}</Text></View>;
+  useEffect(() => {
+    mounted.add(id);
+    return () => {
+      mounted.delete(id);
+    };
+  }, [id, mounted]);
+  return (
+    <View style={styles.row}>
+      <Text>{`row ${id}`}</Text>
+    </View>
+  );
 }
 
 export default function Verify() {
@@ -34,14 +49,22 @@ export default function Verify() {
     const id = opacity.addListener(({ value }) => setAnim(value.toFixed(1)));
     Animated.timing(opacity, { toValue: 1, duration: 400, useNativeDriver: false }).start();
     const timer = setInterval(() => setMountedCount(mounted.size), 200);
-    return () => { opacity.removeListener(id); clearInterval(timer); };
+    return () => {
+      opacity.removeListener(id);
+      clearInterval(timer);
+    };
   }, [opacity, mounted]);
 
   return (
     <ScrollView style={{ flex: 1 }} testID="root-scroll">
       <Text testID="status-entry">{`entry:${entryURL ?? 'none'} label:${entryLabel ?? 'none'}`}</Text>
-      <DateTimePicker testID="verify-date" value={date} mode="date" style={styles.button}
-        minimumDate={new Date(2024, 0, 1)} maximumDate={new Date(2026, 11, 31)}
+      <DateTimePicker
+        testID="verify-date"
+        value={date}
+        mode="date"
+        style={styles.button}
+        minimumDate={new Date(2024, 0, 1)}
+        maximumDate={new Date(2026, 11, 31)}
         onValueChange={(_, next) => {
           setDate(next);
           setDateEvent(`selected:${next.getFullYear()}-${next.getMonth() + 1}-${next.getDate()}`);
@@ -51,21 +74,33 @@ export default function Verify() {
       <Text testID="status-date">{dateEvent}</Text>
       <Text testID="status-deep">{`deep:${deep}`}</Text>
       <Nest depth={20}>
-        <Pressable testID="deep-press" onPress={() => setDeep((n) => n + 1)} style={styles.button}><Text testID="deep-label">{`tap deep (20 levels) x${deep}`}</Text></Pressable>
-        <View style={{ width: 90, height: 30, backgroundColor: '#cfe' }} onLayout={(e) => setDeepLayout(`${e.nativeEvent.layout.width}x${e.nativeEvent.layout.height}`)} />
+        <Pressable testID="deep-press" onPress={() => setDeep((n) => n + 1)} style={styles.button}>
+          <Text testID="deep-label">{`tap deep (20 levels) x${deep}`}</Text>
+        </Pressable>
+        <View
+          style={{ width: 90, height: 30, backgroundColor: '#cfe' }}
+          onLayout={(e) => setDeepLayout(`${e.nativeEvent.layout.width}x${e.nativeEvent.layout.height}`)}
+        />
       </Nest>
       <Text testID="status-deep-layout">{`deep-layout:${deepLayout}`}</Text>
 
       <Text testID="status-press">{`inner:${inner} outer:${outer}`}</Text>
       <Pressable testID="outer-press" onPress={() => setOuter((n) => n + 1)} style={styles.button}>
         <Text testID="plain-child">plain child (outer only)</Text>
-        <Pressable testID="inner-press" onPress={() => setInner((n) => n + 1)} style={[styles.button, styles.shadow]}><Text>inner (inner only)</Text></Pressable>
+        <Pressable testID="inner-press" onPress={() => setInner((n) => n + 1)} style={[styles.button, styles.shadow]}>
+          <Text>inner (inner only)</Text>
+        </Pressable>
       </Pressable>
 
-      <View style={{ width: 120, height: 40, backgroundColor: '#fde' }} onLayout={(e) => setLayout(`${e.nativeEvent.layout.width}x${e.nativeEvent.layout.height}`)} />
+      <View
+        style={{ width: 120, height: 40, backgroundColor: '#fde' }}
+        onLayout={(e) => setLayout(`${e.nativeEvent.layout.width}x${e.nativeEvent.layout.height}`)}
+      />
       <Text testID="status-layout">{`layout:${layout}`}</Text>
 
-      <Animated.View style={[styles.box, { opacity }]}><Text>anim</Text></Animated.View>
+      <Animated.View style={[styles.box, { opacity }]}>
+        <Text>anim</Text>
+      </Animated.View>
       <Text testID="status-anim">{`anim:${anim}`}</Text>
 
       <Text testID="status-list">{`mounted:${mountedCount} ends:${ends} viewable:${viewable}`}</Text>
@@ -77,7 +112,13 @@ export default function Verify() {
           renderItem={({ item }) => <Row id={item.id} mounted={mounted} />}
           onEndReachedThreshold={0.5}
           onEndReached={() => setEnds((n) => n + 1)}
-          onViewableItemsChanged={({ viewableItems }) => setViewable(viewableItems.length ? `${viewableItems[0].index}-${viewableItems[viewableItems.length - 1].index}` : 'none')}
+          onViewableItemsChanged={({ viewableItems }) =>
+            setViewable(
+              viewableItems.length
+                ? `${viewableItems[0].index}-${viewableItems[viewableItems.length - 1].index}`
+                : 'none',
+            )
+          }
         />
       </View>
     </ScrollView>

@@ -26,26 +26,40 @@ function loadProject(output?): any {
   const wxMock = {
     resizeListeners: new Set<any>(),
     layoutCalls: [],
-    recordLayout(name, layout): any { (this as any).layoutCalls.push([name, layout]); },
-    onWindowResize(callback) { this.resizeListeners.add(callback); },
-    offWindowResize(callback) { this.resizeListeners.delete(callback); },
+    recordLayout(name, layout): any {
+      (this as any).layoutCalls.push([name, layout]);
+    },
+    onWindowResize(callback) {
+      this.resizeListeners.add(callback);
+    },
+    offWindowResize(callback) {
+      this.resizeListeners.delete(callback);
+    },
   };
 
   function load(path?): any {
     if (modules.has(path)) return modules.get(path).exports;
     const module = { exports: {} };
     modules.set(path, module);
-    runInNewContext(readFileSync(path, 'utf8'), {
-      module,
-      exports: module.exports,
-      require: (id) => load(resolve(dirname(path), id)),
-      Page: (page) => { definition = page; },
-      Component: (component) => { componentDefinition = component; },
-      console,
-      wx: wxMock,
-      setTimeout,
-      clearTimeout,
-    }, { filename: path });
+    runInNewContext(
+      readFileSync(path, 'utf8'),
+      {
+        module,
+        exports: module.exports,
+        require: (id) => load(resolve(dirname(path), id)),
+        Page: (page) => {
+          definition = page;
+        },
+        Component: (component) => {
+          componentDefinition = component;
+        },
+        console,
+        wx: wxMock,
+        setTimeout,
+        clearTimeout,
+      },
+      { filename: path },
+    );
     return module.exports;
   }
 
@@ -85,8 +99,13 @@ function loadProject(output?): any {
       const selectors: any[] = [];
       const instance: any = this;
       return {
-        select(selector) { selectors.push(selector); return this; },
-        boundingClientRect() { return this; },
+        select(selector) {
+          selectors.push(selector);
+          return this;
+        },
+        boundingClientRect() {
+          return this;
+        },
         exec(callback): any {
           queries.push({ instance, selectors: [...selectors] });
           queueMicrotask(() => callback(selectors.map((selector) => (rectFor as any)(selector))));
@@ -157,16 +176,20 @@ function loadProject(output?): any {
 }
 
 function nodes(tree?, instances?): any {
-  const walk = (items, entered = new Set<any>()) => items.flatMap((node) => {
-    const instance = node.segment ? instances?.get(node.id) : undefined;
-    const nested = instance && !entered.has(node.id) ? walk(instance.data.tree, new Set([...entered, node.id])) : [];
-    return [node, ...walk(node.children, entered), ...nested];
-  });
+  const walk = (items, entered = new Set<any>()) =>
+    items.flatMap((node) => {
+      const instance = node.segment ? instances?.get(node.id) : undefined;
+      const nested = instance && !entered.has(node.id) ? walk(instance.data.tree, new Set([...entered, node.id])) : [];
+      return [node, ...walk(node.children, entered), ...nested];
+    });
   return walk(tree);
 }
 
 const getNode = (page, testID) => nodes(page.data.tree, page.weappInstances).find((entry) => entry.testID === testID);
-const allText = (tree, instances) => nodes(tree, instances).map((node) => node.text).join(' ');
+const allText = (tree, instances) =>
+  nodes(tree, instances)
+    .map((node) => node.text)
+    .join(' ');
 
 function dispatch(page?, testID?, type?, detail?): any {
   const node = getNode(page, testID);
@@ -180,7 +203,10 @@ function press(page?, testID?): any {
 
 test('Expo integration lock records the local package dependency closure', async () => {
   const manifest = JSON.parse(await readFile(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'));
-  const lock = await readFile(fileURLToPath(new URL('../examples/expo-integration/pnpm-lock.yaml', import.meta.url)), 'utf8');
+  const lock = await readFile(
+    fileURLToPath(new URL('../examples/expo-integration/pnpm-lock.yaml', import.meta.url)),
+    'utf8',
+  );
   assert.match(lock, /react-native-weapp:\n\s+specifier: file:\.\.\/\.\./);
   const local = lock.match(/^  react-native-weapp@file:\.\.\/\.\.:\n([\s\S]*?)(?=\n  \S)/m)?.[1];
   const snapshot = lock.match(/^  react-native-weapp@file:\.\.\/\.\.\([^\n]*:\n([\s\S]*?)(?=\n  \S)/m)?.[1];
@@ -189,7 +215,11 @@ test('Expo integration lock records the local package dependency closure', async
   for (const [name, version] of Object.entries<string>(manifest.dependencies)) {
     if (name.startsWith('@react-native-weapp/')) continue;
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    assert.match(snapshot, new RegExp(`^\\s+(?:'${escaped}'|${escaped}): ${version.replaceAll('.', '\\.')}(?:\\(|$)`, 'm'), name);
+    assert.match(
+      snapshot,
+      new RegExp(`^\\s+(?:'${escaped}'|${escaped}): ${version.replaceAll('.', '\\.')}(?:\\(|$)`, 'm'),
+      name,
+    );
   }
   assert.match(local, /react: 19\.3\.0/);
   assert.match(local, /hasBin: true/);
@@ -202,15 +232,34 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   const require = createRequire(import.meta.url);
   const original = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   // Packing must not rebuild the shared dist/ while other CLI tests use it.
-  const packed = await run(process.execPath, ['--import', 'tsx', join(root, 'scripts/pack-workspace.ts'), cwd], { cwd: root });
+  const packed = await run(process.execPath, ['--import', 'tsx', join(root, 'scripts/pack-workspace.ts'), cwd], {
+    cwd: root,
+  });
   const archive = packed.stdout.trim();
   assert.equal(dirname(await realpath(archive)), await realpath(cwd));
   const listing = await run('tar', ['-tzf', archive]);
-  const files = new Set<string>(listing.stdout.trim().split('\n').map(file => file.replace(/^package\//, '')));
-  for (const path of ['package.json', 'dist/index.js', 'dist/web.js', 'dist/wx.js', 'dist/cli.js', 'types/index.d.ts', 'types/web.d.ts', 'types/wx.d.ts']) {
+  const files = new Set<string>(
+    listing.stdout
+      .trim()
+      .split('\n')
+      .map((file) => file.replace(/^package\//, '')),
+  );
+  for (const path of [
+    'package.json',
+    'dist/index.js',
+    'dist/web.js',
+    'dist/wx.js',
+    'dist/cli.js',
+    'types/index.d.ts',
+    'types/web.d.ts',
+    'types/wx.d.ts',
+  ]) {
     assert.ok(files.has(path), `Missing packed entry: ${path}`);
   }
-  assert.deepEqual([...files].filter(path => /^(?:src|test|examples|docs)\//.test(path) || path === 'plan.md'), []);
+  assert.deepEqual(
+    [...files].filter((path) => /^(?:src|test|examples|docs)\//.test(path) || path === 'plan.md'),
+    [],
+  );
 
   const modules = join(cwd, 'node_modules');
   await mkdir(modules);
@@ -233,17 +282,25 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
     assert.equal(bundled.version, manifest.dependencies[scoped]);
     assert.ok(manifest.bundledDependencies.includes(scoped));
     for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
-      assert.ok(Object.values<string>(bundled[field] ?? {}).every(range => !range.startsWith('workspace:')), `${scoped} ${field}`);
+      assert.ok(
+        Object.values<string>(bundled[field] ?? {}).every((range) => !range.startsWith('workspace:')),
+        `${scoped} ${field}`,
+      );
     }
   }
   for (const entry of Object.values<{ types: string; default: string }>(manifest.exports)) {
     assert.ok((await readFile(resolve(installed, entry.types), 'utf8')).length);
     assert.ok((await readFile(resolve(installed, entry.default), 'utf8')).length);
   }
-  assert.match(await readFile(resolve(installed, manifest.bin['react-native-weapp']), 'utf8'), /^#!\/usr\/bin\/env node\n/);
+  assert.match(
+    await readFile(resolve(installed, manifest.bin['react-native-weapp']), 'utf8'),
+    /^#!\/usr\/bin\/env node\n/,
+  );
 
   async function packageManifest(name: string, from: NodeRequire) {
-    try { return await realpath(from.resolve(`${name}/package.json`)); } catch (error) {
+    try {
+      return await realpath(from.resolve(`${name}/package.json`));
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
       for (const path of from.resolve.paths(name) ?? []) {
         try {
@@ -258,9 +315,22 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   }
   const rootSources = new Map<string, string>();
   const copies: { name: string; source: string; destination: string }[] = [];
-  for (const name of ['react', 'react-reconciler', 'scheduler', '@types/react', 'csstype', 'rolldown', '@babel/core', 'babel-plugin-react-compiler']) {
-    const from = name === 'scheduler' ? createRequire(require.resolve('react-reconciler/package.json'))
-      : name === 'csstype' ? createRequire(require.resolve('@types/react/package.json')) : require;
+  for (const name of [
+    'react',
+    'react-reconciler',
+    'scheduler',
+    '@types/react',
+    'csstype',
+    'rolldown',
+    '@babel/core',
+    'babel-plugin-react-compiler',
+  ]) {
+    const from =
+      name === 'scheduler'
+        ? createRequire(require.resolve('react-reconciler/package.json'))
+        : name === 'csstype'
+          ? createRequire(require.resolve('@types/react/package.json'))
+          : require;
     const source = await packageManifest(name, from);
     rootSources.set(name, source);
     copies.push({ name, source, destination: join(modules, name) });
@@ -269,9 +339,14 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
     const item = copies[index];
     const pkg = JSON.parse(await readFile(item.source, 'utf8'));
     const localRequire = createRequire(item.source);
-    for (const [name, optional] of [...Object.keys(pkg.dependencies ?? {}).map(name => [name, false] as const), ...Object.keys(pkg.optionalDependencies ?? {}).map(name => [name, true] as const)]) {
+    for (const [name, optional] of [
+      ...Object.keys(pkg.dependencies ?? {}).map((name) => [name, false] as const),
+      ...Object.keys(pkg.optionalDependencies ?? {}).map((name) => [name, true] as const),
+    ]) {
       let source;
-      try { source = await packageManifest(name, localRequire); } catch (error) {
+      try {
+        source = await packageManifest(name, localRequire);
+      } catch (error) {
         if (optional && (error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND') continue;
         throw error;
       }
@@ -279,7 +354,7 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
       if (rootSource === source) continue;
       const destination = rootSource ? join(item.destination, 'node_modules', name) : join(modules, name);
       if (!rootSource) rootSources.set(name, source);
-      if (!copies.some(copy => copy.destination === destination)) copies.push({ name, source, destination });
+      if (!copies.some((copy) => copy.destination === destination)) copies.push({ name, source, destination });
     }
   }
   for (const { name, source, destination } of copies) {
@@ -331,11 +406,16 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
     await assert.rejects(wx.requestSubscribeMessage({ tmplIds: ['not-a-real-template'] }), /wx.requestSubscribeMessage is unavailable/);
     console.log(JSON.stringify({ paths, exports: [Object.keys(rn).length, Object.keys(wx).length, Object.keys(web).length] }));
   `;
-  const smoke = await run(process.execPath, ['--input-type=module', '--eval', probe], { cwd, env: { ...process.env, NODE_PATH: '' } });
+  const smoke = await run(process.execPath, ['--input-type=module', '--eval', probe], {
+    cwd,
+    env: { ...process.env, NODE_PATH: '' },
+  });
   assert.equal(JSON.parse(smoke.stdout).paths.length, 6);
 
   const consumer = join(cwd, 'consumer.tsx');
-  await writeFile(consumer, `
+  await writeFile(
+    consumer,
+    `
     import { Platform, View, type WeappBuildConfig } from 'react-native-weapp';
     import { WeappButton, WeappNative, useShareMessage, type RequestPaymentOptions } from 'react-native-weapp/wx';
     import { renderToHTML } from 'react-native-weapp/web';
@@ -346,10 +426,33 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
       return <View><WeappButton title="Share" openType="share" onGetPhoneNumber={event => { const code: string | undefined = event.nativeEvent.code; void code; }} /><WeappNative type="map" attributes={{ latitude: 1, longitude: 2 }} events={{ markertap: event => event.nativeEvent.markerId.toFixed() }} /></View>;
     }
     void [config, payment, Screen, renderToHTML([])];
-  `);
-  await run(process.execPath, [require.resolve('typescript/lib/tsc.js'), '--noEmit', '--strict', '--module', 'NodeNext', '--lib', 'ES2022,DOM', '--jsx', 'react-jsx', '--ignoreConfig', '--types', 'react', '--typeRoots', join(modules, '@types'), consumer], { cwd });
+  `,
+  );
+  await run(
+    process.execPath,
+    [
+      require.resolve('typescript/lib/tsc.js'),
+      '--noEmit',
+      '--strict',
+      '--module',
+      'NodeNext',
+      '--lib',
+      'ES2022,DOM',
+      '--jsx',
+      'react-jsx',
+      '--ignoreConfig',
+      '--types',
+      'react',
+      '--typeRoots',
+      join(modules, '@types'),
+      consumer,
+    ],
+    { cwd },
+  );
 
-  await writeFile(join(cwd, 'App.tsx'), `
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `
     import { useState } from 'react';
     import { Platform, Pressable, Text, View } from 'react-native';
     import PlatformDeep from 'react-native/Libraries/Utilities/Platform';
@@ -369,10 +472,17 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
       for (let depth = 0; depth < ${templateDepth + 3}; depth++) tree = <View>{tree}</View>;
       return tree;
     }
-  `);
+  `,
+  );
   const config = join(cwd, 'weapp.config.mjs');
-  await writeFile(config, `export default { pages: { 'pages/index/index': './App.tsx' }, share: { message: true }, web: true, reactCompiler: true };`);
-  const build = await run(process.execPath, [resolve(installed, manifest.bin['react-native-weapp']), config], { cwd, env: { ...process.env, NODE_PATH: '' } });
+  await writeFile(
+    config,
+    `export default { pages: { 'pages/index/index': './App.tsx' }, share: { message: true }, web: true, reactCompiler: true };`,
+  );
+  const build = await run(process.execPath, [resolve(installed, manifest.bin['react-native-weapp']), config], {
+    cwd,
+    env: { ...process.env, NODE_PATH: '' },
+  });
   assert.match(build.stdout, /WeChat Mini Program built at/);
   assert.match(build.stdout, /Web build at/);
   assert.ok((await readFile(join(cwd, 'dist-web/index.html'), 'utf8')).includes('<script'));
@@ -383,10 +493,16 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   assert.equal(getNode(page, 'packed-share').attributes['open-type'], 'share');
   assert.equal(getNode(page, 'packed-map').attributes.id, 'packed-native-map');
   assert.match(await readFile(join(output, 'templates/node.wxml'), 'utf8'), /<map\s/);
-  assert.deepEqual(structuredClone(page.onShareAppMessage({ from: 'menu' })), { title: 'Packed 0', path: '/pages/index/index' });
+  assert.deepEqual(structuredClone(page.onShareAppMessage({ from: 'menu' })), {
+    title: 'Packed 0',
+    path: '/pages/index/index',
+  });
   press(page, 'packed-increment');
   assert.ok(allText(page.data.tree, instances).includes('weapp:true:1'));
-  assert.deepEqual(structuredClone(page.onShareAppMessage({ from: 'button' })), { title: 'Packed 1', path: '/pages/index/index' });
+  assert.deepEqual(structuredClone(page.onShareAppMessage({ from: 'button' })), {
+    title: 'Packed 1',
+    path: '/pages/index/index',
+  });
   page.onUnload();
   assert.equal(page.weappShareHandlers.message.size, 0);
 });
@@ -395,7 +511,9 @@ test('CLI builds the shared dashboard and a second page with incremental updates
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-test-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
 
-  await writeFile(join(cwd, 'Details.tsx'), `
+  await writeFile(
+    join(cwd, 'Details.tsx'),
+    `
     import { View, Text, Pressable, Platform } from 'react-native';
     import { useState } from 'react';
     export default function Details({ query }) {
@@ -406,7 +524,8 @@ test('CLI builds the shared dashboard and a second page with incremental updates
         <Pressable testID="activate" onPress={(event) => setActive(event.nativeEvent.pageX === 10)}><Text>{active ? 'Active' : 'Idle'}</Text></Pressable>
       </View>;
     }
-  `);
+  `,
+  );
   const configFile = join(cwd, 'weapp.config.mjs');
   const config = {
     pages: { 'pages/home/index': dashboard, 'pages/details/index': './Details.tsx' },
@@ -416,7 +535,8 @@ test('CLI builds the shared dashboard and a second page with incremental updates
   await run(process.execPath, [cli, configFile]);
   const output = join(cwd, 'dist-weapp');
   assert.deepEqual(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')), {
-    pages: ['pages/home/index', 'pages/details/index'], window: config.window,
+    pages: ['pages/home/index', 'pages/details/index'],
+    window: config.window,
   });
   assert.match(await readFile(join(output, 'templates/node.wxml'), 'utf8'), /<scroll-view[^>]+scroll-y=/);
 
@@ -456,7 +576,10 @@ test('CLI builds the shared dashboard and a second page with incremental updates
   await run(process.execPath, [cli, configFile]);
   await writeFile(configFile, 'export default { pages: { "pages/index/index": "./Missing.tsx" } };');
   await assert.rejects(run(process.execPath, [cli, configFile]));
-  assert.deepEqual(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).pages, ['pages/home/index', 'pages/details/index']);
+  assert.deepEqual(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')).pages, [
+    'pages/home/index',
+    'pages/details/index',
+  ]);
 });
 
 test('the core components compile and respond to WeChat host events', async (t) => {
@@ -523,10 +646,17 @@ test('renderer serialization reuses clean subtree snapshots', () => {
   const writes: any[] = [];
   function Changing(): any {
     const [value, setValue] = useState('one');
-    return (createElement as any)('view', { testID: 'changing', events: { tap: () => setValue('two') } }, (createElement as any)('text', {}, value));
+    return (createElement as any)(
+      'view',
+      { testID: 'changing', events: { tap: () => setValue('two') } },
+      (createElement as any)('text', {}, value),
+    );
   }
   const fixed = (name) => (createElement as any)('view', { testID: name }, (createElement as any)('text', {}, name));
-  const root = mount((createElement as any)(Fragment, null, (createElement as any)(Changing), fixed('left'), fixed('right')), (tree) => writes.push(tree));
+  const root = mount(
+    (createElement as any)(Fragment, null, (createElement as any)(Changing), fixed('left'), fixed('right')),
+    (tree) => writes.push(tree),
+  );
   assert.equal(writes.length, 1);
   root.dispatch(writes[0][0].id, { type: 'tap' });
   assert.equal(writes.length, 2);
@@ -540,9 +670,26 @@ test('renderer serialization reuses clean subtree snapshots', () => {
 test('synthetic events expose RN methods and press coordinates', () => {
   const writes: any[] = [];
   let captured;
-  const root = mount((createElement as any)(Pressable, { testID: 'press', onPress: (event) => { captured = event; } }, 'Tap'), (tree) => writes.push(tree));
+  const root = mount(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'press',
+        onPress: (event) => {
+          captured = event;
+        },
+      },
+      'Tap',
+    ),
+    (tree) => writes.push(tree),
+  );
   const node = writes[0][0];
-  root.dispatch(node.id, { type: 'tap', detail: { x: 7, y: 9 }, timeStamp: 2, currentTarget: { dataset: { nodeId: String(node.id) } } });
+  root.dispatch(node.id, {
+    type: 'tap',
+    detail: { x: 7, y: 9 },
+    timeStamp: 2,
+    currentTarget: { dataset: { nodeId: String(node.id) } },
+  });
   assert.equal(captured.nativeEvent.pageX, 7);
   assert.equal(captured.nativeEvent.pageY, 9);
   assert.equal(captured.target, String(node.id));
@@ -563,7 +710,9 @@ test('synthetic events expose RN methods and press coordinates', () => {
 test('children diffs stay small and event entries survive keyed moves', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-diff-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'List.tsx'), `
+  await writeFile(
+    join(cwd, 'List.tsx'),
+    `
     import { View, Text, Pressable, TextInput } from 'react-native';
     import { useState } from 'react';
     const initial = ['a', 'b', 'c'];
@@ -586,13 +735,17 @@ test('children diffs stay small and event entries survive keyed moves', async (t
         {extra ? <Pressable key="extra" testID="item-extra" onPress={() => record('extra')}><Text>extra</Text></Pressable> : null}
       </View>;
     }
-  `);
+  `,
+  );
   const configFile = join(cwd, 'weapp.config.mjs');
   await writeFile(configFile, 'export default { pages: { "pages/list/index": "./List.tsx" } };');
   await run(process.execPath, [cli, configFile]);
   const output = join(cwd, 'dist-weapp');
   const wxml = await readFile(join(output, 'templates/node.wxml'), 'utf8');
-  assert.match(await readFile(join(output, 'pages/list/index.wxml'), 'utf8'), /<import src="\/templates\/node\.wxml" \/>/);
+  assert.match(
+    await readFile(join(output, 'pages/list/index.wxml'), 'utf8'),
+    /<import src="\/templates\/node\.wxml" \/>/,
+  );
   assert.match(wxml, /bindtap=/);
   assert.match(wxml, /bindinput=/);
   assert.doesNotMatch(wxml, /catchtap=/);
@@ -623,10 +776,14 @@ test('children diffs stay small and event entries survive keyed moves', async (t
   const fresh = load('pages/list/index', { final: '1' });
   assert.deepEqual(stripIds(page.data.tree), stripIds(fresh.page.data.tree));
 
-  const bubble = (testID, type, timeStamp, target = testID) => page.onWeappEvent({
-    type, target: { dataset: { nodeId: String(getNode(page, target).id) } },
-    currentTarget: { dataset: { nodeId: String(getNode(page, testID).id) } }, detail: {}, timeStamp,
-  });
+  const bubble = (testID, type, timeStamp, target = testID) =>
+    page.onWeappEvent({
+      type,
+      target: { dataset: { nodeId: String(getNode(page, target).id) } },
+      currentTarget: { dataset: { nodeId: String(getNode(page, testID).id) } },
+      detail: {},
+      timeStamp,
+    });
   bubble('inner', 'tap', 42);
   bubble('outer', 'tap', 42, 'inner');
   assert.equal(getNode(page, 'hits').children[0].text, 'inner');
@@ -643,7 +800,12 @@ test('children diffs stay small and event entries survive keyed moves', async (t
   press(page, 'item-d');
   assert.match(allText([getNode(page, 'hits')], page.weappInstances), /d/);
   const patchCount = patches.length;
-  page.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: String(removedId) } }, detail: {}, timeStamp: 1 });
+  page.onWeappEvent({
+    type: 'tap',
+    currentTarget: { dataset: { nodeId: String(removedId) } },
+    detail: {},
+    timeStamp: 1,
+  });
   assert.equal(patches.length, patchCount);
   assert.doesNotMatch(allText([getNode(page, 'hits')], page.weappInstances), /(?:^|,)b(?:,|$)/);
   page.onUnload();
@@ -651,16 +813,23 @@ test('children diffs stay small and event entries survive keyed moves', async (t
 });
 
 test('renderer publishes stable segments and collapses text boundaries', () => {
-  const wrap = (count, child) => Array.from({ length: count }).reduce((current) => (createElement as any)('view', {}, current), child);
+  const wrap = (count, child) =>
+    Array.from({ length: count }).reduce((current) => (createElement as any)('view', {}, current), child);
   const writes: any[] = [];
   const capture = (tree, segments) => writes.push({ tree, segments: new Map(segments) });
 
   function OutsideControl(): any {
     const [value, setValue] = useState(0);
-    return (createElement as any)('view', { testID: 'outside', events: { tap: () => setValue(1) } }, (createElement as any)('text', {}, String(value)));
+    return (createElement as any)(
+      'view',
+      { testID: 'outside', events: { tap: () => setValue(1) } },
+      (createElement as any)('text', {}, String(value)),
+    );
   }
   function StableOutside(): any {
-    return (createElement as any)(Fragment, null,
+    return (createElement as any)(
+      Fragment,
+      null,
       wrap(15, (createElement as any)('view', { testID: 'boundary' }, (createElement as any)('text', {}, 'deep'))),
       (createElement as any)(OutsideControl),
     );
@@ -677,30 +846,52 @@ test('renderer publishes stable segments and collapses text boundaries', () => {
   writes.length = 0;
   function Removable(): any {
     const [shown, setShown] = useState(true);
-    return (createElement as any)(Fragment, null,
+    return (createElement as any)(
+      Fragment,
+      null,
       (createElement as any)('view', { testID: 'toggle-remove', events: { tap: () => setShown(false) } }),
-      shown ? wrap(15, (createElement as any)('view', { testID: 'removed-boundary' }, (createElement as any)('text', {}, 'deep'))) : null,
+      shown
+        ? wrap(
+            15,
+            (createElement as any)('view', { testID: 'removed-boundary' }, (createElement as any)('text', {}, 'deep')),
+          )
+        : null,
     );
   }
   root = mount((createElement as any)(Removable), capture);
   const removedBoundary = nodes(writes[0].tree).find((node) => node.testID === 'removed-boundary');
   assert.ok(writes[0].segments.has(removedBoundary.id));
-  root.dispatch(nodes(writes[0].tree).find((node) => node.testID === 'toggle-remove').id, { type: 'tap', timeStamp: 2 });
+  root.dispatch(nodes(writes[0].tree).find((node) => node.testID === 'toggle-remove').id, {
+    type: 'tap',
+    timeStamp: 2,
+  });
   assert.ok(!writes[1].segments.has(removedBoundary.id));
   root.unmount();
 
   writes.length = 0;
   function Emptying(): any {
     const [empty, setEmpty] = useState(false);
-    return (createElement as any)(Fragment, null,
-      wrap(15, (createElement as any)('view', { testID: 'emptying-boundary' }, empty ? null : (createElement as any)('text', {}, 'deep'))),
+    return (createElement as any)(
+      Fragment,
+      null,
+      wrap(
+        15,
+        (createElement as any)(
+          'view',
+          { testID: 'emptying-boundary' },
+          empty ? null : (createElement as any)('text', {}, 'deep'),
+        ),
+      ),
       (createElement as any)('view', { testID: 'empty-control', events: { tap: () => setEmpty(true) } }),
     );
   }
   root = mount((createElement as any)(Emptying), capture);
   const emptyingBoundary = nodes(writes[0].tree).find((node) => node.testID === 'emptying-boundary');
   assert.ok(writes[0].segments.has(emptyingBoundary.id));
-  root.dispatch(nodes(writes[0].tree).find((node) => node.testID === 'empty-control').id, { type: 'tap', timeStamp: 4 });
+  root.dispatch(nodes(writes[0].tree).find((node) => node.testID === 'empty-control').id, {
+    type: 'tap',
+    timeStamp: 4,
+  });
   const emptiedBoundary = nodes(writes[1].tree).find((node) => node.testID === 'emptying-boundary');
   assert.equal(emptiedBoundary.segment, undefined);
   assert.ok(!writes[1].segments.has(emptyingBoundary.id));
@@ -709,8 +900,23 @@ test('renderer publishes stable segments and collapses text boundaries', () => {
   writes.length = 0;
   function Moving(): any {
     const [reverse, setReverse] = useState(false);
-    const deep = useMemo(() => (createElement as any)('view', { key: 'deep' }, wrap(14, (createElement as any)('view', { testID: 'moved-boundary' }, (createElement as any)('text', {}, 'deep')))), []);
-    const control = (createElement as any)('view', { key: 'control', testID: 'move', events: { tap: () => setReverse(true) } });
+    const deep = useMemo(
+      () =>
+        (createElement as any)(
+          'view',
+          { key: 'deep' },
+          wrap(
+            14,
+            (createElement as any)('view', { testID: 'moved-boundary' }, (createElement as any)('text', {}, 'deep')),
+          ),
+        ),
+      [],
+    );
+    const control = (createElement as any)('view', {
+      key: 'control',
+      testID: 'move',
+      events: { tap: () => setReverse(true) },
+    });
     return (createElement as any)(Fragment, null, ...(reverse ? [control, deep] : [deep, control]));
   }
   root = mount((createElement as any)(Moving), capture);
@@ -721,7 +927,17 @@ test('renderer publishes stable segments and collapses text boundaries', () => {
   root.unmount();
 
   writes.length = 0;
-  root = mount(wrap(15, (createElement as any)('text', { testID: 'text-boundary' }, (createElement as any)('text', {}, 'hello ', 'world'))), capture);
+  root = mount(
+    wrap(
+      15,
+      (createElement as any)(
+        'text',
+        { testID: 'text-boundary' },
+        (createElement as any)('text', {}, 'hello ', 'world'),
+      ),
+    ),
+    capture,
+  );
   const textBoundary = nodes(writes[0].tree).find((node) => node.testID === 'text-boundary');
   assert.ok(!textBoundary.segment);
   assert.equal(textBoundary.children.length, 1);
@@ -737,7 +953,12 @@ test('collapsed text boundaries exclude Suspense-hidden subtrees and restore the
     await t.test(nested ? 'hidden text ancestor' : 'hidden text node', async (subtest) => {
       let resolvePending;
       let ready = false;
-      const pending = new Promise<void>((resolve) => { resolvePending = () => { ready = true; resolve(); }; });
+      const pending = new Promise<void>((resolve) => {
+        resolvePending = () => {
+          ready = true;
+          resolve();
+        };
+      });
       let tree;
       let notifyRecovery;
       function Content({ suspended }): any {
@@ -746,17 +967,32 @@ test('collapsed text boundaries exclude Suspense-hidden subtrees and restore the
       }
       function App(): any {
         const [suspended, setSuspended] = useState(false);
-        let boundary = (createElement as any)('text', { testID: 'text-boundary' }, 'before',
-          (createElement as any)(Suspense, { fallback: (createElement as any)('text', null, 'loading') },
-            (createElement as any)(Content, { suspended })), 'after');
+        let boundary = (createElement as any)(
+          'text',
+          { testID: 'text-boundary' },
+          'before',
+          (createElement as any)(
+            Suspense,
+            { fallback: (createElement as any)('text', null, 'loading') },
+            (createElement as any)(Content, { suspended }),
+          ),
+          'after',
+        );
         for (let index = 1; index < templateDepth; index++) boundary = (createElement as any)('view', null, boundary);
-        return (createElement as any)(Fragment, null,
+        return (createElement as any)(
+          Fragment,
+          null,
           (createElement as any)('view', { testID: 'toggle', events: { tap: () => setSuspended((value) => !value) } }),
-          boundary);
+          boundary,
+        );
       }
       const root = mount((createElement as any)(App), (next) => {
         tree = next;
-        if (ready && nodes(tree).find((node) => node.testID === 'text-boundary')?.children[0]?.text === 'beforeoldafter') notifyRecovery?.();
+        if (
+          ready &&
+          nodes(tree).find((node) => node.testID === 'text-boundary')?.children[0]?.text === 'beforeoldafter'
+        )
+          notifyRecovery?.();
       });
       subtest.after(() => root.unmount());
       const text = () => nodes(tree).find((node) => node.testID === 'text-boundary').children[0].text;
@@ -766,7 +1002,10 @@ test('collapsed text boundaries exclude Suspense-hidden subtrees and restore the
       assert.equal(text(), 'beforeloadingafter');
       await new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Suspense retry did not restore the text')), 2000);
-        notifyRecovery = () => { clearTimeout(timeout); resolve(); };
+        notifyRecovery = () => {
+          clearTimeout(timeout);
+          resolve();
+        };
         resolvePending();
       });
       assert.equal(text(), 'beforeoldafter');
@@ -777,7 +1016,9 @@ test('collapsed text boundaries exclude Suspense-hidden subtrees and restore the
 test('deep trees are split into self-recursive segments with late-attach ordering', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-deep-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'Deep.tsx'), `
+  await writeFile(
+    join(cwd, 'Deep.tsx'),
+    `
     import { View, Text, Pressable } from 'react-native';
     import { useState } from 'react';
     export default function Deep() {
@@ -794,19 +1035,36 @@ test('deep trees are split into self-recursive segments with late-attach orderin
         {content}
       </>;
     }
-  `);
+  `,
+  );
   const configFile = join(cwd, 'weapp.config.mjs');
   await writeFile(configFile, 'export default { pages: { "pages/deep/index": "./Deep.tsx" } };');
   await run(process.execPath, [cli, configFile]);
   const output = join(cwd, 'dist-weapp');
   assert.match(await readFile(join(output, 'templates/node.wxml'), 'utf8'), /<rn-segment/);
-  assert.match(await readFile(join(output, 'pages/deep/index.wxml'), 'utf8'), /<import src="\/templates\/node\.wxml" \/>/);
+  assert.match(
+    await readFile(join(output, 'pages/deep/index.wxml'), 'utf8'),
+    /<import src="\/templates\/node\.wxml" \/>/,
+  );
   assert.equal(JSON.parse(await readFile(join(output, 'components/rn-segment/index.json'), 'utf8')).component, true);
-  assert.equal(JSON.parse(await readFile(join(output, 'components/rn-segment/index.json'), 'utf8')).usingComponents['rn-segment'], '/components/rn-segment/index');
-  assert.equal(JSON.parse(await readFile(join(output, 'pages/deep/index.json'), 'utf8')).usingComponents['rn-segment'], '/components/rn-segment/index');
+  assert.equal(
+    JSON.parse(await readFile(join(output, 'components/rn-segment/index.json'), 'utf8')).usingComponents['rn-segment'],
+    '/components/rn-segment/index',
+  );
+  assert.equal(
+    JSON.parse(await readFile(join(output, 'pages/deep/index.json'), 'utf8')).usingComponents['rn-segment'],
+    '/components/rn-segment/index',
+  );
   const chunks = await readdir(join(output, 'chunks'));
   assert.equal(chunks.filter((name) => name.startsWith('segments-')).length, 1);
-  const segmentChunk = await readFile(join(output, 'chunks', chunks.find((name) => name.startsWith('segments-'))!), 'utf8');
+  const segmentChunk = await readFile(
+    join(
+      output,
+      'chunks',
+      chunks.find((name) => name.startsWith('segments-'))!,
+    ),
+    'utf8',
+  );
   assert.match(segmentChunk, /virtualHost/);
   assert.match(segmentChunk, /styleIsolation/);
   for (const file of ['pages/deep/index.js', 'components/rn-segment/index.js']) {
@@ -818,20 +1076,38 @@ test('deep trees are split into self-recursive segments with late-attach orderin
   assert.ok(instances.size >= 2);
   assert.equal(getNode(page, 'deep-counter').children[0].text, '0');
   const deepPress = getNode(page, 'deep-press');
-  const owner = [...instances.values()].find((instance) => nodes(instance.data.tree).some((node) => node.id === deepPress.id));
+  const owner = [...instances.values()].find((instance) =>
+    nodes(instance.data.tree).some((node) => node.id === deepPress.id),
+  );
   assert.ok(owner, 'deep press should be owned by a segment instance');
   const rootPatchCount = patches.length;
   const instancePatchCounts = new Map([...instances.values()].map((instance) => [instance, instance.patches.length]));
-  owner.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: String(deepPress.id) } }, detail: { x: 1, y: 1 }, timeStamp: 61 });
+  owner.onWeappEvent({
+    type: 'tap',
+    currentTarget: { dataset: { nodeId: String(deepPress.id) } },
+    detail: { x: 1, y: 1 },
+    timeStamp: 61,
+  });
   assert.equal(getNode(page, 'deep-counter').children[0].text, '1');
   assert.equal(patches.length, rootPatchCount);
-  const newInstancePatches = [...instances.values()].flatMap((instance) => instance.patches.slice(instancePatchCounts.get(instance) ?? 0));
+  const newInstancePatches = [...instances.values()].flatMap((instance) =>
+    instance.patches.slice(instancePatchCounts.get(instance) ?? 0),
+  );
   assert.ok(newInstancePatches.length > 0);
-  assert.ok(newInstancePatches.every((patch) => Object.keys(patch).every((path) => path !== 'tree' && !/(?:^|\.)children$/.test(path))));
+  assert.ok(
+    newInstancePatches.every((patch) =>
+      Object.keys(patch).every((path) => path !== 'tree' && !/(?:^|\.)children$/.test(path)),
+    ),
+  );
   assert.ok(newInstancePatches.some((patch) => Object.keys(patch).some((path) => path.endsWith('.text'))));
   const instancePatchesAfterUnmount = owner.patches.length;
   page.onUnload();
-  owner.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: String(deepPress.id) } }, detail: {}, timeStamp: 62 });
+  owner.onWeappEvent({
+    type: 'tap',
+    currentTarget: { dataset: { nodeId: String(deepPress.id) } },
+    detail: {},
+    timeStamp: 62,
+  });
   assert.equal(owner.patches.length, instancePatchesAfterUnmount);
   assert.equal(patches.length, rootPatchCount);
 
@@ -848,7 +1124,9 @@ test('deep trees are split into self-recursive segments with late-attach orderin
 test('weapp runtime measures onLayout through page and segment selector queries', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-layout-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'LayoutPage.tsx'), `
+  await writeFile(
+    join(cwd, 'LayoutPage.tsx'),
+    `
     import { View, Text, Pressable } from 'react-native';
     import { useState } from 'react';
     function Deep({ n, onLayout }: { n: number; onLayout: (event: any) => void }) {
@@ -864,24 +1142,35 @@ test('weapp runtime measures onLayout through page and segment selector queries'
         <Pressable testID="increment" onPress={() => setCount(count + 1)}><Text>increment</Text></Pressable>
       </View>;
     }
-  `);
+  `,
+  );
   const configFile = join(cwd, 'weapp.config.mjs');
-  await writeFile(configFile, `export default ${JSON.stringify({ pages: { 'pages/layout/index': './LayoutPage.tsx' } })};`);
+  await writeFile(
+    configFile,
+    `export default ${JSON.stringify({ pages: { 'pages/layout/index': './LayoutPage.tsx' } })};`,
+  );
   await run(process.execPath, [cli, configFile]);
   assert.match(await readFile(join(cwd, 'dist-weapp/templates/node.wxml'), 'utf8'), /class="\{\{node\.cls\}\}"/);
 
   let size = 10;
   const project = loadProject(join(cwd, 'dist-weapp'));
-  const { page, queries } = project('pages/layout/index', {}, {
-    rectFor: () => ({ left: 4, top: 6, width: size, height: size * 2 }),
-  });
+  const { page, queries } = project(
+    'pages/layout/index',
+    {},
+    {
+      rectFor: () => ({ left: 4, top: 6, width: size, height: size * 2 }),
+    },
+  );
   const calls = page.weappWx.layoutCalls;
   await new Promise<void>((resolve) => setTimeout(() => resolve(), 0));
 
   assert.equal(calls.filter(([name]) => name === 'page').length, 1);
   assert.equal(calls.filter(([name]) => name === 'deep').length, 1);
   assert.deepEqual({ ...calls[0][1] }, { x: 0, y: 0, width: 10, height: 20 });
-  assert.ok(queries.some((query) => query.instance !== page), 'deep nodes use a segment instance query');
+  assert.ok(
+    queries.some((query) => query.instance !== page),
+    'deep nodes use a segment instance query',
+  );
   assert.ok(queries.every((query) => query.selectors.every((selector) => /^\.rn-l\d+$/.test(selector))));
 
   size = 12;
@@ -907,16 +1196,26 @@ test('weapp runtime measures onLayout through page and segment selector queries'
 test('build rejects identical WeChat and web output directories', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-output-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'Page.tsx'), 'import { View } from "react-native"; export default function Page(){ return <View />; }');
+  await writeFile(
+    join(cwd, 'Page.tsx'),
+    'import { View } from "react-native"; export default function Page(){ return <View />; }',
+  );
   const configFile = join(cwd, 'weapp.config.mjs');
-  await writeFile(configFile, `export default ${JSON.stringify({ pages: { 'pages/index/index': './Page.tsx' }, outDir: 'dist-weapp', web: { outDir: 'dist-weapp' } })};`);
-  await assert.rejects(run(process.execPath, [cli, configFile]), (error: any) => /web\.outDir must be different from outDir/.test(`${error.stderr}${error.message}`));
+  await writeFile(
+    configFile,
+    `export default ${JSON.stringify({ pages: { 'pages/index/index': './Page.tsx' }, outDir: 'dist-weapp', web: { outDir: 'dist-weapp' } })};`,
+  );
+  await assert.rejects(run(process.execPath, [cli, configFile]), (error: any) =>
+    /web\.outDir must be different from outDir/.test(`${error.stderr}${error.message}`),
+  );
 });
 
 test('generated styles use RN font and box defaults and map pointerEvents classes', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-pointer-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, 'Page.tsx'), `
+  await writeFile(
+    join(cwd, 'Page.tsx'),
+    `
     import { View } from 'react-native';
     export default function Page() {
       return <View testID="box-none" pointerEvents="box-none">
@@ -925,7 +1224,8 @@ test('generated styles use RN font and box defaults and map pointerEvents classe
         <View testID="auto" pointerEvents="auto" />
       </View>;
     }
-  `);
+  `,
+  );
   const configFile = join(cwd, 'weapp.config.mjs');
   await writeFile(configFile, `export default ${JSON.stringify({ pages: { 'pages/index/index': './Page.tsx' } })};`);
   await run(process.execPath, [cli, configFile]);

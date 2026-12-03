@@ -5,7 +5,12 @@ import { basename, extname, join, resolve } from 'node:path';
 
 const imagePattern = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 const fontPattern = /\.(ttf|otf|woff2?)$/i;
-const fontMimes: Record<string, string> = { '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff': 'font/woff', '.woff2': 'font/woff2' };
+const fontMimes: Record<string, string> = {
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+};
 
 async function loadSharp(cwd: any) {
   const requireFromProject = createRequire(resolve(cwd, 'package.json'));
@@ -19,7 +24,10 @@ async function loadSharp(cwd: any) {
   try {
     return (await import('sharp')).default;
   } catch (error: any) {
-    throw new Error('optimizeImages requires the optional sharp dependency. Install it in your project with: npm install -D sharp', { cause: error });
+    throw new Error(
+      'optimizeImages requires the optional sharp dependency. Install it in your project with: npm install -D sharp',
+      { cause: error },
+    );
   }
 }
 
@@ -29,9 +37,16 @@ async function optimizeImage(buffer: any, extension: any, optimize: any, cwd: an
   if (!optimize || !optimizablePattern.test(extension)) return { buffer, extension };
   const sharp = await loadSharp(cwd);
   const quality = optimize.quality ?? 80;
-  if (optimize.format === 'webp') return { buffer: await sharp(buffer).webp({ quality }).toBuffer(), extension: '.webp' };
-  if (extension === '.png') return { buffer: await sharp(buffer).png({ compressionLevel: 9, palette: true, quality }).toBuffer(), extension };
-  return { buffer: await sharp(buffer).jpeg({ quality: Math.min(quality, 85), mozjpeg: true }).toBuffer(), extension };
+  if (optimize.format === 'webp')
+    return { buffer: await sharp(buffer).webp({ quality }).toBuffer(), extension: '.webp' };
+  if (extension === '.png')
+    return { buffer: await sharp(buffer).png({ compressionLevel: 9, palette: true, quality }).toBuffer(), extension };
+  return {
+    buffer: await sharp(buffer)
+      .jpeg({ quality: Math.min(quality, 85), mozjpeg: true })
+      .toBuffer(),
+    extension,
+  };
 }
 
 export function imagesPlugin(project: any, prefix: any, optimize: any, cwd: any) {
@@ -45,7 +60,10 @@ export function imagesPlugin(project: any, prefix: any, optimize: any, cwd: any)
       // (verified in DevTools) but accepts data URIs. See docs/wx-api-verification.md.
       if (fontPattern.test(id)) {
         const mime = fontMimes[sourceExtension] ?? 'font/ttf';
-        if (raw.length > 200 * 1024) console.warn(`[react-native-weapp] font ${basename(id)} is ${Math.round(raw.length / 1024)}KB; inlining it as base64 adds ~${Math.round(raw.length * 4 / 3 / 1024)}KB to the JS bundle`);
+        if (raw.length > 200 * 1024)
+          console.warn(
+            `[react-native-weapp] font ${basename(id)} is ${Math.round(raw.length / 1024)}KB; inlining it as base64 adds ~${Math.round((raw.length * 4) / 3 / 1024)}KB to the JS bundle`,
+          );
         return { code: `module.exports = "data:${mime};base64,${raw.toString('base64')}"`, moduleType: 'js' };
       }
       const { buffer: image, extension } = await optimizeImage(raw, sourceExtension, optimize, cwd);

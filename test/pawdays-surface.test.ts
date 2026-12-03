@@ -30,11 +30,13 @@ function applyPatch(target?, patch?): any {
 function createWxMock(): any {
   const calls: any[] = [];
   const storage = new Map<any, any>();
-  const record = (api) => (options: any = {}) => {
-    calls.push({ api, options: clone(options) ?? options });
-    options.success?.({ errMsg: 'ok' });
-    options.complete?.({ errMsg: 'ok' });
-  };
+  const record =
+    (api) =>
+    (options: any = {}) => {
+      calls.push({ api, options: clone(options) ?? options });
+      options.success?.({ errMsg: 'ok' });
+      options.complete?.({ errMsg: 'ok' });
+    };
   const info = {
     windowWidth: 390,
     windowHeight: 844,
@@ -51,13 +53,30 @@ function createWxMock(): any {
     getSystemInfoSync: () => ({ ...info, safeArea: { ...info.safeArea } }),
     getAppBaseInfo: () => ({ language: 'en_US', version: '1.0.0', SDKVersion: '3.8.0', platform: 'devtools' }),
     getLaunchOptionsSync: () => ({ path: '', query: {}, scene: 1001 }),
-    setStorageSync(key, value) { storage.set(String(key), value); },
-    getStorageSync(key) { return storage.has(String(key)) ? storage.get(String(key)) : ''; },
-    removeStorageSync(key) { storage.delete(String(key)); },
-    getStorageInfoSync() { return { keys: [...storage.keys()], currentSize: 0, limitSize: 10 * 1024 * 1024 }; },
-    loadFontFace(options) { calls.push({ api: 'loadFontFace', options: { family: options?.family } }); queueMicrotask(() => options?.success?.({ errMsg: 'ok' })); },
-    vibrateShort(options) { calls.push({ api: 'vibrateShort', options: clone(options) }); options?.success?.({ errMsg: 'ok' }); },
-    vibrateLong(options) { calls.push({ api: 'vibrateLong', options: clone(options) }); options?.success?.({ errMsg: 'ok' }); },
+    setStorageSync(key, value) {
+      storage.set(String(key), value);
+    },
+    getStorageSync(key) {
+      return storage.has(String(key)) ? storage.get(String(key)) : '';
+    },
+    removeStorageSync(key) {
+      storage.delete(String(key));
+    },
+    getStorageInfoSync() {
+      return { keys: [...storage.keys()], currentSize: 0, limitSize: 10 * 1024 * 1024 };
+    },
+    loadFontFace(options) {
+      calls.push({ api: 'loadFontFace', options: { family: options?.family } });
+      queueMicrotask(() => options?.success?.({ errMsg: 'ok' }));
+    },
+    vibrateShort(options) {
+      calls.push({ api: 'vibrateShort', options: clone(options) });
+      options?.success?.({ errMsg: 'ok' });
+    },
+    vibrateLong(options) {
+      calls.push({ api: 'vibrateLong', options: clone(options) });
+      options?.success?.({ errMsg: 'ok' });
+    },
     setNavigationBarTitle: record('setNavigationBarTitle'),
     setNavigationBarColor: record('setNavigationBarColor'),
     setBackgroundColor: record('setBackgroundColor'),
@@ -90,38 +109,54 @@ async function mountRoute(output?, route?, { query = {}, timeout = 450 } = {}): 
       if (!id.startsWith('.')) throw new Error(`unsupported external require in built bundle: ${id}`);
       return loadCjs(resolve(dirname(filename), id));
     };
-    runInNewContext(readFileSync(filename, 'utf8'), {
-      module,
-      exports: module.exports,
-      require: localRequire,
-      Page(definition) { pageDef = definition; },
-      Component(definition) { componentDef = definition; },
-      App() {},
-      getApp: () => ({}),
-      getCurrentPages: () => pages,
-      console: { ...console, error: (error: any) => errors.caught.push(error) },
-      wx,
-      setTimeout,
-      clearTimeout,
-      setInterval,
-      clearInterval,
-      queueMicrotask,
-      URL,
-      TextEncoder,
-      TextDecoder,
-      atob,
-      btoa,
-      fetch: () => Promise.reject(new Error('network unavailable in pawdays-surface test')),
-    }, { filename });
+    runInNewContext(
+      readFileSync(filename, 'utf8'),
+      {
+        module,
+        exports: module.exports,
+        require: localRequire,
+        Page(definition) {
+          pageDef = definition;
+        },
+        Component(definition) {
+          componentDef = definition;
+        },
+        App() {},
+        getApp: () => ({}),
+        getCurrentPages: () => pages,
+        console: { ...console, error: (error: any) => errors.caught.push(error) },
+        wx,
+        setTimeout,
+        clearTimeout,
+        setInterval,
+        clearInterval,
+        queueMicrotask,
+        URL,
+        TextEncoder,
+        TextDecoder,
+        atob,
+        btoa,
+        fetch: () => Promise.reject(new Error('network unavailable in pawdays-surface test')),
+      },
+      { filename },
+    );
     return module.exports;
   }
 
   function selectorQuery(): any {
     return {
-      select() { return this; },
-      selectAll() { return this; },
-      boundingClientRect() { return this; },
-      exec(callback) { queueMicrotask(() => callback([])); },
+      select() {
+        return this;
+      },
+      selectAll() {
+        return this;
+      },
+      boundingClientRect() {
+        return this;
+      },
+      exec(callback) {
+        queueMicrotask(() => callback([]));
+      },
     };
   }
 
@@ -210,7 +245,7 @@ async function mountRoute(output?, route?, { query = {}, timeout = 450 } = {}): 
     process.off('unhandledRejection', unhandled);
 
     function childrenOf(node?): any {
-      return node?.segment ? instances.get(node.id)?.data.tree ?? [] : node?.children ?? [];
+      return node?.segment ? (instances.get(node.id)?.data.tree ?? []) : (node?.children ?? []);
     }
     const all: any[] = [];
     const textParts: any[] = [];
@@ -241,9 +276,18 @@ async function mountRoute(output?, route?, { query = {}, timeout = 450 } = {}): 
       errors,
       instances,
       requestSync,
-      count() { refresh(); return all.length; },
-      text() { refresh(); return textParts.join(' ').replace(/\s+/g, ' ').trim(); },
-      findTestID(testID) { refresh(); return all.find((node) => node.testID === testID); },
+      count() {
+        refresh();
+        return all.length;
+      },
+      text() {
+        refresh();
+        return textParts.join(' ').replace(/\s+/g, ' ').trim();
+      },
+      findTestID(testID) {
+        refresh();
+        return all.find((node) => node.testID === testID);
+      },
       findPath,
       tapPath(path, timeStamp = 1): any {
         for (const node of [...path].reverse()) {
@@ -263,7 +307,19 @@ async function mountRoute(output?, route?, { query = {}, timeout = 450 } = {}): 
   } catch (error) {
     process.off('unhandledRejection', unhandled);
     errors.sync.push(error);
-    return { page: null, wx, errors, instances: new Map<any, any>(), requestSync() {}, count: () => 0, text: () => '', findTestID: () => undefined, findPath: () => null, tapPath() {}, async settle() {} };
+    return {
+      page: null,
+      wx,
+      errors,
+      instances: new Map<any, any>(),
+      requestSync() {},
+      count: () => 0,
+      text: () => '',
+      findTestID: () => undefined,
+      findPath: () => null,
+      tapPath() {},
+      async settle() {},
+    };
   }
 }
 
@@ -271,12 +327,15 @@ test('pawdays surface: expo-router dependency surface builds, mounts, and naviga
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-pawdays-surface-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   await cp(fixtureDir, cwd, { recursive: true });
-  await writeFile(join(cwd, 'weapp.config.mjs'), `export default {
+  await writeFile(
+    join(cwd, 'weapp.config.mjs'),
+    `export default {
   router: { appDir: './app', initialRoute: '/' },
   alias: { '@': '.' },
   window: { navigationStyle: 'custom' },
 };
-`);
+`,
+  );
 
   const started = Date.now();
   const build = await run(process.execPath, [cli, join(cwd, 'weapp.config.mjs')]);
@@ -339,8 +398,14 @@ test('pawdays surface: expo-router dependency surface builds, mounts, and naviga
   ]) {
     assert.ok(text.includes(expected), `summary includes ${expected}: ${text}`);
   }
-  assert.ok(home.wx.__calls.some((call) => call.api === 'loadFontFace' && call.options.family === 'SurfaceFont'), 'useFonts calls wx.loadFontFace');
-  assert.ok(home.wx.__calls.some((call) => call.api === 'vibrateShort'), 'expo-haptics reaches wx.vibrateShort');
+  assert.ok(
+    home.wx.__calls.some((call) => call.api === 'loadFontFace' && call.options.family === 'SurfaceFont'),
+    'useFonts calls wx.loadFontFace',
+  );
+  assert.ok(
+    home.wx.__calls.some((call) => call.api === 'vibrateShort'),
+    'expo-haptics reaches wx.vibrateShort',
+  );
 
   const pushPath = home.findPath((node) => node.testID === 'push-object');
   assert.ok(pushPath, 'router.push object-form button found');

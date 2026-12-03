@@ -7,7 +7,8 @@ function setParam(params: any, key: any, value: any) {
 export function matchRoute(routes: any, pathname: any) {
   const parts = pathname.split('/').filter(Boolean);
   const sorted = [...routes].sort((a: any, b: any) => {
-    const rank = (segment: any, afterRest: any) => segment == null ? (afterRest ? 3 : -1) : segment.type === 'static' ? 0 : segment.type === 'param' ? 1 : 2;
+    const rank = (segment: any, afterRest: any) =>
+      segment == null ? (afterRest ? 3 : -1) : segment.type === 'static' ? 0 : segment.type === 'param' ? 1 : 2;
     let afterRest = false;
     for (let index = 0; index < Math.max(a.segments.length, b.segments.length); index += 1) {
       const difference = rank(a.segments[index], afterRest) - rank(b.segments[index], afterRest);
@@ -33,8 +34,14 @@ export function matchRoute(routes: any, pathname: any) {
         continue;
       }
       const part = parts[index];
-      if (part == null) { matched = false; break; }
-      if (segment.type === 'static' && segment.value !== part) { matched = false; break; }
+      if (part == null) {
+        matched = false;
+        break;
+      }
+      if (segment.type === 'static' && segment.value !== part) {
+        matched = false;
+        break;
+      }
       if (segment.type === 'param') setParam(params, segment.name, part);
       index += 1;
     }
@@ -78,7 +85,10 @@ export function normalizePath(pathname: any, currentPathname: any = '/') {
     }
     path = `/${stack.join('/')}`;
   }
-  path = path.split('/').filter((part: any) => !/^\(.*\)$/.test(part)).join('/');
+  path = path
+    .split('/')
+    .filter((part: any) => !/^\(.*\)$/.test(part))
+    .join('/');
   if (!path.startsWith('/')) path = `/${path}`;
   path = path.replace(/\/+/g, '/');
   if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
@@ -101,16 +111,20 @@ function splitHref(href: any, currentPathname: any) {
   if (objectHref) {
     const template = normalizePath(rawPath, currentPathname);
     let substituted = false;
-    rawPath = rawPath.split('/').map((part: any) => {
-      const dynamic = part.match(/^\[(\.\.\.)?(.+)\]$/);
-      if (!dynamic || !Object.prototype.hasOwnProperty.call(params, dynamic[2]) || params[dynamic[2]] == null) return part;
-      const value = params[dynamic[2]];
-      delete params[dynamic[2]];
-      substituted = true;
-      return dynamic[1]
-        ? restParts(value).map(encodeRouteSegment).join('/')
-        : encodeRouteSegment(Array.isArray(value) ? value.map(String).join('/') : value);
-    }).join('/');
+    rawPath = rawPath
+      .split('/')
+      .map((part: any) => {
+        const dynamic = part.match(/^\[(\.\.\.)?(.+)\]$/);
+        if (!dynamic || !Object.prototype.hasOwnProperty.call(params, dynamic[2]) || params[dynamic[2]] == null)
+          return part;
+        const value = params[dynamic[2]];
+        delete params[dynamic[2]];
+        substituted = true;
+        return dynamic[1]
+          ? restParts(value).map(encodeRouteSegment).join('/')
+          : encodeRouteSegment(Array.isArray(value) ? value.map(String).join('/') : value);
+      })
+      .join('/');
     if (substituted) templatePath = template;
   }
   for (const pair of queryString.split('&')) {
@@ -128,13 +142,18 @@ function routePathname(route: any, params: any) {
   let pathname = route.pattern;
   for (const segment of route.segments ?? []) {
     const value = Object.prototype.hasOwnProperty.call(params, segment.name) ? params[segment.name] : undefined;
-    if (segment.type === 'param') pathname = pathname.replace(`[${segment.name}]`, encodeRouteSegment(Array.isArray(value) ? value.join('/') : (value ?? '')));
+    if (segment.type === 'param')
+      pathname = pathname.replace(
+        `[${segment.name}]`,
+        encodeRouteSegment(Array.isArray(value) ? value.join('/') : (value ?? '')),
+      );
     if (segment.type === 'rest') {
       const placeholder = `[...${segment.name}]`;
       const text = restParts(value).map(encodeRouteSegment).join('/');
-      pathname = !text && pathname.includes(`${placeholder}/`)
-        ? pathname.replace(`${placeholder}/`, '')
-        : pathname.replace(placeholder, text);
+      pathname =
+        !text && pathname.includes(`${placeholder}/`)
+          ? pathname.replace(`${placeholder}/`, '')
+          : pathname.replace(placeholder, text);
     }
   }
   return pathname;
@@ -152,7 +171,11 @@ export function resolveHref(href: any, currentPathname: any = '/', manifestOverr
   const restParams: Record<string, any> = {};
   for (const [key, value] of Object.entries(match.params)) {
     if (Array.isArray(value)) {
-      setParam(restParams, key, value.map((part: any) => decode(part)));
+      setParam(
+        restParams,
+        key,
+        value.map((part: any) => decode(part)),
+      );
       setParam(params, key, restParams[key].join('/'));
     } else {
       setParam(params, key, decode(String(value)));
@@ -179,7 +202,9 @@ export function buildQuery(params: any, restNames: any = []) {
 }
 
 export function buildWeappUrl(resolved: any) {
-  const restNames = (resolved.route?.segments ?? []).filter((segment: any) => segment.type === 'rest').map((segment: any) => segment.name);
+  const restNames = (resolved.route?.segments ?? [])
+    .filter((segment: any) => segment.type === 'rest')
+    .map((segment: any) => segment.name);
   return `/${resolved.page}${buildQuery({ ...resolved.params, ...resolved.restParams }, restNames)}`;
 }
 
@@ -194,17 +219,21 @@ function currentPathname() {
 }
 
 function queryKey(route: any, params: any, restParams: any = {}) {
-  const restNames = new Set((route?.segments ?? []).filter((segment: any) => segment.type === 'rest').map((segment: any) => segment.name));
-  return JSON.stringify(Object.entries({ ...params, ...restParams })
-    .filter(([, value]: any) => value != null)
-    .sort(([left]: any, [right]: any) => left < right ? -1 : left > right ? 1 : 0)
-    .map(([key, value]: any) => {
-      if (restNames.has(key)) {
-        const parts = restParts(value);
-        return [key, parts.length ? parts : ['']];
-      }
-      return [key, Array.isArray(value) ? value.join('/') : String(value)];
-    }));
+  const restNames = new Set(
+    (route?.segments ?? []).filter((segment: any) => segment.type === 'rest').map((segment: any) => segment.name),
+  );
+  return JSON.stringify(
+    Object.entries({ ...params, ...restParams })
+      .filter(([, value]: any) => value != null)
+      .sort(([left]: any, [right]: any) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, value]: any) => {
+        if (restNames.has(key)) {
+          const parts = restParts(value);
+          return [key, parts.length ? parts : ['']];
+        }
+        return [key, Array.isArray(value) ? value.join('/') : String(value)];
+      }),
+  );
 }
 
 function pageName(page: any) {
@@ -237,10 +266,14 @@ function webHash(url: any) {
   if (queryIndex < 0) return `#${url}`;
   // The web runtime's URLSearchParams decodes once before the route screen
   // decodes query values, unlike WeChat's encoded onLoad options.
-  const query = url.slice(queryIndex + 1).split('&').map((pair: any) => {
-    const index = pair.indexOf('=');
-    return index < 0 ? pair : `${pair.slice(0, index + 1)}${pair.slice(index + 1).replace(/%/g, '%25')}`;
-  }).join('&');
+  const query = url
+    .slice(queryIndex + 1)
+    .split('&')
+    .map((pair: any) => {
+      const index = pair.indexOf('=');
+      return index < 0 ? pair : `${pair.slice(0, index + 1)}${pair.slice(index + 1).replace(/%/g, '%25')}`;
+    })
+    .join('&');
   return `#${url.slice(0, queryIndex + 1)}${query}`;
 }
 
@@ -268,7 +301,13 @@ function switchToTab(w: any, resolved: any) {
     if (pendingParams[resolved.page] === request) delete pendingParams[resolved.page];
   };
   try {
-    w.switchTab({ url: `/${resolved.page}`, fail: (error: any) => { clearRequest(); failure(error); } });
+    w.switchTab({
+      url: `/${resolved.page}`,
+      fail: (error: any) => {
+        clearRequest();
+        failure(error);
+      },
+    });
   } catch (error: any) {
     clearRequest();
     throw error;
@@ -347,7 +386,12 @@ export const navigation = {
         return;
       }
     }
-    if (resolved.route?.segments?.length && typeof href === 'string' && !href.includes('?') && tabTarget(resolved.page)) {
+    if (
+      resolved.route?.segments?.length &&
+      typeof href === 'string' &&
+      !href.includes('?') &&
+      tabTarget(resolved.page)
+    ) {
       goTo(href, 'push');
       return;
     }

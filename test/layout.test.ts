@@ -3,7 +3,13 @@ import { createElement, useState } from 'react';
 import test from 'node:test';
 import { createPage } from '../packages/runtime/src/runtime/page.js';
 import { mount, runDiscreteWork } from '../packages/runtime/src/runtime/renderer.js';
-import { createSegmentComponent, measureAllLayouts, measureLayouts, publish, registry } from '../packages/runtime/src/runtime/segments.js';
+import {
+  createSegmentComponent,
+  measureAllLayouts,
+  measureLayouts,
+  publish,
+  registry,
+} from '../packages/runtime/src/runtime/segments.js';
 import { View, Text } from '../packages/components/src/components/primitives.js';
 import { markStaticIsland } from '../packages/runtime/src/runtime/static-islands.js';
 
@@ -28,10 +34,24 @@ function mountTree(element?): any {
 
 test('renderer exposes layout pending all cls ownership reporting and cleanup', () => {
   const calls: any[] = [];
-  const deep = Array.from({ length: 15 }).reduce((child) => (createElement as any)('view', null, child),
-    (createElement as any)('view', { testID: 'deep', onLayout: (event) => calls.push(['deep', event.nativeEvent.layout]) }));
-  const { api, tree, segments } = mountTree((createElement as any)('view', { testID: 'parent' },
-    (createElement as any)('view', { testID: 'self', onLayout: (event) => calls.push(['self', event.nativeEvent.layout]) }), deep));
+  const deep = Array.from({ length: 15 }).reduce(
+    (child) => (createElement as any)('view', null, child),
+    (createElement as any)('view', {
+      testID: 'deep',
+      onLayout: (event) => calls.push(['deep', event.nativeEvent.layout]),
+    }),
+  );
+  const { api, tree, segments } = mountTree(
+    (createElement as any)(
+      'view',
+      { testID: 'parent' },
+      (createElement as any)('view', {
+        testID: 'self',
+        onLayout: (event) => calls.push(['self', event.nativeEvent.layout]),
+      }),
+      deep,
+    ),
+  );
 
   const parent = find(tree()[0], 'parent');
   const self = find(tree()[0], 'self');
@@ -49,9 +69,17 @@ test('renderer exposes layout pending all cls ownership reporting and cleanup', 
   const deepAll = all.find((item) => item.id === deepSerialized.id);
   assert.notEqual(deepAll.owner, 0);
 
-  api.layout.report(self.id, { left: 10, top: 20, width: 30, height: 40 }, { left: 5, top: 8, width: 100, height: 100 });
+  api.layout.report(
+    self.id,
+    { left: 10, top: 20, width: 30, height: 40 },
+    { left: 5, top: 8, width: 100, height: 100 },
+  );
   assert.deepEqual(calls.at(-1), ['self', { x: 5, y: 12, width: 30, height: 40 }]);
-  api.layout.report(self.id, { left: 10.001, top: 20.001, width: 30, height: 40 }, { left: 5, top: 8, width: 100, height: 100 });
+  api.layout.report(
+    self.id,
+    { left: 10.001, top: 20.001, width: 30, height: 40 },
+    { left: 5, top: 8, width: 100, height: 100 },
+  );
   assert.equal(calls.filter(([name]) => name === 'self').length, 1);
   api.layout.report(99999, { left: 0, top: 0, width: 1, height: 1 });
   assert.equal(calls.filter(([name]) => name === 'self').length, 1);
@@ -69,12 +97,28 @@ test('cached layout and pointer classes follow child props, reorder, removal and
   function Screen(): any {
     const [state, setState] = useState(initial);
     update = (next) => setState((current) => ({ ...current, ...next }));
-    return (createElement as any)('view', {
-      testID: 'parent', pointerEvents: state.pointer, onLayout: state.self ? onLayout : undefined,
-      ref: (instance) => { parentInstance = instance; },
-    }, state.items.map((id) => (createElement as any)('view', {
-      key: id, testID: id, onLayout: state.measured.includes(id) ? onLayout : undefined,
-    }, (createElement as any)('text', null, String(state.value)))));
+    return (createElement as any)(
+      'view',
+      {
+        testID: 'parent',
+        pointerEvents: state.pointer,
+        onLayout: state.self ? onLayout : undefined,
+        ref: (instance) => {
+          parentInstance = instance;
+        },
+      },
+      state.items.map((id) =>
+        (createElement as any)(
+          'view',
+          {
+            key: id,
+            testID: id,
+            onLayout: state.measured.includes(id) ? onLayout : undefined,
+          },
+          (createElement as any)('text', null, String(state.value)),
+        ),
+      ),
+    );
   }
   const { api, tree } = mountTree((createElement as any)(Screen));
   const parentID = tree()[0].id;
@@ -115,11 +159,15 @@ test('cached layout and pointer classes follow child props, reorder, removal and
 });
 
 test('reordering cached segment children preserves descendant ownership and events', () => {
-  const shape = { version: 1, id: 's123', nodes: [
-    { path: [], type: 'view', slot: 0 },
-    { path: [0], type: 'text', slot: 1 },
-    { path: [0, 0], type: '#text', slot: 2 },
-  ] };
+  const shape = {
+    version: 1,
+    id: 's123',
+    nodes: [
+      { path: [], type: 'view', slot: 0 },
+      { path: [0], type: 'text', slot: 1 },
+      { path: [0, 0], type: '#text', slot: 2 },
+    ],
+  };
   for (const optimized of [false, true]) {
     let update;
     let currentSegments;
@@ -128,21 +176,41 @@ test('reordering cached segment children preserves descendant ownership and even
     function Screen(): any {
       const [items, setItems] = useState(['a', 'b']);
       update = setItems;
-      let subtree = (createElement as any)('view', null, items.map((item) => {
-        const island = (createElement as any)(View, null, (createElement as any)(Text, null, item));
-        return (createElement as any)('view', { key: item },
-          (createElement as any)('view', { testID: `row-${item}`, onLayout: (event) => layouts.push([item, event.nativeEvent.layout.width]), events: { tap: () => presses.push(item) } },
-            optimized ? markStaticIsland(island, shape) : island));
-      }));
+      let subtree = (createElement as any)(
+        'view',
+        null,
+        items.map((item) => {
+          const island = (createElement as any)(View, null, (createElement as any)(Text, null, item));
+          return (createElement as any)(
+            'view',
+            { key: item },
+            (createElement as any)(
+              'view',
+              {
+                testID: `row-${item}`,
+                onLayout: (event) => layouts.push([item, event.nativeEvent.layout.width]),
+                events: { tap: () => presses.push(item) },
+              },
+              optimized ? markStaticIsland(island, shape) : island,
+            ),
+          );
+        }),
+      );
       for (let i = 0; i < 16; i++) subtree = (createElement as any)('view', null, subtree);
       return subtree;
     }
-    const api = mount((createElement as any)(Screen), (_tree, segments) => { currentSegments = new Map(segments); });
+    const api = mount((createElement as any)(Screen), (_tree, segments) => {
+      currentSegments = new Map(segments);
+    });
     const [owner] = currentSegments.keys();
-    const get = (name) => [...currentSegments.values()].map((tree) => tree.map((node) => find(node, name)).find(Boolean)).find(Boolean);
+    const get = (name) =>
+      [...currentSegments.values()].map((tree) => tree.map((node) => find(node, name)).find(Boolean)).find(Boolean);
     const before = new Map(['a', 'b'].map((item) => [item, get(`row-${item}`).id]));
     assert.notEqual(owner, 0);
-    assert.deepEqual(api.layout.all().map((item) => item.owner), [owner, owner]);
+    assert.deepEqual(
+      api.layout.all().map((item) => item.owner),
+      [owner, owner],
+    );
     api.layout.pending();
     runDiscreteWork(() => update(['b', 'a']));
     for (const item of ['a', 'b']) {
@@ -152,11 +220,17 @@ test('reordering cached segment children preserves descendant ownership and even
       api.layout.report(node.id, { width: 42, height: 1, left: 0, top: 0 });
       api.dispatch(node.id, { type: 'tap', timeStamp: item === 'a' ? 1 : 2, currentTarget: { dataset: {} } });
     }
-    assert.deepEqual(layouts, [['a', 42], ['b', 42]]);
+    assert.deepEqual(layouts, [
+      ['a', 42],
+      ['b', 42],
+    ]);
     assert.deepEqual(presses, ['a', 'b']);
     assert.equal(api.layout.pending(owner).length, 2);
     runDiscreteWork(() => update(['b']));
-    assert.equal(api.layout.all().some((entry) => entry.id === before.get('a')), false);
+    assert.equal(
+      api.layout.all().some((entry) => entry.id === before.get('a')),
+      false,
+    );
     api.unmount();
   }
 });
@@ -165,12 +239,19 @@ function deferredHost(): any {
   return {
     writes: [],
     queries: [],
-    setData(patch, callback) { this.writes.push({ patch, callback }); },
+    setData(patch, callback) {
+      this.writes.push({ patch, callback });
+    },
     createSelectorQuery(): any {
       const selectors: any[] = [];
       return {
-        select(selector) { selectors.push(selector); return this; },
-        boundingClientRect() { return this; },
+        select(selector) {
+          selectors.push(selector);
+          return this;
+        },
+        boundingClientRect() {
+          return this;
+        },
         exec: (callback) => this.queries.push({ selectors, callback }),
       };
     },
@@ -187,14 +268,23 @@ function deferredPage(t?): any {
   function Screen(): any {
     const [count, setCount] = useState(0);
     bump = () => runDiscreteWork(() => setCount((value) => value + 1));
-    let deep = (createElement as any)('view', { onLayout: (event) => layouts.push(['segment', event.nativeEvent.layout]) },
-      (createElement as any)('text', null, String(count)));
+    let deep = (createElement as any)(
+      'view',
+      { onLayout: (event) => layouts.push(['segment', event.nativeEvent.layout]) },
+      (createElement as any)('text', null, String(count)),
+    );
     for (let i = 0; i < 15; i++) deep = (createElement as any)('view', null, deep);
-    return (createElement as any)('view', { onLayout: (event) => layouts.push(['page', event.nativeEvent.layout]) }, deep);
+    return (createElement as any)(
+      'view',
+      { onLayout: (event) => layouts.push(['page', event.nativeEvent.layout]) },
+      deep,
+    );
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   // These attachment tests start with a confirmed page, but no layout result.
   page.writes[0].callback();
   page.queries[0].callback(null);
@@ -205,7 +295,10 @@ function deferredPage(t?): any {
   const instance = () => ({ ...deferredHost(), properties: { segment: id } });
   const attach = (host) => component.lifetimes.attached.call(host);
   const detach = (host) => component.lifetimes.detached.call(host);
-  const update = async () => { bump(); await Promise.resolve(); };
+  const update = async () => {
+    bump();
+    await Promise.resolve();
+  };
   return { page, id, layouts, instance, attach, detach, update };
 }
 
@@ -216,7 +309,10 @@ test('resize and commit measurements cannot roll back page or segment layouts', 
   segment.writes[0].callback();
   measureAllLayouts(page.weappHolder, page);
 
-  for (const [host, width] of [[page, 80], [segment, 90]]) {
+  for (const [host, width] of [
+    [page, 80],
+    [segment, 90],
+  ]) {
     if (host.queries.length > 1) {
       // Exercise the original race when resize is allowed to overlap a commit.
       completeQuery(host.queries[1], width);
@@ -228,8 +324,20 @@ test('resize and commit measurements cannot roll back page or segment layouts', 
       completeQuery(host.queries[1], width);
     }
   }
-  assert.deepEqual(layouts.filter(([name]) => name === 'page').map(([, layout]) => layout.width).at(-1), 80);
-  assert.deepEqual(layouts.filter(([name]) => name === 'segment').map(([, layout]) => layout.width).at(-1), 90);
+  assert.deepEqual(
+    layouts
+      .filter(([name]) => name === 'page')
+      .map(([, layout]) => layout.width)
+      .at(-1),
+    80,
+  );
+  assert.deepEqual(
+    layouts
+      .filter(([name]) => name === 'segment')
+      .map(([, layout]) => layout.width)
+      .at(-1),
+    90,
+  );
 });
 
 test('continuous resize and commit requests coalesce independently for page and segment', async (t) => {
@@ -263,17 +371,30 @@ test('continuous resize and commit requests coalesce independently for page and 
   completeQuery(segment.queries[1], 20);
   assert.equal(page.queries.length, 3);
   assert.equal(segment.queries.length, 3);
-  assert.deepEqual(layouts.filter(([name]) => name === 'page').map(([, layout]) => layout.width), [10, 40, 80]);
-  assert.deepEqual(layouts.filter(([name]) => name === 'segment').map(([, layout]) => layout.width), [10, 40, 90]);
+  assert.deepEqual(
+    layouts.filter(([name]) => name === 'page').map(([, layout]) => layout.width),
+    [10, 40, 80],
+  );
+  assert.deepEqual(
+    layouts.filter(([name]) => name === 'segment').map(([, layout]) => layout.width),
+    [10, 40, 90],
+  );
 });
 
 test('successive resize bursts schedule a fresh final page measurement', (t) => {
   const layouts: any[] = [];
-  const page = { ...createPage(() => (createElement as any)('view', {
-    onLayout: (event) => layouts.push(event.nativeEvent.layout.width),
-  })), ...deferredHost() };
+  const page = {
+    ...createPage(() =>
+      (createElement as any)('view', {
+        onLayout: (event) => layouts.push(event.nativeEvent.layout.width),
+      }),
+    ),
+    ...deferredHost(),
+  };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   page.writes[0].callback();
   completeQuery(page.queries[0], 10);
 
@@ -298,13 +419,21 @@ test('resize leaves pending nodes for a commit whose setData has not completed',
   function Screen(): any {
     const [visible, setVisible] = useState(false);
     show = () => runDiscreteWork(() => setVisible(true));
-    return (createElement as any)('view', null,
-      (createElement as any)('view', { onLayout: (event) => layouts.push(['existing', event.nativeEvent.layout.width]) }),
-      visible && (createElement as any)('view', { onLayout: (event) => layouts.push(['new', event.nativeEvent.layout.width]) }));
+    return (createElement as any)(
+      'view',
+      null,
+      (createElement as any)('view', {
+        onLayout: (event) => layouts.push(['existing', event.nativeEvent.layout.width]),
+      }),
+      visible &&
+        (createElement as any)('view', { onLayout: (event) => layouts.push(['new', event.nativeEvent.layout.width]) }),
+    );
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   page.writes[0].callback();
   completeQuery(page.queries[0]);
   const oldIds = new Set(page.weappHolder.layout.all(0).map((item) => item.id));
@@ -316,16 +445,25 @@ test('resize leaves pending nodes for a commit whose setData has not completed',
   assert.ok(newItem);
   measureAllLayouts(page.weappHolder, page);
   const resize = page.queries[1];
-  assert.equal(resize.selectors.includes(`.rn-l${newItem.id}`), false,
-    'resize must not query a node from an unconfirmed page write');
+  assert.equal(
+    resize.selectors.includes(`.rn-l${newItem.id}`),
+    false,
+    'resize must not query a node from an unconfirmed page write',
+  );
   completeQuery(resize, 45);
-  assert.equal(layouts.some(([name]) => name === 'new'), false);
+  assert.equal(
+    layouts.some(([name]) => name === 'new'),
+    false,
+  );
 
   page.writes[1].callback();
   assert.equal(page.queries.length, 3);
   assert.ok(page.queries[2].selectors.includes(`.rn-l${newItem.id}`));
   completeQuery(page.queries[2], 70);
-  assert.deepEqual(layouts.filter(([name]) => name === 'new'), [['new', 70]]);
+  assert.deepEqual(
+    layouts.filter(([name]) => name === 'new'),
+    [['new', 70]],
+  );
 });
 
 test('queued resize measures current nodes after a deletion and insertion', async (t) => {
@@ -334,13 +472,22 @@ test('queued resize measures current nodes after a deletion and insertion', asyn
   function Screen(): any {
     const [items, setItems] = useState(['a', 'b']);
     replace = () => runDiscreteWork(() => setItems(['b', 'c']));
-    return (createElement as any)('view', null, items.map((item) => (createElement as any)('view', {
-      key: item, onLayout: (event) => layouts.push([item, event.nativeEvent.layout.width]),
-    })));
+    return (createElement as any)(
+      'view',
+      null,
+      items.map((item) =>
+        (createElement as any)('view', {
+          key: item,
+          onLayout: (event) => layouts.push([item, event.nativeEvent.layout.width]),
+        }),
+      ),
+    );
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   page.writes[0].callback();
   const [removed, kept] = page.weappHolder.layout.all(0).map((item) => item.id);
   measureAllLayouts(page.weappHolder, page);
@@ -358,7 +505,11 @@ test('queued resize measures current nodes after a deletion and insertion', asyn
   assert.ok(page.queries[1].selectors.includes(`.rn-l${kept}`));
   assert.ok(page.queries[1].selectors.includes(`.rn-l${added.id}`));
   completeQuery(page.queries[1], 80);
-  assert.deepEqual(layouts, [['b', 30], ['b', 80], ['c', 80]]);
+  assert.deepEqual(layouts, [
+    ['b', 30],
+    ['b', 80],
+    ['c', 80],
+  ]);
 });
 
 test('deleting all nodes before an in-flight query finishes drops the queued resize', async (t) => {
@@ -371,7 +522,9 @@ test('deleting all nodes before an in-flight query finishes drops the queued res
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   page.writes[0].callback();
   measureAllLayouts(page.weappHolder, page);
   remove();
@@ -399,9 +552,15 @@ test('live segment updates still measure and coalesce in-flight queries', async 
   assert.equal(page.queries.length, 2);
   completeQuery(segment.queries[1], 50);
   completeQuery(page.queries[1], 50);
-  assert.deepEqual(layouts.map(([name, layout]: any) => [name, layout.width]), [
-    ['segment', 30], ['page', 30], ['segment', 50], ['page', 50],
-  ]);
+  assert.deepEqual(
+    layouts.map(([name, layout]: any) => [name, layout.width]),
+    [
+      ['segment', 30],
+      ['page', 30],
+      ['segment', 50],
+      ['page', 50],
+    ],
+  );
 });
 
 test('segment update callback after detach does not measure or throw', async (t) => {
@@ -483,11 +642,18 @@ test('in-flight segment measurements do not report after detachment or reattachm
   detach(segment);
   attach(segment);
   segment.writes[1].callback();
-  assert.equal(segment.queries.length, 2, 'reattachment starts a fresh measurement even while the old query is pending');
+  assert.equal(
+    segment.queries.length,
+    2,
+    'reattachment starts a fresh measurement even while the old query is pending',
+  );
   completeQuery(segment.queries[0]);
   assert.deepEqual(layouts, []);
   completeQuery(segment.queries[1], 55);
-  assert.deepEqual(layouts.map(([name, layout]: any) => [name, layout.width]), [['segment', 55]]);
+  assert.deepEqual(
+    layouts.map(([name, layout]: any) => [name, layout.width]),
+    [['segment', 55]],
+  );
   assert.equal(page.weappHolder.closed, false);
 });
 
@@ -505,7 +671,10 @@ test('a stale queued query cannot consume a replacement segment measurement', (t
   replacement.writes[0].callback();
   assert.equal(replacement.queries.length, 1);
   completeQuery(replacement.queries[0], 80);
-  assert.deepEqual(layouts.map(([name, layout]: any) => [name, layout.width]), [['segment', 80]]);
+  assert.deepEqual(
+    layouts.map(([name, layout]: any) => [name, layout.width]),
+    [['segment', 80]],
+  );
 });
 
 test('a node moving between owners during a report cannot receive an older result', (t) => {
@@ -519,33 +688,45 @@ test('a node moving between owners during a report cannot receive an older resul
   ];
   const pending = new Set([1, 2]);
   const reports: any[] = [];
-  const holder = { page: deferredHost(), closed: false, layout: {
-    all(owner) { return items.filter((item) => owner === undefined || item.owner === owner).map((item) => ({ ...item })); },
-    pending(owner): any {
-      return this.all(owner).filter((item) => {
-        if (!pending.has(item.id)) return false;
-        pending.delete(item.id);
-        return true;
-      });
+  const holder = {
+    page: deferredHost(),
+    closed: false,
+    layout: {
+      all(owner) {
+        return items.filter((item) => owner === undefined || item.owner === owner).map((item) => ({ ...item }));
+      },
+      pending(owner): any {
+        return this.all(owner).filter((item) => {
+          if (!pending.has(item.id)) return false;
+          pending.delete(item.id);
+          return true;
+        });
+      },
+      report(id, rect): any {
+        reports.push([id, rect.width]);
+        if (id === 1) {
+          items[1].owner = secondOwner;
+          pending.add(2);
+          measureLayouts(holder, secondOwner, second);
+          completeQuery(second.queries[0], 80);
+          items[1].owner = firstOwner;
+        }
+      },
     },
-    report(id, rect): any {
-      reports.push([id, rect.width]);
-      if (id === 1) {
-        items[1].owner = secondOwner;
-        pending.add(2);
-        measureLayouts(holder, secondOwner, second);
-        completeQuery(second.queries[0], 80);
-        items[1].owner = firstOwner;
-      }
-    },
-  } };
-  for (const [owner, instance] of [[firstOwner, first], [secondOwner, second]]) {
+  };
+  for (const [owner, instance] of [
+    [firstOwner, first],
+    [secondOwner, second],
+  ]) {
     registry.set(owner, { mount: holder, instance, attachment: {} });
     t.after(() => registry.delete(owner));
   }
   measureLayouts(holder, firstOwner, first);
   completeQuery(first.queries[0], 30);
-  assert.deepEqual(reports, [[1, 30], [2, 80]]);
+  assert.deepEqual(reports, [
+    [1, 30],
+    [2, 80],
+  ]);
 });
 
 for (const scenario of ['same instance', 'replacement instance', 'recreated registry entry']) {
@@ -577,14 +758,20 @@ for (const scenario of ['same instance', 'replacement instance', 'recreated regi
     completeQuery(old.queries[0], 30);
     completeQuery(lastQuery, 90);
     completeQuery(old.queries[0], 20);
-    assert.deepEqual(layouts.filter(([name]) => name === 'segment').map(([, layout]) => layout.width), [80, 90]);
+    assert.deepEqual(
+      layouts.filter(([name]) => name === 'segment').map(([, layout]) => layout.width),
+      [80, 90],
+    );
     assert.equal(replacement.queries.length, replacement === old ? 3 : 2);
     if (replacement !== old) assert.equal(old.queries.length, 1);
 
     completeQuery(page.queries[0], 40);
     assert.equal(page.queries.length, 2);
     completeQuery(page.queries[1], 70);
-    assert.deepEqual(layouts.filter(([name]) => name === 'page').map(([, layout]) => layout.width), [40, 70]);
+    assert.deepEqual(
+      layouts.filter(([name]) => name === 'page').map(([, layout]) => layout.width),
+      [40, 70],
+    );
   });
 }
 
@@ -603,7 +790,10 @@ test('an old resize queue cannot consume pending nodes after reattaching the sam
   segment.writes[1].callback();
   assert.equal(segment.queries.length, 2);
   completeQuery(segment.queries[1], 80);
-  assert.deepEqual(layouts.map(([name, layout]: any) => [name, layout.width]), [['segment', 80]]);
+  assert.deepEqual(
+    layouts.map(([name, layout]: any) => [name, layout.width]),
+    [['segment', 80]],
+  );
 });
 
 test('a queued measurement preserves pending nodes if selector queries become unavailable', async (t) => {
@@ -630,9 +820,15 @@ test('a queued measurement preserves pending nodes if selector queries become un
   assert.equal(page.queries.length, 2);
   completeQuery(segment.queries[1], 80);
   completeQuery(page.queries[1], 70);
-  assert.deepEqual(layouts.map(([name, layout]: any) => [name, layout.width]), [
-    ['segment', 30], ['page', 30], ['segment', 80], ['page', 70],
-  ]);
+  assert.deepEqual(
+    layouts.map(([name, layout]: any) => [name, layout.width]),
+    [
+      ['segment', 30],
+      ['page', 30],
+      ['segment', 80],
+      ['page', 70],
+    ],
+  );
 });
 
 test('resize ignores foreign page instances and detached segment instances', (t) => {
@@ -655,24 +851,43 @@ test('resize ignores foreign page instances and detached segment instances', (t)
   assert.equal(segment.queries.length, 1, 'invalid queries must not consume pending nodes');
   completeQuery(segment.queries[0], 80);
   completeQuery(page.queries[0], 70);
-  assert.deepEqual(layouts.map(([name, layout]: any) => [name, layout.width]), [['segment', 80], ['page', 70]]);
+  assert.deepEqual(
+    layouts.map(([name, layout]: any) => [name, layout.width]),
+    [
+      ['segment', 80],
+      ['page', 70],
+    ],
+  );
 });
 
 test('unloading during a layout report stops the rest of the query', (t) => {
   const events: any[] = [];
   let page;
   function Screen(): any {
-    return (createElement as any)('view', null,
-      (createElement as any)('view', { onLayout: () => { events.push('first'); page.onUnload(); } }),
-      (createElement as any)('view', { onLayout: () => events.push('second') }));
+    return (createElement as any)(
+      'view',
+      null,
+      (createElement as any)('view', {
+        onLayout: () => {
+          events.push('first');
+          page.onUnload();
+        },
+      }),
+      (createElement as any)('view', { onLayout: () => events.push('second') }),
+    );
   }
   page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   const holder = page.weappHolder;
   let reports = 0;
   const report = holder.layout.report;
-  holder.layout.report = (...args) => { reports++; return report(...args); };
+  holder.layout.report = (...args) => {
+    reports++;
+    return report(...args);
+  };
   page.writes[0].callback();
   assert.equal(page.queries.length, 1);
   completeQuery(page.queries[0]);
@@ -697,25 +912,49 @@ test('unload cancels an active resize and its queued successor', (t) => {
   completeQuery(page.queries[1], 80);
   assert.equal(segment.queries.length, 2);
   assert.equal(page.queries.length, 2);
-  assert.deepEqual(layouts.map(([name, layout]: any) => [name, layout.width]), [['segment', 10], ['page', 10]]);
+  assert.deepEqual(
+    layouts.map(([name, layout]: any) => [name, layout.width]),
+    [
+      ['segment', 10],
+      ['page', 10],
+    ],
+  );
 });
 
-for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+for (const order of [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+]) {
   test(`page commit callbacks ${order.join(',')} use only the newest completed snapshot`, async (t) => {
     const events: any[] = [];
     let update;
     function Screen(): any {
       const [count, setCount] = useState(0);
       update = (value) => runDiscreteWork(() => setCount(value));
-      return (createElement as any)('view', null,
-        (createElement as any)('view', { key: 'anchor', onLayout: (event) => events.push(['anchor', event.nativeEvent.layout.width]) }),
-        Array.from({ length: count }, (_, index) => (createElement as any)('view', {
-          key: index, onLayout: (event) => events.push([index, event.nativeEvent.layout.width]),
-        })));
+      return (createElement as any)(
+        'view',
+        null,
+        (createElement as any)('view', {
+          key: 'anchor',
+          onLayout: (event) => events.push(['anchor', event.nativeEvent.layout.width]),
+        }),
+        Array.from({ length: count }, (_, index) =>
+          (createElement as any)('view', {
+            key: index,
+            onLayout: (event) => events.push([index, event.nativeEvent.layout.width]),
+          }),
+        ),
+      );
     }
     const page = { ...createPage(Screen), ...deferredHost() };
     page.onLoad();
-    t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+    t.after(() => {
+      if (!page.weappHolder.closed) page.onUnload();
+    });
     update(1);
     await Promise.resolve();
     update(2);
@@ -738,16 +977,22 @@ for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 
       assert.equal(page.queries.length, queries + 1);
       const query = page.queries.at(-1);
       for (const [index, id] of ids.entries()) {
-        assert.equal(query.selectors.includes(`.rn-l${id}`), index <= version,
-          `write ${version} must include exactly its own nodes`);
+        assert.equal(
+          query.selectors.includes(`.rn-l${id}`),
+          index <= version,
+          `write ${version} must include exactly its own nodes`,
+        );
       }
       const width = 30 + version * 10;
       completeQuery(query, width);
       expected.push(['anchor', width], ...Array.from({ length: version }, (_, index) => [index, width]));
       assert.deepEqual(events, expected);
     }
-    assert.deepEqual(page.weappHolder.layout.pending(0).map((item) => item.id), ids,
-      'callbacks must not consume newer pending nodes');
+    assert.deepEqual(
+      page.weappHolder.layout.pending(0).map((item) => item.id),
+      ids,
+      'callbacks must not consume newer pending nodes',
+    );
     measureAllLayouts(page.weappHolder, page);
     const resize = page.queries.at(-1);
     for (const id of ids) assert.ok(resize.selectors.includes(`.rn-l${id}`));
@@ -764,8 +1009,12 @@ test('synchronous segment attachment and resize wait for the first page write', 
   let removedResize;
   const previousWx = globalThis.wx;
   globalThis.wx = {
-    onWindowResize(callback) { resize = callback; },
-    offWindowResize(callback) { removedResize = callback; },
+    onWindowResize(callback) {
+      resize = callback;
+    },
+    offWindowResize(callback) {
+      removedResize = callback;
+    },
   };
   t.after(() => {
     if (previousWx === undefined) delete globalThis.wx;
@@ -774,12 +1023,18 @@ test('synchronous segment attachment and resize wait for the first page write', 
   function Screen(): any {
     const [visible, setVisible] = useState(false);
     show = () => runDiscreteWork(() => setVisible(true));
-    let deep = (createElement as any)('view', { onLayout: (event) => events.push(['segment', event.nativeEvent.layout.width]) });
+    let deep = (createElement as any)('view', {
+      onLayout: (event) => events.push(['segment', event.nativeEvent.layout.width]),
+    });
     for (let i = 0; i < 15; i++) deep = (createElement as any)('view', null, deep);
-    return (createElement as any)('view', null,
+    return (createElement as any)(
+      'view',
+      null,
       (createElement as any)('view', { onLayout: (event) => events.push(['anchor', event.nativeEvent.layout.width]) }),
-      visible && (createElement as any)('view', { onLayout: (event) => events.push(['new', event.nativeEvent.layout.width]) }),
-      deep);
+      visible &&
+        (createElement as any)('view', { onLayout: (event) => events.push(['new', event.nativeEvent.layout.width]) }),
+      deep,
+    );
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   let segment;
@@ -789,11 +1044,16 @@ test('synchronous segment attachment and resize wait for the first page write', 
     const [id] = this.weappOwnedSegments;
     segment = { ...deferredHost(), properties: { segment: id } };
     const setData = segment.setData;
-    segment.setData = function (data, done) { setData.call(this, data, done); done(); };
+    segment.setData = function (data, done) {
+      setData.call(this, data, done);
+      done();
+    };
     createSegmentComponent().lifetimes.attached.call(segment);
   };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   assert.equal(segment.queries.length, 1, 'attached can complete synchronously inside page setData');
   assert.equal(page.queries.length, 0, 'the segment callback cannot measure an unconfirmed page');
   completeQuery(segment.queries[0], 10);
@@ -805,18 +1065,31 @@ test('synchronous segment attachment and resize wait for the first page write', 
   assert.equal(page.queries.length, 0, 'resize cannot measure an unconfirmed page');
   assert.equal(segment.queries.length, 2);
   completeQuery(segment.queries[1], 20);
-  assert.deepEqual(events, [['segment', 10], ['segment', 20]]);
+  assert.deepEqual(events, [
+    ['segment', 10],
+    ['segment', 20],
+  ]);
 
   page.writes[0].callback();
   assert.ok(page.queries[0].selectors.includes(`.rn-l${anchor.id}`));
   assert.equal(page.queries[0].selectors.includes(`.rn-l${future.id}`), false);
   completeQuery(page.queries[0], 30);
-  assert.deepEqual(events, [['segment', 10], ['segment', 20], ['anchor', 30]]);
+  assert.deepEqual(events, [
+    ['segment', 10],
+    ['segment', 20],
+    ['anchor', 30],
+  ]);
   page.writes[1].callback();
   assert.ok(page.queries[1].selectors.includes(`.rn-l${anchor.id}`));
   assert.ok(page.queries[1].selectors.includes(`.rn-l${future.id}`));
   completeQuery(page.queries[1], 40);
-  assert.deepEqual(events, [['segment', 10], ['segment', 20], ['anchor', 30], ['anchor', 40], ['new', 40]]);
+  assert.deepEqual(events, [
+    ['segment', 10],
+    ['segment', 20],
+    ['anchor', 30],
+    ['anchor', 40],
+    ['new', 40],
+  ]);
   page.onUnload();
   assert.equal(removedResize, resize);
 });
@@ -827,16 +1100,26 @@ test('segment callbacks remeasure only the last confirmed page during a later pa
   function Screen(): any {
     const [visible, setVisible] = useState(false);
     show = () => runDiscreteWork(() => setVisible(true));
-    let deep = (createElement as any)('view', { onLayout: (event) => events.push(['segment', event.nativeEvent.layout.width]) },
-      (createElement as any)('text', null, String(visible)));
+    let deep = (createElement as any)(
+      'view',
+      { onLayout: (event) => events.push(['segment', event.nativeEvent.layout.width]) },
+      (createElement as any)('text', null, String(visible)),
+    );
     for (let i = 0; i < 15; i++) deep = (createElement as any)('view', null, deep);
-    return (createElement as any)('view', null,
+    return (createElement as any)(
+      'view',
+      null,
       (createElement as any)('view', { onLayout: (event) => events.push(['anchor', event.nativeEvent.layout.width]) }),
-      visible && (createElement as any)('view', { onLayout: (event) => events.push(['new', event.nativeEvent.layout.width]) }), deep);
+      visible &&
+        (createElement as any)('view', { onLayout: (event) => events.push(['new', event.nativeEvent.layout.width]) }),
+      deep,
+    );
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   page.writes[0].callback();
   completeQuery(page.queries[0], 10);
   const [id] = page.weappOwnedSegments;
@@ -856,13 +1139,22 @@ test('segment callbacks remeasure only the last confirmed page during a later pa
   assert.equal(page.queries[2].selectors.includes(`.rn-l${future.id}`), false);
   completeQuery(segment.queries[1], 30);
   completeQuery(page.queries[2], 30);
-  assert.equal(events.some(([name]) => name === 'new'), false);
+  assert.equal(
+    events.some(([name]) => name === 'new'),
+    false,
+  );
   page.writes[1].callback();
   assert.ok(page.queries[3].selectors.includes(`.rn-l${anchor.id}`));
   assert.ok(page.queries[3].selectors.includes(`.rn-l${future.id}`));
   completeQuery(page.queries[3], 60);
-  assert.deepEqual(events.filter(([name]) => name === 'new'), [['new', 60]]);
-  assert.deepEqual(events.filter(([name]) => name === 'anchor').map(([, width]) => width), [10, 20, 30, 60]);
+  assert.deepEqual(
+    events.filter(([name]) => name === 'new'),
+    [['new', 60]],
+  );
+  assert.deepEqual(
+    events.filter(([name]) => name === 'anchor').map(([, width]) => width),
+    [10, 20, 30, 60],
+  );
 });
 
 test('queued page callbacks and resize retain the newest completed snapshot', async (t) => {
@@ -871,15 +1163,26 @@ test('queued page callbacks and resize retain the newest completed snapshot', as
   function Screen(): any {
     const [count, setCount] = useState(0);
     update = (value) => runDiscreteWork(() => setCount(value));
-    return (createElement as any)('view', null,
-      (createElement as any)('view', { key: 'anchor', onLayout: (event) => events.push(['anchor', event.nativeEvent.layout.width]) }),
-      Array.from({ length: count }, (_, index) => (createElement as any)('view', {
-        key: index, onLayout: (event) => events.push([index, event.nativeEvent.layout.width]),
-      })));
+    return (createElement as any)(
+      'view',
+      null,
+      (createElement as any)('view', {
+        key: 'anchor',
+        onLayout: (event) => events.push(['anchor', event.nativeEvent.layout.width]),
+      }),
+      Array.from({ length: count }, (_, index) =>
+        (createElement as any)('view', {
+          key: index,
+          onLayout: (event) => events.push([index, event.nativeEvent.layout.width]),
+        }),
+      ),
+    );
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   page.writes[0].callback();
   update(1);
   await Promise.resolve();
@@ -901,11 +1204,20 @@ test('queued page callbacks and resize retain the newest completed snapshot', as
   page.writes[0].callback();
   page.writes[1].callback();
   assert.equal(page.queries.length, 2);
-  assert.deepEqual(events, [['anchor', 10], ['anchor', 80], [0, 80], [1, 80]]);
+  assert.deepEqual(events, [
+    ['anchor', 10],
+    ['anchor', 80],
+    [0, 80],
+    [1, 80],
+  ]);
   measureAllLayouts(page.weappHolder, page);
   for (const id of ids) assert.ok(page.queries[2].selectors.includes(`.rn-l${id}`));
   completeQuery(page.queries[2], 90);
-  assert.deepEqual(events.slice(-3), [['anchor', 90], [0, 90], [1, 90]]);
+  assert.deepEqual(events.slice(-3), [
+    ['anchor', 90],
+    [0, 90],
+    [1, 90],
+  ]);
 });
 
 test('unloading before any page callback discards snapshots and delayed requests', async (t) => {
@@ -914,13 +1226,18 @@ test('unloading before any page callback discards snapshots and delayed requests
   function Screen(): any {
     const [visible, setVisible] = useState(false);
     show = () => runDiscreteWork(() => setVisible(true));
-    return (createElement as any)('view', null,
+    return (createElement as any)(
+      'view',
+      null,
       (createElement as any)('view', { onLayout: () => events.push('anchor') }),
-      visible && (createElement as any)('view', { onLayout: () => events.push('new') }));
+      visible && (createElement as any)('view', { onLayout: () => events.push('new') }),
+    );
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   show();
   await Promise.resolve();
   const holder = page.weappHolder;
@@ -937,11 +1254,18 @@ test('unloading before any page callback discards snapshots and delayed requests
 
 test('callbacks from an unloaded page cannot affect a reload on the same instance', (t) => {
   const events: any[] = [];
-  const page = { ...createPage(() => (createElement as any)('view', {
-    onLayout: (event) => events.push(event.nativeEvent.layout.width),
-  })), ...deferredHost() };
+  const page = {
+    ...createPage(() =>
+      (createElement as any)('view', {
+        onLayout: (event) => events.push(event.nativeEvent.layout.width),
+      }),
+    ),
+    ...deferredHost(),
+  };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   const oldHolder = page.weappHolder;
   page.writes[0].callback();
   assert.equal(page.queries.length, 1);
@@ -970,18 +1294,43 @@ test('a real page preserves report ordering when a host node moves between owner
   function Screen(): any {
     const [count, setCount] = useState(0);
     bump = () => runDiscreteWork(() => setCount((value) => value + 1));
-    let deep = (createElement as any)('view', { ref: (node) => { destination = node; } },
-      (createElement as any)('view', { onLayout: () => {} }));
+    let deep = (createElement as any)(
+      'view',
+      {
+        ref: (node) => {
+          destination = node;
+        },
+      },
+      (createElement as any)('view', { onLayout: () => {} }),
+    );
     for (let i = 0; i < 14; i++) deep = (createElement as any)('view', null, deep);
-    return (createElement as any)('view', null,
-      (createElement as any)('view', { ref: (node) => { source = node; } },
-        (createElement as any)('view', { ref: (node) => { target = node; }, onLayout: (event) => events.push(event.nativeEvent.layout.width) })),
-      (createElement as any)('view', { onLayout: () => {} }), deep,
-      (createElement as any)('text', null, String(count)));
+    return (createElement as any)(
+      'view',
+      null,
+      (createElement as any)(
+        'view',
+        {
+          ref: (node) => {
+            source = node;
+          },
+        },
+        (createElement as any)('view', {
+          ref: (node) => {
+            target = node;
+          },
+          onLayout: (event) => events.push(event.nativeEvent.layout.width),
+        }),
+      ),
+      (createElement as any)('view', { onLayout: () => {} }),
+      deep,
+      (createElement as any)('text', null, String(count)),
+    );
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   const [owner] = page.weappOwnedSegments;
   assert.equal(destination.id, owner);
   const id = target.id;
@@ -1035,19 +1384,38 @@ test('a real page preserves report ordering when a host node moves between owner
 
 test('page reports use indexed layout lookup rather than rescanning every node', (t) => {
   const events: any[] = [];
-  const page = { ...createPage(() => (createElement as any)('view', null,
-    Array.from({ length: 150 }, (_, index) => (createElement as any)('view', {
-      key: index, onLayout: () => events.push(index),
-    })))), ...deferredHost() };
+  const page = {
+    ...createPage(() =>
+      (createElement as any)(
+        'view',
+        null,
+        Array.from({ length: 150 }, (_, index) =>
+          (createElement as any)('view', {
+            key: index,
+            onLayout: () => events.push(index),
+          }),
+        ),
+      ),
+    ),
+    ...deferredHost(),
+  };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   const layout = page.weappHolder.layout;
   const all = layout.all;
   const item = layout.item;
   let scans = 0;
   let lookups = 0;
-  layout.all = (...args) => { scans++; return all(...args); };
-  layout.item = (...args) => { lookups++; return item(...args); };
+  layout.all = (...args) => {
+    scans++;
+    return all(...args);
+  };
+  layout.item = (...args) => {
+    lookups++;
+    return item(...args);
+  };
   page.writes[0].callback();
   completeQuery(page.queries[0]);
   assert.equal(events.length, 150);
@@ -1059,15 +1427,26 @@ test('unversioned external page holders retain live-layout compatibility', () =>
   const page = deferredHost();
   const reports: any[] = [];
   const items = [{ id: 123, owner: 0, parent: null, parentOwner: 0 }];
-  const holder = { page, closed: false, layout: {
-    all(owner) { return items.filter((item) => owner === undefined || item.owner === owner); },
-    report(id, rect) { reports.push([id, rect.width]); },
-  } };
+  const holder = {
+    page,
+    closed: false,
+    layout: {
+      all(owner) {
+        return items.filter((item) => owner === undefined || item.owner === owner);
+      },
+      report(id, rect) {
+        reports.push([id, rect.width]);
+      },
+    },
+  };
   measureLayouts(holder, 0, page);
   completeQuery(page.queries[0], 30);
   measureAllLayouts(holder, page);
   completeQuery(page.queries[1], 60);
-  assert.deepEqual(reports, [[123, 30], [123, 60]]);
+  assert.deepEqual(reports, [
+    [123, 30],
+    [123, 60],
+  ]);
 });
 
 test('an old segment write cannot consume nodes from later writes', async (t) => {
@@ -1076,15 +1455,22 @@ test('an old segment write cannot consume nodes from later writes', async (t) =>
   function Screen(): any {
     const [count, setCount] = useState(0);
     update = (value) => runDiscreteWork(() => setCount(value));
-    let child = (createElement as any)('view', null, (createElement as any)('text', { key: 'anchor', onLayout: () => {} }, 'anchor'),
+    let child = (createElement as any)(
+      'view',
+      null,
+      (createElement as any)('text', { key: 'anchor', onLayout: () => {} }, 'anchor'),
       Array.from({ length: count }, (_, index) =>
-        (createElement as any)('view', { key: index, onLayout: () => events.push(index) })));
+        (createElement as any)('view', { key: index, onLayout: () => events.push(index) }),
+      ),
+    );
     for (let i = 0; i < 15; i++) child = (createElement as any)('view', null, child);
     return child;
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   const [id] = page.weappOwnedSegments;
   const segment = { ...deferredHost(), properties: { segment: id } };
   createSegmentComponent().lifetimes.attached.call(segment);
@@ -1113,15 +1499,20 @@ test('segment resize measures only the latest confirmed write', async (t) => {
   function Screen(): any {
     const [visible, setVisible] = useState(false);
     show = () => runDiscreteWork(() => setVisible(true));
-    let child = (createElement as any)('view', null,
+    let child = (createElement as any)(
+      'view',
+      null,
       (createElement as any)('text', { onLayout: () => {} }, 'anchor'),
-      visible && (createElement as any)('view', { onLayout: () => events.push('new') }));
+      visible && (createElement as any)('view', { onLayout: () => events.push('new') }),
+    );
     for (let i = 0; i < 15; i++) child = (createElement as any)('view', null, child);
     return child;
   }
   const page = { ...createPage(Screen), ...deferredHost() };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   const [id] = page.weappOwnedSegments;
   const segment = { ...deferredHost(), properties: { segment: id } };
   createSegmentComponent().lifetimes.attached.call(segment);
@@ -1159,15 +1550,28 @@ test('a newer segment callback supersedes older callbacks even while its query i
   completeQuery(page.queries[0], 70);
   assert.equal(segment.queries.length, 1);
   assert.equal(page.queries.length, 1);
-  assert.deepEqual(layouts.map(([name, layout]: any) => [name, layout.width]), [['segment', 80], ['page', 70]]);
+  assert.deepEqual(
+    layouts.map(([name, layout]: any) => [name, layout.width]),
+    [
+      ['segment', 80],
+      ['page', 70],
+    ],
+  );
 });
 
 for (const failure of ['create', 'select', 'rect', 'exec']) {
   test(`selector ${failure} failure releases the queue and preserves measurements`, (t) => {
     const events: any[] = [];
-    const page = { ...createPage(() => (createElement as any)('view', { onLayout: (event) => events.push(event.nativeEvent.layout.width) })), ...deferredHost() };
+    const page = {
+      ...createPage(() =>
+        (createElement as any)('view', { onLayout: (event) => events.push(event.nativeEvent.layout.width) }),
+      ),
+      ...deferredHost(),
+    };
     page.onLoad();
-    t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+    t.after(() => {
+      if (!page.weappHolder.closed) page.onUnload();
+    });
     const create = page.createSelectorQuery;
     const error = new Error(failure);
     page.createSelectorQuery = () => {
@@ -1181,7 +1585,9 @@ for (const failure of ['create', 'select', 'rect', 'exec']) {
           if (failure === 'rect') throw error;
           return this;
         },
-        exec() { throw error; },
+        exec() {
+          throw error;
+        },
       };
     };
     assert.throws(() => page.writes[0].callback(), error);
@@ -1195,9 +1601,16 @@ for (const failure of ['create', 'select', 'rect', 'exec']) {
 
 test('null and missing query results leave the queue available for a later retry', (t) => {
   const events: any[] = [];
-  const page = { ...createPage(() => (createElement as any)('view', { onLayout: (event) => events.push(event.nativeEvent.layout.width) })), ...deferredHost() };
+  const page = {
+    ...createPage(() =>
+      (createElement as any)('view', { onLayout: (event) => events.push(event.nativeEvent.layout.width) }),
+    ),
+    ...deferredHost(),
+  };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   page.writes[0].callback();
   page.queries[0].callback(null);
   page.queries[0].callback([{ left: 0, top: 0, width: 99, height: 1 }]);
@@ -1212,9 +1625,16 @@ test('null and missing query results leave the queue available for a later retry
 
 test('null results still drain a request already queued behind the query', (t) => {
   const events: any[] = [];
-  const page = { ...createPage(() => (createElement as any)('view', { onLayout: (event) => events.push(event.nativeEvent.layout.width) })), ...deferredHost() };
+  const page = {
+    ...createPage(() =>
+      (createElement as any)('view', { onLayout: (event) => events.push(event.nativeEvent.layout.width) }),
+    ),
+    ...deferredHost(),
+  };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   page.writes[0].callback();
   measureAllLayouts(page.weappHolder, page);
   page.queries[0].callback(null);
@@ -1225,15 +1645,30 @@ test('null results still drain a request already queued behind the query', (t) =
 
 test('a callback from a failed exec cannot release a newer query', (t) => {
   const events: any[] = [];
-  const page = { ...createPage(() => (createElement as any)('view', { onLayout: (event) => events.push(event.nativeEvent.layout.width) })), ...deferredHost() };
+  const page = {
+    ...createPage(() =>
+      (createElement as any)('view', { onLayout: (event) => events.push(event.nativeEvent.layout.width) }),
+    ),
+    ...deferredHost(),
+  };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   const create = page.createSelectorQuery;
   const error = new Error('exec');
   let lateCallback;
   page.createSelectorQuery = () => ({
-    select() { return this; }, boundingClientRect() { return this; },
-    exec(callback) { lateCallback = callback; throw error; },
+    select() {
+      return this;
+    },
+    boundingClientRect() {
+      return this;
+    },
+    exec(callback) {
+      lateCallback = callback;
+      throw error;
+    },
   });
   assert.throws(() => page.writes[0].callback(), error);
   page.createSelectorQuery = create;
@@ -1250,19 +1685,36 @@ test('a callback from a failed exec cannot release a newer query', (t) => {
 
 test('an exec that throws after its synchronous callback does not release the next query', (t) => {
   const events: any[] = [];
-  const page = { ...createPage(() => (createElement as any)('view', { onLayout: (event) => {
-    events.push(event.nativeEvent.layout.width);
-    if (events.length === 1) measureAllLayouts(page.weappHolder, page);
-  } })), ...deferredHost() };
+  const page = {
+    ...createPage(() =>
+      (createElement as any)('view', {
+        onLayout: (event) => {
+          events.push(event.nativeEvent.layout.width);
+          if (events.length === 1) measureAllLayouts(page.weappHolder, page);
+        },
+      }),
+    ),
+    ...deferredHost(),
+  };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   const create = page.createSelectorQuery;
   const error = new Error('after callback');
   page.createSelectorQuery = () => {
     page.createSelectorQuery = create;
     return {
-      select() { return this; }, boundingClientRect() { return this; },
-      exec(callback) { callback([{ left: 0, top: 0, width: 10, height: 1 }]); throw error; },
+      select() {
+        return this;
+      },
+      boundingClientRect() {
+        return this;
+      },
+      exec(callback) {
+        callback([{ left: 0, top: 0, width: 10, height: 1 }]);
+        throw error;
+      },
     };
   };
   assert.throws(() => page.writes[0].callback(), error);
@@ -1282,8 +1734,16 @@ test('a failed segment query and its late callback stay stale after reattachment
   const error = new Error('exec');
   let lateCallback;
   segment.createSelectorQuery = () => ({
-    select() { return this; }, boundingClientRect() { return this; },
-    exec(callback) { lateCallback = callback; throw error; },
+    select() {
+      return this;
+    },
+    boundingClientRect() {
+      return this;
+    },
+    exec(callback) {
+      lateCallback = callback;
+      throw error;
+    },
   });
   attach(segment);
   assert.throws(() => segment.writes[0].callback(), error);
@@ -1295,7 +1755,10 @@ test('a failed segment query and its late callback stay stale after reattachment
   assert.equal(segment.queries.length, 1);
   lateCallback([{ left: 0, top: 0, width: 10, height: 1 }]);
   completeQuery(segment.queries[0], 60);
-  assert.deepEqual(layouts.filter(([name]) => name === 'segment').map(([, layout]) => layout.width), [60]);
+  assert.deepEqual(
+    layouts.filter(([name]) => name === 'segment').map(([, layout]) => layout.width),
+    [60],
+  );
 });
 
 test('a resize query failure does not block other owners', (t) => {
@@ -1307,27 +1770,44 @@ test('a resize query failure does not block other owners', (t) => {
   completeQuery(page.queries[0], 10);
   const create = page.createSelectorQuery;
   const error = new Error('page resize');
-  page.createSelectorQuery = () => { throw error; };
+  page.createSelectorQuery = () => {
+    throw error;
+  };
   assert.throws(() => measureAllLayouts(page.weappHolder, page), error);
   assert.equal(segment.queries.length, 2);
   completeQuery(segment.queries[1], 80);
   page.createSelectorQuery = create;
   measureLayouts(page.weappHolder, 0, page);
   completeQuery(page.queries[1], 70);
-  assert.deepEqual(layouts.map(([name, layout]: any) => [name, layout.width]), [
-    ['segment', 10], ['page', 10], ['segment', 80], ['page', 70],
-  ]);
+  assert.deepEqual(
+    layouts.map(([name, layout]: any) => [name, layout.width]),
+    [
+      ['segment', 10],
+      ['page', 10],
+      ['segment', 80],
+      ['page', 70],
+    ],
+  );
 });
 
 test('a throwing layout handler releases and drains the queue only once', (t) => {
   const events: any[] = [];
   const error = new Error('onLayout');
-  const page = { ...createPage(() => (createElement as any)('view', { onLayout: (event) => {
-    events.push(event.nativeEvent.layout.width);
-    if (events.length === 1) throw error;
-  } })), ...deferredHost() };
+  const page = {
+    ...createPage(() =>
+      (createElement as any)('view', {
+        onLayout: (event) => {
+          events.push(event.nativeEvent.layout.width);
+          if (events.length === 1) throw error;
+        },
+      }),
+    ),
+    ...deferredHost(),
+  };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   page.writes[0].callback();
   measureAllLayouts(page.weappHolder, page);
   assert.throws(() => completeQuery(page.queries[0], 10), error);
@@ -1348,14 +1828,22 @@ for (const change of ['owner', 'parent', 'parentOwner']) {
     ];
     const pending = new Set([1, 2]);
     const reports: any[] = [];
-    const holder = { page: deferredHost(), closed: false, layout: {
-      all(which) { return items.filter((item) => which === undefined || item.owner === which).map((item) => ({ ...item })); },
-      pending(which) { return this.all(which).filter((item) => pending.delete(item.id)); },
-      report(id): any {
-        reports.push(id);
-        if (id === 1) items[1][change] = change === 'owner' ? -2002 : change === 'parent' ? 4 : 0;
+    const holder = {
+      page: deferredHost(),
+      closed: false,
+      layout: {
+        all(which) {
+          return items.filter((item) => which === undefined || item.owner === which).map((item) => ({ ...item }));
+        },
+        pending(which) {
+          return this.all(which).filter((item) => pending.delete(item.id));
+        },
+        report(id): any {
+          reports.push(id);
+          if (id === 1) items[1][change] = change === 'owner' ? -2002 : change === 'parent' ? 4 : 0;
+        },
       },
-    } };
+    };
     registry.set(owner, { mount: holder, instance, attachment: {} });
     t.after(() => registry.delete(owner));
     measureLayouts(holder, owner, instance);
@@ -1366,15 +1854,28 @@ for (const change of ['owner', 'parent', 'parentOwner']) {
 
 test('a missing same-owner parent rectangle falls back to viewport coordinates', (t) => {
   const events: any[] = [];
-  const page = { ...createPage(() => (createElement as any)('view', null,
-    (createElement as any)('view', { onLayout: (event) => events.push(event.nativeEvent.layout) }))), ...deferredHost() };
+  const page = {
+    ...createPage(() =>
+      (createElement as any)(
+        'view',
+        null,
+        (createElement as any)('view', { onLayout: (event) => events.push(event.nativeEvent.layout) }),
+      ),
+    ),
+    ...deferredHost(),
+  };
   page.onLoad();
-  t.after(() => { if (!page.weappHolder.closed) page.onUnload(); });
+  t.after(() => {
+    if (!page.weappHolder.closed) page.onUnload();
+  });
   const [item] = page.weappHolder.layout.all(0);
   page.writes[0].callback();
   const query = page.queries[0];
-  query.callback(query.selectors.map((selector) => selector === `.rn-l${item.id}`
-    ? { left: 17, top: 29, width: 3, height: 4 } : null));
+  query.callback(
+    query.selectors.map((selector) =>
+      selector === `.rn-l${item.id}` ? { left: 17, top: 29, width: 3, height: 4 } : null,
+    ),
+  );
   assert.deepEqual(events, [{ x: 17, y: 29, width: 3, height: 4 }]);
 });
 

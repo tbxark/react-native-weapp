@@ -6,10 +6,14 @@ const measureStates = new WeakMap();
 const measureReports = new WeakMap();
 
 function measureItems(holder: any, owner: any, instance: any, items: any, current: any, done: any) {
-  const selectorIds = [...new Set(items.flatMap((item: any) => [
-    item.id,
-    ...(item.parent != null && item.parentOwner === owner ? [item.parent] : []),
-  ]))];
+  const selectorIds = [
+    ...new Set(
+      items.flatMap((item: any) => [
+        item.id,
+        ...(item.parent != null && item.parentOwner === owner ? [item.parent] : []),
+      ]),
+    ),
+  ];
   let reports: any;
   let sequence: any;
   const registered: any[] = [];
@@ -51,30 +55,45 @@ function measureItems(holder: any, owner: any, instance: any, items: any, curren
     // Different owners can overlap when a node moves; retain ordering only while queries are in flight.
     for (const item of items) {
       let report = reports.items.get(item.id);
-      if (!report) reports.items.set(item.id, report = { active: 0, latest: 0 });
+      if (!report) reports.items.set(item.id, (report = { active: 0, latest: 0 }));
       report.active++;
       registered.push([item.id, report]);
     }
-    query.exec((results: any) => complete(() => {
-      if (!current() || !Array.isArray(results)) return;
-      const rects = new Map(selectorIds.map((id: any, index: any) => [id, results[index]]));
-      for (const item of items) {
-        if (!current()) break;
-        const rect = rects.get(item.id);
-        if (!rect) continue;
-        // A preceding onLayout may synchronously remove or reparent this node.
-        const now = holder.layout.item ? holder.layout.item(item.id) : holder.layout.all(owner).find((live: any) => live.id === item.id);
-        const report = reports.items.get(item.id);
-        if (!now || now.owner !== owner || now.parent !== item.parent || now.parentOwner !== item.parentOwner || report.latest > sequence) continue;
-        report.latest = sequence;
-        // Missing parent rectangles intentionally fall back to viewport coordinates.
-        const parentRect = item.parent != null && item.parentOwner === owner ? rects.get(item.parent) : undefined;
-        holder.layout.report(item.id, rect, parentRect);
-      }
-    }));
+    query.exec((results: any) =>
+      complete(() => {
+        if (!current() || !Array.isArray(results)) return;
+        const rects = new Map(selectorIds.map((id: any, index: any) => [id, results[index]]));
+        for (const item of items) {
+          if (!current()) break;
+          const rect = rects.get(item.id);
+          if (!rect) continue;
+          // A preceding onLayout may synchronously remove or reparent this node.
+          const now = holder.layout.item
+            ? holder.layout.item(item.id)
+            : holder.layout.all(owner).find((live: any) => live.id === item.id);
+          const report = reports.items.get(item.id);
+          if (
+            !now ||
+            now.owner !== owner ||
+            now.parent !== item.parent ||
+            now.parentOwner !== item.parentOwner ||
+            report.latest > sequence
+          )
+            continue;
+          report.latest = sequence;
+          // Missing parent rectangles intentionally fall back to viewport coordinates.
+          const parentRect = item.parent != null && item.parentOwner === owner ? rects.get(item.parent) : undefined;
+          holder.layout.report(item.id, rect, parentRect);
+        }
+      }),
+    );
   } catch (error: any) {
     // A synchronous query failure must not release a later query started by a callback.
-    try { complete(); } catch { /* Preserve the original error. */ }
+    try {
+      complete();
+    } catch {
+      /* Preserve the original error. */
+    }
     throw error;
   }
 }
@@ -83,9 +102,9 @@ function requestMeasurement(holder: any, owner: any, instance: any, all: any, sn
   if (holder?.closed || !holder?.layout || typeof instance?.createSelectorQuery !== 'function') return;
   const entry = owner === 0 ? undefined : registry.get(owner);
   const attachment = owner === 0 ? holder : entry?.attachment;
-  const valid = () => !holder.closed && (owner === 0
-    ? holder.page === instance
-    : entry && isCurrentSegment(entry, holder, owner, instance, attachment));
+  const valid = () =>
+    !holder.closed &&
+    (owner === 0 ? holder.page === instance : entry && isCurrentSegment(entry, holder, owner, instance, attachment));
   if (!valid()) return;
 
   let states = measureStates.get(instance);
@@ -118,11 +137,14 @@ function requestMeasurement(holder: any, owner: any, instance: any, all: any, sn
     // Never consume unversioned renderer pending: an older callback could
     // discard nodes belonging to a later write. Use only completed writes for
     // real pages and segments, including when a resize is queued in flight.
-    const items = owner === 0 && holder.pageLayout !== undefined
-      ? holder.pageLayout.snapshot
-      : all && owner !== 0 && attachment.layoutSnapshot !== undefined
-        ? attachment.layoutSnapshot
-        : all || snapshot === undefined ? holder.layout.all(owner) : snapshot;
+    const items =
+      owner === 0 && holder.pageLayout !== undefined
+        ? holder.pageLayout.snapshot
+        : all && owner !== 0 && attachment.layoutSnapshot !== undefined
+          ? attachment.layoutSnapshot
+          : all || snapshot === undefined
+            ? holder.layout.all(owner)
+            : snapshot;
     if (!items.length) return;
     state.active = true;
     measureItems(holder, owner, instance, items, valid, () => {
@@ -138,8 +160,14 @@ export function measureLayouts(holder: any, owner: any, instance?: any) {
 }
 
 function isCurrentSegment(entry: any, holder: any, id: any, instance: any, attachment: any) {
-  return !holder.closed && registry.get(id) === entry && entry.mount === holder &&
-    entry.instance === instance && entry.attachment === attachment && instance.properties.segment === id;
+  return (
+    !holder.closed &&
+    registry.get(id) === entry &&
+    entry.mount === holder &&
+    entry.instance === instance &&
+    entry.attachment === attachment &&
+    instance.properties.segment === id
+  );
 }
 
 function segmentMeasurement(holder: any, id: any, attachment: any) {
@@ -147,7 +175,8 @@ function segmentMeasurement(holder: any, id: any, attachment: any) {
 }
 
 function measureSegmentAndPage(entry: any, holder: any, id: any, instance: any, attachment: any, measurement: any) {
-  if (!isCurrentSegment(entry, holder, id, instance, attachment) || measurement.sequence < attachment.layoutCompleted) return;
+  if (!isCurrentSegment(entry, holder, id, instance, attachment) || measurement.sequence < attachment.layoutCompleted)
+    return;
   attachment.layoutCompleted = measurement.sequence;
   attachment.layoutSnapshot = measurement.items;
   try {
@@ -156,7 +185,9 @@ function measureSegmentAndPage(entry: any, holder: any, id: any, instance: any, 
     // A broken segment query must not prevent the page from measuring.
     try {
       if (isCurrentSegment(entry, holder, id, instance, attachment)) measureLayouts(holder, 0, holder.page);
-    } catch { /* Preserve the segment error. */ }
+    } catch {
+      /* Preserve the segment error. */
+    }
     throw error;
   }
   if (isCurrentSegment(entry, holder, id, instance, attachment)) measureLayouts(holder, 0, holder.page);
@@ -206,7 +237,8 @@ export function publish(holder: any, segments: any, owned: any): any {
       if (holder.closed) return;
       const instance = entry.instance;
       const attachment = entry.attachment;
-      if (!instance || !isCurrentSegment(entry, holder, id, instance, attachment) || entry.shown === entry.latest) continue;
+      if (!instance || !isCurrentSegment(entry, holder, id, instance, attachment) || entry.shown === entry.latest)
+        continue;
       const shown = entry.shown;
       const latest = entry.latest;
       const observer = metricObserver();

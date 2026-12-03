@@ -1,9 +1,26 @@
 import { createElement } from 'react';
 import { FlatList } from '@react-native-weapp/components/components/lists';
 import {
-  Pressable, ScrollView, Switch, TextInput, TouchableHighlight, TouchableNativeFeedback, TouchableOpacity, TouchableWithoutFeedback, View,
+  Pressable,
+  ScrollView,
+  Switch,
+  TextInput,
+  TouchableHighlight,
+  TouchableNativeFeedback,
+  TouchableOpacity,
+  TouchableWithoutFeedback,
+  View,
 } from '@react-native-weapp/components/components/primitives';
-export { FlatList, ScrollView, Switch, TextInput, TouchableOpacity, TouchableHighlight, TouchableWithoutFeedback, TouchableNativeFeedback };
+export {
+  FlatList,
+  ScrollView,
+  Switch,
+  TextInput,
+  TouchableOpacity,
+  TouchableHighlight,
+  TouchableWithoutFeedback,
+  TouchableNativeFeedback,
+};
 
 export function GestureHandlerRootView({ children, style, ...rest }: any) {
   return createElement(View, { style: [{ flex: 1 }, style], ...rest }, children);
@@ -13,29 +30,45 @@ export function GestureDetector({ children }: any) {
 }
 
 function chainable() {
-  return new Proxy({}, {
+  return new Proxy(
+    {},
+    {
+      get(target: any, property: any) {
+        if (property === 'toJSON' || property === 'then') return undefined;
+        if (!(property in target)) target[property] = () => chainableInstance;
+        return target[property];
+      },
+    },
+  );
+}
+const chainableInstance = new Proxy(
+  {},
+  {
     get(target: any, property: any) {
-      if (property === 'toJSON' || property === 'then') return undefined;
+      if (property === 'then') return undefined;
       if (!(property in target)) target[property] = () => chainableInstance;
       return target[property];
     },
-  });
-}
-const chainableInstance = new Proxy({}, {
-  get(target: any, property: any) {
-    if (property === 'then') return undefined;
-    if (!(property in target)) target[property] = () => chainableInstance;
-    return target[property];
   },
-});
+);
 
 function builder() {
   return chainableInstance;
 }
 export const Gesture = {
-  Pan: builder, Tap: builder, LongPress: builder, Pinch: builder, Rotation: builder,
-  Fling: builder, ForceTouch: builder, Native: builder, Manual: builder, Hover: builder,
-  Race: (...gestures: any[]) => gestures, Simultaneous: (...gestures: any[]) => gestures, Exclusive: (...gestures: any[]) => gestures,
+  Pan: builder,
+  Tap: builder,
+  LongPress: builder,
+  Pinch: builder,
+  Rotation: builder,
+  Fling: builder,
+  ForceTouch: builder,
+  Native: builder,
+  Manual: builder,
+  Hover: builder,
+  Race: (...gestures: any[]) => gestures,
+  Simultaneous: (...gestures: any[]) => gestures,
+  Exclusive: (...gestures: any[]) => gestures,
 };
 export function gestureHandlerRootHOC(Component: any) {
   return Component;

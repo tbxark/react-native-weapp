@@ -1,6 +1,19 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  copyFileSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -9,7 +22,8 @@ type Manifest = Record<string, unknown>;
 
 const packageNames = ['host-spec', 'runtime', 'components', 'shims', 'cli', 'web'] as const;
 const scopedName = (name: string) => `@react-native-weapp/${name}`;
-const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const semver =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const packEnv = {
   ...process.env,
   COREPACK_ENABLE_NETWORK: '0',
@@ -55,7 +69,8 @@ function manifest(path: string, expectedName: string, expectedVersion?: string):
   const data = value as Manifest;
   if (data.name !== expectedName) fail(`Expected ${expectedName} in ${path}, got ${String(data.name)}`);
   if (typeof data.version !== 'string' || !semver.test(data.version)) fail(`Invalid version in ${path}`);
-  if (expectedVersion !== undefined && data.version !== expectedVersion) fail(`Version mismatch in ${path}: expected ${expectedVersion}, got ${data.version}`);
+  if (expectedVersion !== undefined && data.version !== expectedVersion)
+    fail(`Version mismatch in ${path}: expected ${expectedVersion}, got ${data.version}`);
   return data;
 }
 
@@ -63,7 +78,8 @@ function checkNormalized(data: Manifest, label: string): void {
   for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
     const dependencies = data[field];
     if (dependencies === undefined) continue;
-    if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) fail(`Invalid ${field} in ${label}`);
+    if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies))
+      fail(`Invalid ${field} in ${label}`);
     for (const [name, range] of Object.entries(dependencies)) {
       if (typeof range !== 'string' || /^\s*workspace:/i.test(range)) fail(`Unnormalized ${field}.${name} in ${label}`);
     }
@@ -72,13 +88,18 @@ function checkNormalized(data: Manifest, label: string): void {
 
 function checkFacade(data: Manifest, label: string): void {
   const dependencies = data.dependencies;
-  if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) fail(`Missing facade dependencies in ${label}`);
-  const lists = [data.bundledDependencies, data.bundleDependencies].filter(value => value !== undefined);
-  if (!lists.length || lists.some(list => !Array.isArray(list) || packageNames.some(name => !list.includes(scopedName(name))))) {
+  if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies))
+    fail(`Missing facade dependencies in ${label}`);
+  const lists = [data.bundledDependencies, data.bundleDependencies].filter((value) => value !== undefined);
+  if (
+    !lists.length ||
+    lists.some((list) => !Array.isArray(list) || packageNames.some((name) => !list.includes(scopedName(name))))
+  ) {
     fail(`Facade must bundle all six scoped packages in ${label}`);
   }
   for (const name of packageNames) {
-    if (typeof (dependencies as Manifest)[scopedName(name)] !== 'string') fail(`Facade must depend on ${scopedName(name)} in ${label}`);
+    if (typeof (dependencies as Manifest)[scopedName(name)] !== 'string')
+      fail(`Facade must depend on ${scopedName(name)} in ${label}`);
   }
 }
 
@@ -92,14 +113,19 @@ function checkArchive(path: string, cwd: string): void {
   for (const name of names) {
     const normalized = name.endsWith('/') ? name.slice(0, -1) : name;
     const parts = normalized.split('/');
-    if (parts[0] !== 'package' || parts.some(part => !part || part === '.' || part === '..') || /[\\\x00-\x1f\x7f]/.test(name)) {
+    if (
+      parts[0] !== 'package' ||
+      parts.some((part) => !part || part === '.' || part === '..') ||
+      /[\\\x00-\x1f\x7f]/.test(name)
+    ) {
       fail(`Unsafe archive path in ${path}: ${JSON.stringify(name)}`);
     }
     if (seen.has(normalized)) fail(`Duplicate archive path in ${path}: ${name}`);
     seen.add(normalized);
   }
   const listing = run('tar', ['-tvzf', path], cwd).split('\n').filter(Boolean);
-  if (listing.length !== names.length || listing.some(line => !/^[d-]/.test(line))) fail(`Archive contains links or unsupported entries: ${path}`);
+  if (listing.length !== names.length || listing.some((line) => !/^[d-]/.test(line)))
+    fail(`Archive contains links or unsupported entries: ${path}`);
 }
 
 function checkEntry(root: string, target: string, label: string): void {
@@ -136,13 +162,16 @@ function checkPackageEntries(root: string, data: Manifest): void {
 }
 
 function checkNoNestedCopies(root: string): void {
-  const allowed = new Set(packageNames.map(name => join(root, 'node_modules', '@react-native-weapp', name)));
+  const allowed = new Set(packageNames.map((name) => join(root, 'node_modules', '@react-native-weapp', name)));
   function visit(dir: string): void {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isSymbolicLink()) fail(`Unexpected link in staging: ${path}`);
       if (!entry.isDirectory()) continue;
-      if (packageNames.some(name => path.endsWith(`${sep}node_modules${sep}@react-native-weapp${sep}${name}`)) && !allowed.has(path)) {
+      if (
+        packageNames.some((name) => path.endsWith(`${sep}node_modules${sep}@react-native-weapp${sep}${name}`)) &&
+        !allowed.has(path)
+      ) {
         fail(`Nested internal package would duplicate a singleton: ${path}`);
       }
       visit(path);
@@ -177,17 +206,29 @@ function checkRepacked(staged: string, repacked: string): void {
       }
     }
     visit(root);
-    return result.filter(file => !file.startsWith(`node_modules${sep}`) || file.startsWith(`node_modules${sep}@react-native-weapp${sep}`)).sort();
+    return result
+      .filter(
+        (file) =>
+          !file.startsWith(`node_modules${sep}`) || file.startsWith(`node_modules${sep}@react-native-weapp${sep}`),
+      )
+      .sort();
   }
   const stagedFiles = files(staged);
   const packedFiles = files(repacked);
-  if (!isDeepStrictEqual(stagedFiles, packedFiles)) fail(`Repacking changed the facade file list; missing: ${stagedFiles.filter(file => !packedFiles.includes(file))}; added: ${packedFiles.filter(file => !stagedFiles.includes(file))}`);
+  if (!isDeepStrictEqual(stagedFiles, packedFiles))
+    fail(
+      `Repacking changed the facade file list; missing: ${stagedFiles.filter((file) => !packedFiles.includes(file))}; added: ${packedFiles.filter((file) => !stagedFiles.includes(file))}`,
+    );
   for (const file of stagedFiles) {
     const original = join(staged, file);
     const actual = join(repacked, file);
     const originalStat = lstatSync(original);
     const actualStat = lstatSync(actual);
-    if (originalStat.size !== actualStat.size || (originalStat.mode & 0o111) !== (actualStat.mode & 0o111) || fileHash(original) !== fileHash(actual)) {
+    if (
+      originalStat.size !== actualStat.size ||
+      (originalStat.mode & 0o111) !== (actualStat.mode & 0o111) ||
+      fileHash(original) !== fileHash(actual)
+    ) {
       fail(`Repacking changed facade file or executable mode: ${file}`);
     }
   }
@@ -195,7 +236,8 @@ function checkRepacked(staged: string, repacked: string): void {
 
 function main(): string {
   const args = process.argv.slice(2);
-  if (args.length !== 1 || !args[0]) fail('Usage: node --import tsx scripts/pack-workspace.ts <existing-output-directory> (run from workspace root)');
+  if (args.length !== 1 || !args[0])
+    fail('Usage: node --import tsx scripts/pack-workspace.ts <existing-output-directory> (run from workspace root)');
   const workspace = realpathSync(process.cwd());
   const output = realpathSync(resolve(args[0]));
   directory(output);
@@ -246,14 +288,22 @@ function main(): string {
       manifest(join(destination, 'package.json'), scopedName(name), version);
       rmSync(destination, { recursive: true });
       mkdirSync(destination);
-      run('tar', ['-xzf', archives.get(name)!, '-C', destination, '--strip-components=1', '-p', '--no-same-owner'], scratch);
+      run(
+        'tar',
+        ['-xzf', archives.get(name)!, '-C', destination, '--strip-components=1', '-p', '--no-same-owner'],
+        scratch,
+      );
       const packed = manifest(join(destination, 'package.json'), scopedName(name), version);
       checkNormalized(packed, scopedName(name));
       checkPackageEntries(destination, packed);
     }
     checkNoNestedCopies(root);
     const result = join(scratch, 'result.tgz');
-    run('pnpm', ['pack', '--ignore-workspace', '--offline', '--ignore-scripts', '--ignore-pnpmfile', '--out', result], root);
+    run(
+      'pnpm',
+      ['pack', '--ignore-workspace', '--offline', '--ignore-scripts', '--ignore-pnpmfile', '--out', result],
+      root,
+    );
     checkArchive(result, scratch);
     const verification = join(scratch, 'verification');
     mkdirSync(verification);

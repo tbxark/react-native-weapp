@@ -35,7 +35,8 @@ export async function environmentDefines(cwd: any, enabled: any) {
     Object.assign(values, parseEnv(text));
   }
   for (const [key, value] of Object.entries(values)) {
-    if (key.startsWith('EXPO_PUBLIC_') && process.env[key] === undefined) defines[`process.env.${key}`] = JSON.stringify(String(value));
+    if (key.startsWith('EXPO_PUBLIC_') && process.env[key] === undefined)
+      defines[`process.env.${key}`] = JSON.stringify(String(value));
   }
   for (const [key, value] of Object.entries(process.env)) {
     if (key.startsWith('EXPO_PUBLIC_')) defines[`process.env.${key}`] = JSON.stringify(String(value));
@@ -61,11 +62,23 @@ export async function loadExpoDefines(expoConfig: any, cwd: any, window: any) {
         break;
       }
     }
-    const dynamicConfigs = await Promise.all(configDirs.flatMap((dir: any) => ['app.config.js', 'app.config.ts', 'app.config.mjs', 'app.config.cjs'].map((name: any) => lstat(join(dir, name)).then(() => true, (error: any) => {
-      if (error.code === 'ENOENT') return false;
-      throw error;
-    }))));
-    if (dynamicConfigs.some(Boolean)) console.warn('[react-native-weapp] Dynamic Expo configuration is not loaded automatically; set expoConfig explicitly with expo/config.');
+    const dynamicConfigs = await Promise.all(
+      configDirs.flatMap((dir: any) =>
+        ['app.config.js', 'app.config.ts', 'app.config.mjs', 'app.config.cjs'].map((name: any) =>
+          lstat(join(dir, name)).then(
+            () => true,
+            (error: any) => {
+              if (error.code === 'ENOENT') return false;
+              throw error;
+            },
+          ),
+        ),
+      ),
+    );
+    if (dynamicConfigs.some(Boolean))
+      console.warn(
+        '[react-native-weapp] Dynamic Expo configuration is not loaded automatically; set expoConfig explicitly with expo/config.',
+      );
   }
   if (!expoConfigObject || typeof expoConfigObject !== 'object' || Array.isArray(expoConfigObject)) {
     throw new Error('expoConfig must contain an Expo configuration object.');

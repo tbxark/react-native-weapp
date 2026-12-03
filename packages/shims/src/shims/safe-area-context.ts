@@ -38,18 +38,26 @@ export function SafeAreaProvider({ children, initialMetrics, ...rest }: any) {
     const update = () => {
       const next: any = readMetrics();
       if (!next) return;
-      setMetrics((current: any) => (
+      setMetrics((current: any) =>
         Object.keys(next.frame).every((key: any) => current.frame[key] === next.frame[key]) &&
-        Object.keys(next.insets).every((key: any) => current.insets[key] === next.insets[key]) ? current : next
-      ));
+        Object.keys(next.insets).every((key: any) => current.insets[key] === next.insets[key])
+          ? current
+          : next,
+      );
     };
     const subscription = Dimensions.addEventListener('change', update);
     update();
     return () => subscription.remove();
   }, []);
-  return createElement(SafeAreaInsetsContext.Provider, { value: metrics.insets },
-    createElement(SafeAreaFrameContext.Provider, { value: metrics.frame },
-      createElement(View, { style: { flex: 1 }, ...rest }, children)));
+  return createElement(
+    SafeAreaInsetsContext.Provider,
+    { value: metrics.insets },
+    createElement(
+      SafeAreaFrameContext.Provider,
+      { value: metrics.frame },
+      createElement(View, { style: { flex: 1 }, ...rest }, children),
+    ),
+  );
 }
 export function useSafeAreaInsets() {
   return useContext(SafeAreaInsetsContext) ?? zeroInsets;
@@ -58,7 +66,13 @@ export function useSafeAreaFrame() {
   return useContext(SafeAreaFrameContext) ?? zeroFrame;
 }
 const edgeKeys: Record<string, string> = { top: 'Top', right: 'Right', bottom: 'Bottom', left: 'Left' };
-export function SafeAreaView({ children, edges = ['top', 'right', 'bottom', 'left'], mode = 'padding', style, ...rest }: any) {
+export function SafeAreaView({
+  children,
+  edges = ['top', 'right', 'bottom', 'left'],
+  mode = 'padding',
+  style,
+  ...rest
+}: any) {
   const insets = useSafeAreaInsets();
   const insetStyle: Record<string, any> = {};
   for (const edge of edges) {
@@ -67,7 +81,9 @@ export function SafeAreaView({ children, edges = ['top', 'right', 'bottom', 'lef
   return createElement(View, { style: [insetStyle, style], ...rest }, children);
 }
 export function SafeAreaListener({ children }: any) {
-  return typeof children === 'function' ? children({ insets: useSafeAreaInsets(), frame: useSafeAreaFrame() }) : children;
+  return typeof children === 'function'
+    ? children({ insets: useSafeAreaInsets(), frame: useSafeAreaFrame() })
+    : children;
 }
 export function withSafeAreaInsets(Component: any) {
   return function WithSafeAreaInsets(props: any) {
@@ -78,6 +94,13 @@ export function useSafeAreaEnv() {
   return null;
 }
 export default {
-  SafeAreaProvider, SafeAreaView, useSafeAreaInsets, useSafeAreaFrame, SafeAreaInsetsContext, SafeAreaFrameContext,
-  initialWindowMetrics, SafeAreaListener, withSafeAreaInsets,
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+  useSafeAreaFrame,
+  SafeAreaInsetsContext,
+  SafeAreaFrameContext,
+  initialWindowMetrics,
+  SafeAreaListener,
+  withSafeAreaInsets,
 };

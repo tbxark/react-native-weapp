@@ -7,11 +7,14 @@ const ignoredFile = /^(html|api|middleware|native-intent)\./;
 
 function segmentsOf(pattern: any) {
   if (pattern === '/') return [];
-  return pattern.split('/').filter(Boolean).map((part: any) => {
-    if (/^\[\.\.\..+\]$/.test(part)) return { type: 'rest', name: part.slice(4, -1) };
-    if (/^\[.+\]$/.test(part)) return { type: 'param', name: part.slice(1, -1) };
-    return { type: 'static', value: part };
-  });
+  return pattern
+    .split('/')
+    .filter(Boolean)
+    .map((part: any) => {
+      if (/^\[\.\.\..+\]$/.test(part)) return { type: 'rest', name: part.slice(4, -1) };
+      if (/^\[.+\]$/.test(part)) return { type: 'param', name: part.slice(1, -1) };
+      return { type: 'static', value: part };
+    });
 }
 
 export function patternOf(name: any) {
@@ -22,12 +25,15 @@ export function patternOf(name: any) {
 
 export function pagePathOf(pattern: any) {
   if (pattern === '/') return 'pages/index/index';
-  const mapped = pattern.split('/').filter(Boolean).map((part: any) => {
-    if (/^\[\.\.\..+\]$/.test(part)) return '_rest_';
-    if (/^\[.+\]$/.test(part)) return `_${part.slice(1, -1)}_`.replace(/[^\w-]/g, '-');
-    if (part.startsWith('+')) return '_' + part.slice(1).replace(/[^\w-]/g, '-');
-    return part.replace(/[^\w-]/g, '-');
-  });
+  const mapped = pattern
+    .split('/')
+    .filter(Boolean)
+    .map((part: any) => {
+      if (/^\[\.\.\..+\]$/.test(part)) return '_rest_';
+      if (/^\[.+\]$/.test(part)) return `_${part.slice(1, -1)}_`.replace(/[^\w-]/g, '-');
+      if (part.startsWith('+')) return '_' + part.slice(1).replace(/[^\w-]/g, '-');
+      return part.replace(/[^\w-]/g, '-');
+    });
   const base = `pages/${mapped.join('/')}`;
   return mapped.length === 1 ? `${base}/index` : base;
 }
@@ -57,7 +63,8 @@ async function walk(dir: any, prefix: any = '') {
       output.layouts.push({ file, dir: prefix, priority });
       continue;
     }
-    if (base.startsWith('_') || (base.startsWith('+') && base !== '+not-found') || ignoredFile.test(entry.name)) continue;
+    if (base.startsWith('_') || (base.startsWith('+') && base !== '+not-found') || ignoredFile.test(entry.name))
+      continue;
     output.files.push({ name: prefix ? `${prefix}/${base}` : base, file, priority });
   }
   return output;
@@ -97,18 +104,33 @@ export async function scanAppDir(appDir: any, { initialRoute = '/' }: any = {}) 
   const collisions = new Map();
   for (const route of routes) {
     if (collisions.has(route.page)) {
-      throw new Error(`Routes ${collisions.get(route.page)} and ${route.file} map to the same WeChat page ${route.page}.`);
+      throw new Error(
+        `Routes ${collisions.get(route.page)} and ${route.file} map to the same WeChat page ${route.page}.`,
+      );
     }
     collisions.set(route.page, route.file);
   }
-  const rank = (route: any) => route.notFound ? 3 : route.segments.some((segment: any) => segment.type === 'rest') ? 2 : route.segments.some((segment: any) => segment.type === 'param') ? 1 : 0;
+  const rank = (route: any) =>
+    route.notFound
+      ? 3
+      : route.segments.some((segment: any) => segment.type === 'rest')
+        ? 2
+        : route.segments.some((segment: any) => segment.type === 'param')
+          ? 1
+          : 0;
   routes.sort((a: any, b: any) => rank(a) - rank(b));
-  const initial = routes.find((route: any) => route.pattern === initialRoute && !route.notFound)
-    ?? routes.find((route: any) => !route.notFound && route.segments.every((segment: any) => segment.type === 'static'));
+  const initial =
+    routes.find((route: any) => route.pattern === initialRoute && !route.notFound) ??
+    routes.find((route: any) => !route.notFound && route.segments.every((segment: any) => segment.type === 'static'));
   const ordered = initial ? [initial, ...routes.filter((route: any) => route !== initial)] : routes;
   const notFound = routes.find((route: any) => route.notFound) ?? null;
   const manifest = {
-    routes: ordered.map((route: any) => ({ name: route.name, pattern: route.pattern, segments: route.segments, page: route.page })),
+    routes: ordered.map((route: any) => ({
+      name: route.name,
+      pattern: route.pattern,
+      segments: route.segments,
+      page: route.page,
+    })),
     notFound: notFound?.page ?? null,
     tabs: [],
   };

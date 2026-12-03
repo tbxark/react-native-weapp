@@ -24,10 +24,22 @@ export const categories = [
 
 export const tabs = [
   { route: 'index', title: '基础', subtitle: '布局、文字与图片', glyph: '基', categories: ['layout', 'visual'] },
-  { route: 'weapp', title: '微信', subtitle: '开放能力、设备与宿主环境', glyph: '微', categories: ['wx-open', 'wx-device', 'wx-host'] },
+  {
+    route: 'weapp',
+    title: '微信',
+    subtitle: '开放能力、设备与宿主环境',
+    glyph: '微',
+    categories: ['wx-open', 'wx-device', 'wx-host'],
+  },
   { route: 'interactions', title: '交互', subtitle: '触摸、输入与反馈', glyph: '交', categories: ['touch', 'input'] },
   { route: 'lists', title: '列表', subtitle: '窗口、分组与滚动', glyph: '列', categories: ['list'] },
-  { route: 'platform', title: '平台', subtitle: '弹层、动画、设备与生态', glyph: '平', categories: ['overlay', 'animation', 'api', 'experimental'] },
+  {
+    route: 'platform',
+    title: '平台',
+    subtitle: '弹层、动画、设备与生态',
+    glyph: '平',
+    categories: ['overlay', 'animation', 'api', 'experimental'],
+  },
   { route: 'routes', title: '路由', subtitle: '动态路由、参数与返回', glyph: '路', categories: ['route'] },
 ];
 

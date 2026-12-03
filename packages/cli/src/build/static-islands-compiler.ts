@@ -48,7 +48,8 @@ function addPattern(pattern: any, names: any) {
       for (const item of pattern.elements) addPattern(item, names);
       break;
     case 'ObjectPattern':
-      for (const item of pattern.properties) addPattern(item.type === 'RestElement' ? item.argument : item.value, names);
+      for (const item of pattern.properties)
+        addPattern(item.type === 'RestElement' ? item.argument : item.value, names);
       break;
     case 'TSParameterProperty':
       addPattern(pattern.parameter, names);
@@ -67,21 +68,43 @@ function analyzeScopes(program: any) {
 
   function visit(node: any, parentScope: any) {
     if (node.type === 'Identifier' || node.type === 'JSXIdentifier') identifiers.add(node.name);
-    if (node.type === 'CallExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'eval') hasDirectEval = true;
+    if (node.type === 'CallExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'eval')
+      hasDirectEval = true;
 
-    if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration' ||
-        node.type === 'TSEnumDeclaration' || node.type === 'TSModuleDeclaration' ||
-        node.type === 'TSImportEqualsDeclaration' || node.type === 'TSDeclareFunction') {
+    if (
+      node.type === 'FunctionDeclaration' ||
+      node.type === 'ClassDeclaration' ||
+      node.type === 'TSEnumDeclaration' ||
+      node.type === 'TSModuleDeclaration' ||
+      node.type === 'TSImportEqualsDeclaration' ||
+      node.type === 'TSDeclareFunction'
+    ) {
       addPattern(node.id, parentScope.names);
     }
 
-    const functionScope = node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression';
+    const functionScope =
+      node.type === 'FunctionDeclaration' ||
+      node.type === 'FunctionExpression' ||
+      node.type === 'ArrowFunctionExpression';
     const classScope = node.type === 'ClassDeclaration' || node.type === 'ClassExpression';
-    const isScope = functionScope || classScope || node.type === 'BlockStatement' ||
-      node.type === 'StaticBlock' || node.type === 'CatchClause' || node.type === 'SwitchStatement' ||
-      node.type === 'ForStatement' || node.type === 'ForInStatement' || node.type === 'ForOfStatement' ||
+    const isScope =
+      functionScope ||
+      classScope ||
+      node.type === 'BlockStatement' ||
+      node.type === 'StaticBlock' ||
+      node.type === 'CatchClause' ||
+      node.type === 'SwitchStatement' ||
+      node.type === 'ForStatement' ||
+      node.type === 'ForInStatement' ||
+      node.type === 'ForOfStatement' ||
       node.type === 'TSModuleDeclaration';
-    const scope = isScope ? { parent: parentScope, names: new Set(), varScope: functionScope || node.type === 'StaticBlock' || node.type === 'TSModuleDeclaration' } : parentScope;
+    const scope = isScope
+      ? {
+          parent: parentScope,
+          names: new Set(),
+          varScope: functionScope || node.type === 'StaticBlock' || node.type === 'TSModuleDeclaration',
+        }
+      : parentScope;
     scopes.set(node, scope);
 
     if (functionScope) {
@@ -139,10 +162,21 @@ function shapeFor(element: any, imports: any, scopes: any, root: any) {
     const name = opening.name;
     if (name.type !== 'JSXIdentifier' || /^[a-z]/.test(name.name)) return false;
     const kind = imports.get(name.name);
-    if ((kind !== 'view' && kind !== 'text') || (expected && kind !== expected) ||
-        !isImported(name.name, kind, scopes.get(node), root, imports)) return false;
-    if (opening.attributes.some((attribute: any) => attribute.type !== 'JSXAttribute' ||
-        attribute.name.type !== 'JSXIdentifier' || attribute.name.name !== 'style')) return false;
+    if (
+      (kind !== 'view' && kind !== 'text') ||
+      (expected && kind !== expected) ||
+      !isImported(name.name, kind, scopes.get(node), root, imports)
+    )
+      return false;
+    if (
+      opening.attributes.some(
+        (attribute: any) =>
+          attribute.type !== 'JSXAttribute' ||
+          attribute.name.type !== 'JSXIdentifier' ||
+          attribute.name.name !== 'style',
+      )
+    )
+      return false;
 
     nodes.push({ path, type: kind, slot: nodes.length });
     hosts++;
@@ -161,8 +195,14 @@ function shapeFor(element: any, imports: any, scopes: any, root: any) {
         const pending = [child.expression];
         while (pending.length) {
           const part = pending.pop();
-          if (part.type === 'JSXElement' || part.type === 'JSXFragment' || part.type === 'SpreadElement' ||
-              part.type === 'ConditionalExpression' || part.type === 'LogicalExpression') return false;
+          if (
+            part.type === 'JSXElement' ||
+            part.type === 'JSXFragment' ||
+            part.type === 'SpreadElement' ||
+            part.type === 'ConditionalExpression' ||
+            part.type === 'LogicalExpression'
+          )
+            return false;
           pending.push(...children(part));
         }
       } else {
@@ -240,7 +280,8 @@ function insertWithMap(source: any, id: any, insertions: any) {
   }
 
   for (let pos = 0; pos <= source.length; pos++) {
-    while (insertionIndex < ordered.length && ordered[insertionIndex].pos === pos) generated(ordered[insertionIndex++].text);
+    while (insertionIndex < ordered.length && ordered[insertionIndex].pos === pos)
+      generated(ordered[insertionIndex++].text);
     if (pos === source.length) break;
     const char = source[pos];
     if (char === '\n' && source[pos - 1] === '\r') {
@@ -261,7 +302,13 @@ function insertWithMap(source: any, id: any, insertions: any) {
   }
   return {
     code: output.join(''),
-    map: { version: 3, sources: [id], sourcesContent: [source], names: [], mappings: lines.map((line: any) => line.join(',')).join(';') },
+    map: {
+      version: 3,
+      sources: [id],
+      sourcesContent: [source],
+      names: [],
+      mappings: lines.map((line: any) => line.join(',')).join(';'),
+    },
   };
 }
 
@@ -272,9 +319,11 @@ function insertWithMap(source: any, id: any, insertions: any) {
  */
 export function createStaticIslandsPlugin({ cwd, helperPath, shapes = new Map(), excludePaths = [], stats = {} }: any) {
   if (typeof cwd !== 'string' || !isAbsolute(cwd)) throw new TypeError('cwd must be an absolute path');
-  if (typeof helperPath !== 'string' || !isAbsolute(helperPath)) throw new TypeError('helperPath must be an absolute path');
+  if (typeof helperPath !== 'string' || !isAbsolute(helperPath))
+    throw new TypeError('helperPath must be an absolute path');
   if (!(shapes instanceof Map)) throw new TypeError('shapes must be a Map');
-  if (!Array.isArray(excludePaths) || excludePaths.some((path: any) => typeof path !== 'string')) throw new TypeError('excludePaths must be an array of paths');
+  if (!Array.isArray(excludePaths) || excludePaths.some((path: any) => typeof path !== 'string'))
+    throw new TypeError('excludePaths must be an array of paths');
   const project = realPath(cwd);
   if (!project) throw new Error('cwd must exist');
   const excluded = [...excludePaths, ...packageRoots].map((path: any) => {
@@ -289,8 +338,14 @@ export function createStaticIslandsPlugin({ cwd, helperPath, shapes = new Map(),
     async transform(this: any, code: any, id: any) {
       if (!isAbsolute(id) || /[?#\0]/.test(id) || !/\.(?:jsx?|tsx?)$/i.test(id) || hasNodeModules(id)) return null;
       const actual = realPath(id);
-      if (!actual || !containsPath(project, actual) || hasNodeModules(actual) || actual === helperReal ||
-          excluded.some(([logical, physical]: any) => containsPath(logical, id) || containsPath(physical, actual))) return null;
+      if (
+        !actual ||
+        !containsPath(project, actual) ||
+        hasNodeModules(actual) ||
+        actual === helperReal ||
+        excluded.some(([logical, physical]: any) => containsPath(logical, id) || containsPath(physical, actual))
+      )
+        return null;
       // No direct import can match without the import keyword and either the
       // literal package name or an escape in its string literal.
       if (!/\bimport\b/.test(code) || (!code.includes('react-native') && !code.includes('\\'))) return null;
@@ -308,7 +363,12 @@ export function createStaticIslandsPlugin({ cwd, helperPath, shapes = new Map(),
       }
       const imports = new Map();
       for (const declaration of program.body) {
-        if (declaration.type !== 'ImportDeclaration' || declaration.source.value !== 'react-native' || declaration.importKind === 'type') continue;
+        if (
+          declaration.type !== 'ImportDeclaration' ||
+          declaration.source.value !== 'react-native' ||
+          declaration.importKind === 'type'
+        )
+          continue;
         for (const specifier of declaration.specifiers) {
           if (specifier.type !== 'ImportSpecifier' || specifier.importKind === 'type') continue;
           const imported = specifier.imported.name ?? specifier.imported.value;
@@ -317,7 +377,14 @@ export function createStaticIslandsPlugin({ cwd, helperPath, shapes = new Map(),
       }
       if (!imports.size) return null;
       const binding = await this.resolve('react-native', id);
-      if (!binding || binding.external || !isAbsolute(binding.id) || !compatibilityReal || realPath(binding.id) !== compatibilityReal) return null;
+      if (
+        !binding ||
+        binding.external ||
+        !isAbsolute(binding.id) ||
+        !compatibilityReal ||
+        realPath(binding.id) !== compatibilityReal
+      )
+        return null;
 
       const { scopes, identifiers, hasDirectEval, root } = analyzeScopes(program);
       // An added lexical binding could otherwise become visible to direct eval.
@@ -356,10 +423,13 @@ export function createStaticIslandsPlugin({ cwd, helperPath, shapes = new Map(),
         const { shape, normalized } = candidate;
         const exists = pending.has(shape.id) || shapes.has(shape.id);
         const existing = pending.has(shape.id) ? pending.get(shape.id) : shapes.get(shape.id);
-        const existingNormalized = existing && Array.isArray(existing.nodes) && JSON.stringify({
-          version: existing.version,
-          nodes: existing.nodes.map((node: any) => ({ path: node?.path, type: node?.type, slot: node?.slot })),
-        });
+        const existingNormalized =
+          existing &&
+          Array.isArray(existing.nodes) &&
+          JSON.stringify({
+            version: existing.version,
+            nodes: existing.nodes.map((node: any) => ({ path: node?.path, type: node?.type, slot: node?.slot })),
+          });
         if (exists && (!existing || existing.id !== shape.id || existingNormalized !== normalized)) {
           throw new Error(`static island shape hash collision: ${shape.id}`);
         }
@@ -370,9 +440,12 @@ export function createStaticIslandsPlugin({ cwd, helperPath, shapes = new Map(),
       // preserves the ordering of every original import and re-export, and
       // also leaves hashbangs and directive prologues untouched. The leading
       // semicolon prevents the original final statement from continuing.
-      const insertions = [{ pos: code.length, order: 3, text: `\n;import ${helper} from ${JSON.stringify(helperPath)};\n` }];
+      const insertions = [
+        { pos: code.length, order: 3, text: `\n;import ${helper} from ${JSON.stringify(helperPath)};\n` },
+      ];
       for (const { node, parent, shape } of candidates) {
-        const jsxChild = (parent?.type === 'JSXElement' || parent?.type === 'JSXFragment') && parent.children.includes(node);
+        const jsxChild =
+          (parent?.type === 'JSXElement' || parent?.type === 'JSXFragment') && parent.children.includes(node);
         const jsxAttribute = parent?.type === 'JSXAttribute' && parent.value === node;
         const braces = jsxChild || jsxAttribute;
         insertions.push({ pos: node.start, order: 1, text: `${braces ? '{' : ''}${helper}((` });

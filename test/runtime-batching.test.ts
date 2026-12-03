@@ -41,11 +41,19 @@ test('caught render errors retain the boundary fallback and are logged without r
   t.mock.method(console, 'error', (error: unknown) => logs.push(error));
   class Boundary extends Component<any, { error: Error | null }> {
     state = { error: null as Error | null };
-    static getDerivedStateFromError(error: Error) { return { error }; }
-    componentDidCatch(error: Error) { caught.push(error); }
-    render() { return this.state.error ? createElement('text', null, 'fallback') : this.props.children; }
+    static getDerivedStateFromError(error: Error) {
+      return { error };
+    }
+    componentDidCatch(error: Error) {
+      caught.push(error);
+    }
+    render() {
+      return this.state.error ? createElement('text', null, 'fallback') : this.props.children;
+    }
   }
-  function Broken(): never { throw failure; }
+  function Broken(): never {
+    throw failure;
+  }
   const root = mount(createElement(Boundary, null, createElement(Broken)), (tree: any) => writes.push(tree));
   try {
     assert.deepEqual(caught, [failure]);
@@ -63,7 +71,9 @@ test('uncaught render errors still propagate out of the host', () => {
     function Broken() { throw new Error('uncaught render failure'); }
     mount(createElement(Broken), () => {});
   `;
-  const result = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', program], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', program], {
+    encoding: 'utf8',
+  });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Error: uncaught render failure/);
 });
@@ -71,16 +81,28 @@ test('uncaught render errors still propagate out of the host', () => {
 test('detached segment callbacks never access discarded properties or query wx', (t) => {
   const previousWx = globalThis.wx;
   let queries = 0;
-  globalThis.wx = { createSelectorQuery() { queries++; throw new Error('stale measurement'); } };
+  globalThis.wx = {
+    createSelectorQuery() {
+      queries++;
+      throw new Error('stale measurement');
+    },
+  };
   const id = -1001;
   const owned = new Set();
   const holder = { closed: false, layout: { all: () => [] } };
-  t.after(() => { registry.delete(id); globalThis.wx = previousWx; });
+  t.after(() => {
+    registry.delete(id);
+    globalThis.wx = previousWx;
+  });
   const writes: any[] = [];
   const instance: any = {
     properties: { segment: id },
-    setData(patch, callback) { writes.push({ patch, callback }); },
-    createSelectorQuery() { return globalThis.wx.createSelectorQuery(); },
+    setData(patch, callback) {
+      writes.push({ patch, callback });
+    },
+    createSelectorQuery() {
+      return globalThis.wx.createSelectorQuery();
+    },
   };
   const component = createSegmentComponent();
   publish(holder, new Map([[id, [{ id: 1, type: '#text', text: 'before' }]]]), owned)();
@@ -89,7 +111,11 @@ test('detached segment callbacks never access discarded properties or query wx',
   assert.equal(writes.length, 2);
   component.lifetimes.detached.call(instance);
   assert.equal(registry.get(id).instance, null);
-  Object.defineProperty(instance, 'properties', { get() { throw new TypeError('properties discarded'); } });
+  Object.defineProperty(instance, 'properties', {
+    get() {
+      throw new TypeError('properties discarded');
+    },
+  });
   for (const write of writes) assert.doesNotThrow(write.callback);
   holder.closed = true;
   for (const write of writes) assert.doesNotThrow(write.callback);
@@ -122,8 +148,11 @@ test('same-turn commits coalesce per leaf segment without cascading parent write
   function Branch({ branch }): any {
     const [count, setCount] = useState(0);
     bump[branch] = () => runDiscreteWork(() => setCount((value) => value + 1));
-    let child = (createElement as any)('view', { testID: `branch-${branch}`, events: { tap: () => setCount((value) => value + 1) } },
-      (createElement as any)('text', {}, String(count)));
+    let child = (createElement as any)(
+      'view',
+      { testID: `branch-${branch}`, events: { tap: () => setCount((value) => value + 1) } },
+      (createElement as any)('text', {}, String(count)),
+    );
     for (let depth = 0; depth < templateDepth * 2 + 2; depth++) child = (createElement as any)('view', {}, child);
     return child;
   }
@@ -135,7 +164,10 @@ test('same-turn commits coalesce per leaf segment without cascading parent write
   const component = createSegmentComponent();
   const instances = [...page.weappOwnedSegments].map((id) => {
     const instance: any = {
-      ...component.methods, properties: { segment: id }, data: { tree: [] }, calls: [],
+      ...component.methods,
+      properties: { segment: id },
+      data: { tree: [] },
+      calls: [],
       setData(patch, callback) {
         this.calls.push(patch);
         applyPatch(this.data, patch);
@@ -148,37 +180,64 @@ test('same-turn commits coalesce per leaf segment without cascading parent write
   const leaves = [0, 1].map((branch) => instances.find((instance) => find(instance.data.tree, `branch-${branch}`)));
   assert.equal(instances.length, 4);
   assert.ok(leaves.every(Boolean));
-  instances.forEach((instance) => { instance.calls.length = 0; });
-  bump[0](); bump[0](); bump[0]();
-  bump[1](); bump[1]();
+  instances.forEach((instance) => {
+    instance.calls.length = 0;
+  });
+  bump[0]();
+  bump[0]();
+  bump[0]();
+  bump[1]();
+  bump[1]();
   assert.ok(instances.every((instance) => instance.calls.length === 0));
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(calls.length, 1, 'page snapshot did not change');
-  assert.ok(instances.filter((instance) => !leaves.includes(instance)).every((instance) => instance.calls.length === 0));
-  assert.deepEqual(leaves.map((instance) => instance.calls.length), [1, 1]);
-  for (const [branch, value] of [[0, '3'], [1, '2']] as const) {
+  assert.ok(
+    instances.filter((instance) => !leaves.includes(instance)).every((instance) => instance.calls.length === 0),
+  );
+  assert.deepEqual(
+    leaves.map((instance) => instance.calls.length),
+    [1, 1],
+  );
+  for (const [branch, value] of [
+    [0, '3'],
+    [1, '2'],
+  ] as const) {
     assert.equal(find(leaves[branch].data.tree, `branch-${branch}`).children[0].children[0].text, value);
     assert.equal(Object.keys(leaves[branch].calls[0]).length, 1);
   }
   const leaf = find(leaves[0].data.tree, 'branch-0');
-  leaves[0].onWeappEvent({ type: 'tap', timeStamp: 1, currentTarget: { dataset: { nodeId: String(leaf.id) } }, detail: {} });
+  leaves[0].onWeappEvent({
+    type: 'tap',
+    timeStamp: 1,
+    currentTarget: { dataset: { nodeId: String(leaf.id) } },
+    detail: {},
+  });
   assert.equal(leaves[0].calls.length, 2, 'segment events flush before returning');
   assert.equal(calls.length, 1);
   assert.equal(leaves[1].calls.length, 1);
   assert.equal(find(leaves[0].data.tree, 'branch-0').children[0].children[0].text, '4');
-  bump[0](); bump[1]();
+  bump[0]();
+  bump[1]();
   page.onUnload();
   await Promise.resolve();
   await Promise.resolve();
-  assert.deepEqual(leaves.map((instance) => instance.calls.length), [2, 1], 'unload discards pending segment writes');
+  assert.deepEqual(
+    leaves.map((instance) => instance.calls.length),
+    [2, 1],
+    'unload discards pending segment writes',
+  );
   assert.ok(instances.every((instance) => !registry.has(instance.properties.segment)));
 });
 
 test('an event dispatched through the page flushes before it returns', () => {
   function Toggle(): any {
     const [on, setOn] = useState(false);
-    return (createElement as any)('view', { testID: 'toggle', events: { tap: () => setOn(true) } }, (createElement as any)('text', {}, on ? 'on' : 'off'));
+    return (createElement as any)(
+      'view',
+      { testID: 'toggle', events: { tap: () => setOn(true) } },
+      (createElement as any)('text', {}, on ? 'on' : 'off'),
+    );
   }
   const { page, calls } = loadPage(Toggle);
   const node = find(calls[0].tree, 'toggle');
@@ -205,7 +264,15 @@ test('pending commits are dropped once the page unloaded', async () => {
 test('scrollTo repeats reach the native scroll view as a changed value', () => {
   const writes: any[] = [];
   let handle;
-  const root = mount((createElement as any)(ScrollView, { ref: (value) => { handle = value; }, testID: 'list' }), (tree) => writes.push(tree));
+  const root = mount(
+    (createElement as any)(ScrollView, {
+      ref: (value) => {
+        handle = value;
+      },
+      testID: 'list',
+    }),
+    (tree) => writes.push(tree),
+  );
   const top = () => writes.at(-1)[0].attributes['scroll-top'];
   const scroll = (options) => runDiscreteWork(() => handle.scrollTo(options));
   scroll({ y: 100 });
@@ -228,7 +295,15 @@ test('scrollTo repeats reach the native scroll view as a changed value', () => {
 test('horizontal scrollTo nudges the horizontal offset', () => {
   const writes: any[] = [];
   let handle;
-  const root = mount((createElement as any)(ScrollView, { horizontal: true, ref: (value) => { handle = value; } }), (tree) => writes.push(tree));
+  const root = mount(
+    (createElement as any)(ScrollView, {
+      horizontal: true,
+      ref: (value) => {
+        handle = value;
+      },
+    }),
+    (tree) => writes.push(tree),
+  );
   runDiscreteWork(() => handle.scrollTo({ x: 40 }));
   runDiscreteWork(() => handle.scrollTo({ x: 40 }));
   const attributes = writes.at(-1)[0].attributes;
@@ -237,7 +312,10 @@ test('horizontal scrollTo nudges the horizontal offset', () => {
   root.unmount();
 });
 
-const flushPage = async () => { await Promise.resolve(); await Promise.resolve(); };
+const flushPage = async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+};
 
 for (const horizontal of [false, true]) {
   for (const observeScroll of [false, true]) {
@@ -246,7 +324,11 @@ for (const horizontal of [false, true]) {
       const observed: any[] = [];
       function Screen(): any {
         return (createElement as any)(ScrollView, {
-          horizontal, testID: 'list', ref: (value) => { handle = value; },
+          horizontal,
+          testID: 'list',
+          ref: (value) => {
+            handle = value;
+          },
           onScroll: observeScroll ? (event) => observed.push(event.nativeEvent.contentOffset) : undefined,
         });
       }
@@ -258,11 +340,20 @@ for (const horizontal of [false, true]) {
       const axis = horizontal ? 'x' : 'y';
       const otherAxis = horizontal ? 'y' : 'x';
       assert.equal(node.attributes[field], 0);
-      page.onWeappEvent({ type: 'scroll', timeStamp: 1, currentTarget: { dataset: { nodeId: String(node.id) } }, detail: { scrollLeft: 42, scrollTop: 75 } });
+      page.onWeappEvent({
+        type: 'scroll',
+        timeStamp: 1,
+        currentTarget: { dataset: { nodeId: String(node.id) } },
+        detail: { scrollLeft: 42, scrollTop: 75 },
+      });
       assert.deepEqual(observed, observeScroll ? [{ x: 42, y: 75 }] : []);
       assert.equal(calls.length, 1, 'manual scrolling does not change page data');
 
-      for (const [other, expected] of [[8, 0.01], [9, 0], [10, 0.01]]) {
+      for (const [other, expected] of [
+        [8, 0.01],
+        [9, 0],
+        [10, 0.01],
+      ]) {
         const before = calls.length;
         runDiscreteWork(() => handle.scrollTo({ [axis]: 0, [otherAxis]: other, animated: false }));
         await flushPage();
@@ -278,12 +369,21 @@ for (const horizontal of [false, true]) {
 
 for (const horizontal of [false, true]) {
   test(`first zero command respects an explicit ${horizontal ? 'horizontal' : 'vertical'} contentOffset`, async (t) => {
-    for (const [initial, expected] of [[0, 0.01], [45, 0]]) {
+    for (const [initial, expected] of [
+      [0, 0.01],
+      [45, 0],
+    ]) {
       let handle;
       const axis = horizontal ? 'x' : 'y';
       const field = horizontal ? 'scroll-left' : 'scroll-top';
       function Screen(): any {
-        return (createElement as any)(ScrollView, { horizontal, contentOffset: { [axis]: initial }, ref: (value) => { handle = value; } });
+        return (createElement as any)(ScrollView, {
+          horizontal,
+          contentOffset: { [axis]: initial },
+          ref: (value) => {
+            handle = value;
+          },
+        });
       }
       const { page, calls } = loadPage(Screen);
       t.after(() => page.onUnload());
@@ -303,7 +403,13 @@ for (const horizontal of [false, true]) {
     function Screen(): any {
       const [contentOffset, setContentOffset] = useState({ x: 72, y: 72 });
       updateOffset = setContentOffset;
-      return (createElement as any)(ScrollView, { horizontal, contentOffset, ref: (value) => { handle = value; } });
+      return (createElement as any)(ScrollView, {
+        horizontal,
+        contentOffset,
+        ref: (value) => {
+          handle = value;
+        },
+      });
     }
     const { page, calls } = loadPage(Screen);
     t.after(() => page.onUnload());
@@ -339,7 +445,13 @@ test('changing scroll orientation compares the newly active offset', async (t) =
   function Screen(): any {
     const [horizontal, update] = useState(false);
     setHorizontal = update;
-    return (createElement as any)(ScrollView, { horizontal, contentOffset: { x: 12, y: 0 }, ref: (value) => { handle = value; } });
+    return (createElement as any)(ScrollView, {
+      horizontal,
+      contentOffset: { x: 12, y: 0 },
+      ref: (value) => {
+        handle = value;
+      },
+    });
   }
   const { page, calls } = loadPage(Screen);
   t.after(() => page.onUnload());
@@ -354,7 +466,11 @@ test('changing scroll orientation compares the newly active offset', async (t) =
 test('Page patches retain exact different targets and nudge repeated scrollToEnd', async (t) => {
   let handle;
   function Screen(): any {
-    return (createElement as any)(ScrollView, { ref: (value) => { handle = value; } });
+    return (createElement as any)(ScrollView, {
+      ref: (value) => {
+        handle = value;
+      },
+    });
   }
   const { page, calls } = loadPage(Screen);
   t.after(() => page.onUnload());
@@ -374,7 +490,11 @@ test('Page patches retain exact different targets and nudge repeated scrollToEnd
 test('batched scroll commands compare their final value to the rendered offset', async (t) => {
   let handle;
   function Screen(): any {
-    return (createElement as any)(ScrollView, { ref: (value) => { handle = value; } });
+    return (createElement as any)(ScrollView, {
+      ref: (value) => {
+        handle = value;
+      },
+    });
   }
   const { page, calls } = loadPage(Screen);
   t.after(() => page.onUnload());
@@ -390,14 +510,22 @@ test('batched scroll commands compare their final value to the rendered offset',
 test('separately committed commands can cancel out before the Page flushes', async (t) => {
   let handle;
   function Screen(): any {
-    return (createElement as any)(ScrollView, { ref: (value) => { handle = value; } });
+    return (createElement as any)(ScrollView, {
+      ref: (value) => {
+        handle = value;
+      },
+    });
   }
   const { page, calls } = loadPage(Screen);
   t.after(() => page.onUnload());
   runDiscreteWork(() => handle.scrollTo({ y: 45, animated: false }));
   runDiscreteWork(() => handle.scrollTo({ y: 0, animated: false }));
   await flushPage();
-  assert.equal(calls.length, 1, 'Page coalescing discards the intermediate value and the final value equals the last patch');
+  assert.equal(
+    calls.length,
+    1,
+    'Page coalescing discards the intermediate value and the final value equals the last patch',
+  );
 });
 
 test('Image resolves resizeMode from flattened styles with explicit prop precedence', () => {
@@ -423,7 +551,10 @@ test('Image resolves resizeMode from flattened styles with explicit prop precede
   ];
   for (const [props, expected] of cases) {
     const writes: any[] = [];
-    const root = mount((createElement as any)(Image, { source: { uri: 'u', width: 30, height: 40 }, ...props }), (tree) => writes.push(tree));
+    const root = mount(
+      (createElement as any)(Image, { source: { uri: 'u', width: 30, height: 40 }, ...props }),
+      (tree) => writes.push(tree),
+    );
     const node = writes[0][0];
     assert.equal(node.attributes.mode, expected, JSON.stringify(props));
     assert.doesNotMatch(node.style, /resize-mode/);
@@ -437,7 +568,10 @@ test('ImageBackground style changes update the image mode in a Page patch', asyn
   function Screen(): any {
     const [mode, update] = useState('cover');
     setMode = update;
-    return (createElement as any)(ImageBackground, { source: { uri: 'u' }, imageStyle: [{ resizeMode: 'center' }, [false, { resizeMode: mode }]] });
+    return (createElement as any)(ImageBackground, {
+      source: { uri: 'u' },
+      imageStyle: [{ resizeMode: 'center' }, [false, { resizeMode: mode }]],
+    });
   }
   const { page, calls } = loadPage(Screen);
   t.after(() => page.onUnload());
@@ -455,7 +589,7 @@ test('TextInput maps blurOnSubmit and drops the textarea default padding', () =>
     root.unmount();
     return attributes;
   };
-  assert.equal(attributesOf({}) ['confirm-hold'], false);
+  assert.equal(attributesOf({})['confirm-hold'], false);
   assert.equal(attributesOf({ blurOnSubmit: false })['confirm-hold'], true);
   assert.equal(attributesOf({ submitBehavior: 'submit' })['confirm-hold'], true);
   assert.equal(attributesOf({ multiline: true })['disable-default-padding'], true);

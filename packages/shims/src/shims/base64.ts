@@ -6,9 +6,11 @@ export function bytesToBase64(bytes: any) {
     const a = bytes[index];
     const b = bytes[index + 1];
     const c = bytes[index + 2];
-    out += chars[a >> 2] + chars[((a & 3) << 4) | ((b ?? 0) >> 4)]
-      + (index + 1 < bytes.length ? chars[((b & 15) << 2) | ((c ?? 0) >> 6)] : '=')
-      + (index + 2 < bytes.length ? chars[c & 63] : '=');
+    out +=
+      chars[a >> 2] +
+      chars[((a & 3) << 4) | ((b ?? 0) >> 4)] +
+      (index + 1 < bytes.length ? chars[((b & 15) << 2) | ((c ?? 0) >> 6)] : '=') +
+      (index + 2 < bytes.length ? chars[c & 63] : '=');
   }
   return out;
 }

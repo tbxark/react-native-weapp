@@ -7,7 +7,9 @@ export const WHEN_UNLOCKED = 5;
 export const WHEN_UNLOCKED_THIS_DEVICE_ONLY = 6;
 
 function unavailableError() {
-  const error = new Error('[react-native-weapp] expo-secure-store is unavailable: secure storage and authentication are not supported');
+  const error = new Error(
+    '[react-native-weapp] expo-secure-store is unavailable: secure storage and authentication are not supported',
+  );
   (error as any).code = 'ERR_SECURE_STORE_UNAVAILABLE';
   return error;
 }
@@ -35,6 +37,18 @@ export function canUseBiometricAuthentication() {
   return false;
 }
 export default {
-  getItemAsync, setItemAsync, deleteItemAsync, getItem, setItem, isAvailableAsync, canUseBiometricAuthentication,
-  AFTER_FIRST_UNLOCK, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, ALWAYS, WHEN_PASSCODE_SET_THIS_DEVICE_ONLY, ALWAYS_THIS_DEVICE_ONLY, WHEN_UNLOCKED, WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+  getItemAsync,
+  setItemAsync,
+  deleteItemAsync,
+  getItem,
+  setItem,
+  isAvailableAsync,
+  canUseBiometricAuthentication,
+  AFTER_FIRST_UNLOCK,
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+  ALWAYS,
+  WHEN_PASSCODE_SET_THIS_DEVICE_ONLY,
+  ALWAYS_THIS_DEVICE_ONLY,
+  WHEN_UNLOCKED,
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };

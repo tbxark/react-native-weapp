@@ -33,7 +33,13 @@ const labels = ['完成订单', '平均客单', '回头客', '平均出杯'];
 const orders = [
   { id: '086', product: '燕麦拿铁 ×2 · 海盐可颂 ×1', time: '15:42', total: '¥78.00', done: false },
   { id: '085', product: '冰美式 ×1', time: '15:38', total: '¥22.00', done: true },
-  { id: '084', product: '手冲埃塞俄比亚日晒咖啡 ×1 · 伯爵茶巴斯克蛋糕 ×1', time: '15:32', total: '¥64.00', done: false },
+  {
+    id: '084',
+    product: '手冲埃塞俄比亚日晒咖啡 ×1 · 伯爵茶巴斯克蛋糕 ×1',
+    time: '15:32',
+    total: '¥64.00',
+    done: false,
+  },
   { id: '083', product: '柚子冷萃 ×2', time: '15:25', total: '¥56.00', done: true },
   { id: '082', product: '牛奶咖啡 ×1 · 肉桂卷 ×1', time: '15:19', total: '¥45.00', done: true },
   { id: '081', product: '小杯馥芮白 ×1', time: '15:10', total: '¥26.00', done: true },
@@ -51,14 +57,17 @@ export default function LayoutLab() {
         <View style={styles.content}>
           <View style={styles.header}>
             <View style={styles.identity}>
-              <View style={styles.logo}><Text style={styles.logoText}>N</Text></View>
+              <View style={styles.logo}>
+                <Text style={styles.logoText}>N</Text>
+              </View>
               <View>
                 <Text style={styles.store}>北岛咖啡</Text>
                 <Text style={styles.caption}>滨江店 · 门店运营</Text>
               </View>
             </View>
             <View style={styles.open}>
-              <View style={styles.dot} /><Text style={styles.openText}>营业中</Text>
+              <View style={styles.dot} />
+              <Text style={styles.openText}>营业中</Text>
             </View>
           </View>
 
@@ -69,8 +78,12 @@ export default function LayoutLab() {
             </View>
             <View style={styles.switcher}>
               {(['今天', '本周'] as const).map((item) => (
-                <Pressable key={item} testID={`period-${item}`} onPress={() => setPeriod(item)}
-                  style={[styles.switchButton, item === period && styles.switchActive]}>
+                <Pressable
+                  key={item}
+                  testID={`period-${item}`}
+                  onPress={() => setPeriod(item)}
+                  style={[styles.switchButton, item === period && styles.switchActive]}
+                >
                   <Text style={[styles.switchLabel, item === period && styles.switchLabelActive]}>{item}</Text>
                 </Pressable>
               ))}
@@ -87,11 +100,18 @@ export default function LayoutLab() {
             <Text style={styles.revenue}>{data.revenue}</Text>
             <View style={styles.chart}>
               {data.bars.map((height, index) => (
-                <View key={index} style={[styles.bar, { height }, index === data.bars.length - 3 && styles.barActive]} />
+                <View
+                  key={index}
+                  style={[styles.bar, { height }, index === data.bars.length - 3 && styles.barActive]}
+                />
               ))}
             </View>
             <View style={styles.axis}>
-              {data.axis.map((tick) => <Text key={tick} style={styles.axisLabel}>{tick}</Text>)}
+              {data.axis.map((tick) => (
+                <Text key={tick} style={styles.axisLabel}>
+                  {tick}
+                </Text>
+              ))}
             </View>
           </View>
 
@@ -116,10 +136,14 @@ export default function LayoutLab() {
             </View>
             {visibleOrders.map((order) => (
               <View key={order.id} style={styles.order}>
-                <View style={styles.orderNumber}><Text style={styles.orderNumberText}>{order.id}</Text></View>
+                <View style={styles.orderNumber}>
+                  <Text style={styles.orderNumberText}>{order.id}</Text>
+                </View>
                 <View style={styles.orderDescription}>
                   <Text style={styles.product}>{order.product}</Text>
-                  <Text style={styles.caption}>{order.time} · {order.done ? '已完成' : '备餐中'}</Text>
+                  <Text style={styles.caption}>
+                    {order.time} · {order.done ? '已完成' : '备餐中'}
+                  </Text>
                 </View>
                 <Text style={styles.total}>{order.total}</Text>
               </View>
@@ -134,17 +158,54 @@ export default function LayoutLab() {
 const styles = StyleSheet.create({
   screen: { width: '100%', height: '100%', backgroundColor: palette.backdrop },
   scroll: { height: '100%' },
-  content: { width: '100%', maxWidth: 620, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 22, paddingBottom: 36, boxSizing: 'border-box' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 19, borderBottomWidth: 1, borderBottomColor: palette.line, borderStyle: 'solid' },
+  content: {
+    width: '100%',
+    maxWidth: 620,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 36,
+    boxSizing: 'border-box',
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingBottom: 19,
+    borderBottomWidth: 1,
+    borderBottomColor: palette.line,
+    borderStyle: 'solid',
+  },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logo: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.dark },
+  logo: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.dark,
+  },
   logoText: { fontSize: 21, fontWeight: '700', color: palette.accent },
   store: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: palette.ink },
   caption: { fontSize: 11, lineHeight: 16, color: palette.muted },
-  open: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#e0e8d8', paddingHorizontal: 9, paddingVertical: 6, borderRadius: 16 },
+  open: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#e0e8d8',
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#467554' },
   openText: { fontSize: 11, color: palette.green, fontWeight: '600' },
-  heading: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 19, marginBottom: 12 },
+  heading: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginTop: 19,
+    marginBottom: 12,
+  },
   title: { fontSize: 27, lineHeight: 36, fontWeight: '700', color: palette.ink },
   switcher: { flexDirection: 'row', backgroundColor: '#e1e1d6', padding: 3, borderRadius: 11 },
   switchButton: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8 },
@@ -152,28 +213,98 @@ const styles = StyleSheet.create({
   switchLabel: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.muted },
   switchLabelActive: { color: palette.paper },
   hero: { backgroundColor: palette.dark, borderRadius: 20, padding: 18, overflow: 'hidden' },
-  heroRing: { position: 'absolute', right: -45, top: -86, width: 225, height: 225, borderRadius: 113, borderWidth: 1, borderColor: '#58705b', borderStyle: 'solid' },
-  heroRingInner: { position: 'absolute', right: -18, top: -59, width: 172, height: 172, borderRadius: 86, borderWidth: 1, borderColor: '#58705b', borderStyle: 'solid' },
+  heroRing: {
+    position: 'absolute',
+    right: -45,
+    top: -86,
+    width: 225,
+    height: 225,
+    borderRadius: 113,
+    borderWidth: 1,
+    borderColor: '#58705b',
+    borderStyle: 'solid',
+  },
+  heroRingInner: {
+    position: 'absolute',
+    right: -18,
+    top: -59,
+    width: 172,
+    height: 172,
+    borderRadius: 86,
+    borderWidth: 1,
+    borderColor: '#58705b',
+    borderStyle: 'solid',
+  },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   heroLabel: { fontSize: 13, color: '#d0e0cf' },
-  growth: { fontSize: 12, lineHeight: 19, fontWeight: '700', color: palette.accent, backgroundColor: '#405944', borderRadius: 8, paddingHorizontal: 8 },
+  growth: {
+    fontSize: 12,
+    lineHeight: 19,
+    fontWeight: '700',
+    color: palette.accent,
+    backgroundColor: '#405944',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+  },
   revenue: { fontSize: 37, lineHeight: 50, fontWeight: '700', letterSpacing: -1, color: palette.paper },
-  chart: { height: 102, marginTop: 3, flexDirection: 'row', alignItems: 'flex-end', gap: 6, borderBottomWidth: 1, borderBottomColor: '#607760', borderStyle: 'solid' },
+  chart: {
+    height: 102,
+    marginTop: 3,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#607760',
+    borderStyle: 'solid',
+  },
   bar: { flex: 1, backgroundColor: '#78947a', borderTopLeftRadius: 4, borderTopRightRadius: 4 },
   barActive: { backgroundColor: palette.accent },
   axis: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 7 },
   axisLabel: { fontSize: 10, color: '#d0e0cf' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, marginVertical: 12 },
-  metric: { width: '48.7%', minHeight: 67, paddingHorizontal: 12, paddingVertical: 9, borderWidth: 1, borderColor: palette.line, borderStyle: 'solid', borderRadius: 12, backgroundColor: palette.paper, boxSizing: 'border-box' },
+  metric: {
+    width: '48.7%',
+    minHeight: 67,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: palette.line,
+    borderStyle: 'solid',
+    borderRadius: 12,
+    backgroundColor: palette.paper,
+    boxSizing: 'border-box',
+  },
   metricLabel: { fontSize: 11, lineHeight: 16, color: palette.muted },
   metricValue: { fontSize: 20, lineHeight: 27, fontWeight: '700', color: palette.ink },
-  orders: { backgroundColor: palette.paper, borderRadius: 16, borderWidth: 1, borderColor: palette.line, borderStyle: 'solid', paddingHorizontal: 13 },
+  orders: {
+    backgroundColor: palette.paper,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: palette.line,
+    borderStyle: 'solid',
+    paddingHorizontal: 13,
+  },
   orderHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12 },
   sectionTitle: { fontSize: 17, lineHeight: 24, fontWeight: '700', color: palette.ink },
   filter: { backgroundColor: '#e8e9dd', borderRadius: 9, paddingHorizontal: 8, paddingVertical: 7 },
   filterText: { color: palette.green, fontSize: 11, fontWeight: '600' },
-  order: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1, borderTopColor: palette.line, borderStyle: 'solid' },
-  orderNumber: { width: 33, height: 33, alignItems: 'center', justifyContent: 'center', backgroundColor: '#edeee5', borderRadius: 8 },
+  order: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: palette.line,
+    borderStyle: 'solid',
+  },
+  orderNumber: {
+    width: 33,
+    height: 33,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#edeee5',
+    borderRadius: 8,
+  },
   orderNumberText: { fontSize: 11, fontWeight: '700', color: palette.green },
   orderDescription: { flex: 1, minWidth: 0 },
   product: { fontSize: 12, lineHeight: 17, color: palette.ink, fontWeight: '600' },

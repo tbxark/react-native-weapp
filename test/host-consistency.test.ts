@@ -19,7 +19,10 @@ test('every host attribute and event is generated at every WXML depth', () => {
     for (const [element] of elements) {
       assert.equal([...element.matchAll(/(?:^|\s)id="/g)].length, 1, `${name} has one id`);
       for (const attribute of attributes) {
-        const binding = attribute === 'id' ? ` id="{{node.attributes['id'] || node.testID}}"` : ` ${attribute}="{{node.attributes['${attribute}']}}"`;
+        const binding =
+          attribute === 'id'
+            ? ` id="{{node.attributes['id'] || node.testID}}"`
+            : ` ${attribute}="{{node.attributes['${attribute}']}}"`;
         assert.ok(element.includes(binding), `${name}.${attribute}`);
       }
       for (const event of events) {
@@ -33,16 +36,19 @@ test('every host attribute and event is generated at every WXML depth', () => {
 test('the Web tag mapping explicitly covers every host and renders its mapped element', () => {
   const path = fileURLToPath(new URL('../packages/web/src/web/web.ts', import.meta.url));
   const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
-  const declaration = source.statements.filter(ts.isVariableStatement)
+  const declaration = source.statements
+    .filter(ts.isVariableStatement)
     .flatMap((statement) => [...statement.declarationList.declarations])
     .find((item) => ts.isIdentifier(item.name) && item.name.text === 'tags');
   assert.ok(declaration?.initializer && ts.isObjectLiteralExpression(declaration.initializer));
-  const tags = new Map(declaration.initializer.properties.map((property) => {
-    assert.ok(ts.isPropertyAssignment(property));
-    assert.ok(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name));
-    assert.ok(ts.isStringLiteral(property.initializer));
-    return [property.name.text, property.initializer.text];
-  }));
+  const tags = new Map(
+    declaration.initializer.properties.map((property) => {
+      assert.ok(ts.isPropertyAssignment(property));
+      assert.ok(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name));
+      assert.ok(ts.isStringLiteral(property.initializer));
+      return [property.name.text, property.initializer.text];
+    }),
+  );
   for (const name of Object.keys(hosts)) {
     assert.ok(tags.has(name), `Missing Web mapping: ${name}`);
     const html = renderToHTML([{ id: 1, type: name, attributes: {}, children: [] }]);
@@ -51,17 +57,33 @@ test('the Web tag mapping explicitly covers every host and renders its mapped el
 });
 
 test('all runtime value exports have public declarations', () => {
-  for (const [filename, exports] of [['index', runtime], ['wx', wxRuntime]] as const) {
+  for (const [filename, exports] of [
+    ['index', runtime],
+    ['wx', wxRuntime],
+  ] as const) {
     const path = fileURLToPath(new URL(`../types/${filename}.d.ts`, import.meta.url));
-    const program = ts.createProgram([path], { module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ES2022, strict: true });
+    const program = ts.createProgram([path], {
+      module: ts.ModuleKind.NodeNext,
+      target: ts.ScriptTarget.ES2022,
+      strict: true,
+    });
     const checker = program.getTypeChecker();
     const source = program.getSourceFile(path)!;
     const module = checker.getSymbolAtLocation(source)!;
-    const declared = new Set(checker.getExportsOfModule(module).filter((symbol) => {
-      const value = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-      return Boolean(value.flags & ts.SymbolFlags.Value);
-    }).map((symbol) => symbol.name));
-    assert.deepEqual(Object.keys(exports).filter((name) => !declared.has(name)), [], filename);
+    const declared = new Set(
+      checker
+        .getExportsOfModule(module)
+        .filter((symbol) => {
+          const value = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+          return Boolean(value.flags & ts.SymbolFlags.Value);
+        })
+        .map((symbol) => symbol.name),
+    );
+    assert.deepEqual(
+      Object.keys(exports).filter((name) => !declared.has(name)),
+      [],
+      filename,
+    );
   }
 });
 
@@ -73,23 +95,37 @@ test('workspace imports stay inside their declared acyclic package boundaries', 
     const directory = join(root, name);
     const pkg = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
     assert.equal(pkg.name, `@react-native-weapp/${name}`);
-    const dependencies = Object.keys(pkg.dependencies ?? {}).filter(key => key.startsWith('@react-native-weapp/')).map(key => key.slice('@react-native-weapp/'.length));
-    assert.ok(dependencies.every(dependency => names.includes(dependency)), name);
+    const dependencies = Object.keys(pkg.dependencies ?? {})
+      .filter((key) => key.startsWith('@react-native-weapp/'))
+      .map((key) => key.slice('@react-native-weapp/'.length));
+    assert.ok(
+      dependencies.every((dependency) => names.includes(dependency)),
+      name,
+    );
     graph.set(name, dependencies);
     let count = 0;
     function visit(path: string) {
       for (const entry of readdirSync(path, { withFileTypes: true })) {
         const file = join(path, entry.name);
-        if (entry.isDirectory()) { visit(file); continue; }
+        if (entry.isDirectory()) {
+          visit(file);
+          continue;
+        }
         if (!entry.name.endsWith('.ts')) continue;
         count++;
         const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
         function validate(specifier: ts.Expression | undefined) {
           if (!specifier || !ts.isStringLiteral(specifier)) return;
-          assert.ok(specifier.text !== 'react-native-weapp' && !specifier.text.startsWith('react-native-weapp/'), `${file} imports the facade`);
+          assert.ok(
+            specifier.text !== 'react-native-weapp' && !specifier.text.startsWith('react-native-weapp/'),
+            `${file} imports the facade`,
+          );
           if (specifier.text.startsWith('.')) {
             const target = relative(directory, resolve(dirname(file), specifier.text));
-            assert.ok(target !== '..' && !target.startsWith(`..${sep}`) && !isAbsolute(target), `${file} imports outside ${name}`);
+            assert.ok(
+              target !== '..' && !target.startsWith(`..${sep}`) && !isAbsolute(target),
+              `${file} imports outside ${name}`,
+            );
           } else if (specifier.text.startsWith('@react-native-weapp/')) {
             const target = specifier.text.slice('@react-native-weapp/'.length).split('/')[0];
             assert.ok(dependencies.includes(target), `${file} imports undeclared package ${target}`);
@@ -97,7 +133,12 @@ test('workspace imports stay inside their declared acyclic package boundaries', 
         }
         function scan(node: ts.Node) {
           if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) validate(node.moduleSpecifier);
-          if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) validate(node.arguments[0]);
+          if (
+            ts.isCallExpression(node) &&
+            (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+              (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+          )
+            validate(node.arguments[0]);
           ts.forEachChild(node, scan);
         }
         scan(source);
@@ -116,16 +157,37 @@ test('workspace imports stay inside their declared acyclic package boundaries', 
 
 test('README lists the planned Expo shims and their compatibility gaps', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-  const rows = readme.split('\n').filter(line => line.startsWith('| `'));
-  for (const name of ['expo-clipboard', 'expo-location', 'expo-camera', 'expo-image-picker', 'expo-av', 'expo-video', 'expo-sharing', 'expo-web-browser', 'expo-media-library', 'expo-notifications']) {
-    assert.ok(rows.some(row => row.startsWith(`| \`${name}\` |`) && /不可用|不支持|无法/.test(row)), name);
+  const rows = readme.split('\n').filter((line) => line.startsWith('| `'));
+  for (const name of [
+    'expo-clipboard',
+    'expo-location',
+    'expo-camera',
+    'expo-image-picker',
+    'expo-av',
+    'expo-video',
+    'expo-sharing',
+    'expo-web-browser',
+    'expo-media-library',
+    'expo-notifications',
+  ]) {
+    assert.ok(
+      rows.some((row) => row.startsWith(`| \`${name}\` |`) && /不可用|不支持|无法/.test(row)),
+      name,
+    );
   }
   assert.ok(readme.includes('`expo-media-library/legacy`'));
 });
 
 test('every registered shim specifier appears in the compatibility table', () => {
   const document = readFileSync(new URL('../docs/shims.md', import.meta.url), 'utf8');
-  const names = new Set(document.split('\n').filter((line) => line.startsWith('| `'))
-    .flatMap((line) => [...line.split('|')[1].matchAll(/`([^`]+)`/g)].map((match) => match[1])));
-  assert.deepEqual(Object.keys(shimMap).filter((name) => !names.has(name)), []);
+  const names = new Set(
+    document
+      .split('\n')
+      .filter((line) => line.startsWith('| `'))
+      .flatMap((line) => [...line.split('|')[1].matchAll(/`([^`]+)`/g)].map((match) => match[1])),
+  );
+  assert.deepEqual(
+    Object.keys(shimMap).filter((name) => !names.has(name)),
+    [],
+  );
 });

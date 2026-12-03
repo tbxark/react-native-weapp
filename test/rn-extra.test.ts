@@ -6,12 +6,25 @@ const calls: any[] = [];
 globalThis.wx = {
   getAppBaseInfo: () => ({ SDKVersion: '3.8.12' }),
   getLaunchOptionsSync: () => ({ path: 'pages/home/index' }),
-  setClipboardData(options) { calls.push(['clipboard', options.data]); },
-  showToast(options) { calls.push(['toast', options.title]); },
-  getImageInfo({ success }) { success({ width: 20, height: 10 }); },
-  showActionSheet({ itemList, success }) { calls.push(['sheet', itemList]); success({ tapIndex: 1 }); },
-  openSetting({ success }) { success({}); },
-  navigateBack() { calls.push(['back']); },
+  setClipboardData(options) {
+    calls.push(['clipboard', options.data]);
+  },
+  showToast(options) {
+    calls.push(['toast', options.title]);
+  },
+  getImageInfo({ success }) {
+    success({ width: 20, height: 10 });
+  },
+  showActionSheet({ itemList, success }) {
+    calls.push(['sheet', itemList]);
+    success({ tapIndex: 1 });
+  },
+  openSetting({ success }) {
+    success({});
+  },
+  navigateBack() {
+    calls.push(['back']);
+  },
 };
 // @ts-expect-error query-suffixed specifier is a Node cache-busting trick that TS cannot resolve
 const rn: any = await import('../src/index.js?rn-extra-test');
@@ -46,19 +59,24 @@ test('Linking rejects unsupported opens without copying and Share uses the clipb
 test('RN and Expo Linking report foreground entry paths and remove subscriptions', async (t) => {
   const listeners = new Set<any>();
   const previous = globalThis.wx;
-  const api = { ...previous,
+  const api = {
+    ...previous,
     onAppShow: (listener) => listeners.add(listener),
     offAppShow: (listener) => listeners.delete(listener),
   };
   globalThis.wx = api;
-  t.after(() => { globalThis.wx = previous; });
+  t.after(() => {
+    globalThis.wx = previous;
+  });
   const expo: any = await import('../packages/shims/src/shims/expo-linking.js');
   assert.equal(expo.getLinkingURL(), 'weapp:///pages/home/index');
   const nativeURLs: any[] = [];
   const expoURLs: any[] = [];
   const native = rn.Linking.addEventListener('url', ({ url }) => nativeURLs.push(url));
   const compat = expo.addEventListener('url', ({ url }) => expoURLs.push(url));
-  const show = (options) => { for (const listener of listeners) listener(options); };
+  const show = (options) => {
+    for (const listener of listeners) listener(options);
+  };
   show({});
   show({ path: 'pages/detail/index', query: { id: 'a%26b' } });
   assert.deepEqual(nativeURLs, ['/pages/detail/index?id=a%26b']);
@@ -75,13 +93,25 @@ test('RN and Expo Linking report foreground entry paths and remove subscriptions
 });
 
 test('Image statics resolve assets and use wx image information', async () => {
-  assert.deepEqual(rn.Image.resolveAssetSource('https://x'), { uri: 'https://x', width: undefined, height: undefined, scale: 1 });
-  assert.deepEqual(rn.Image.resolveAssetSource({ uri: 'u', width: 3, height: 4 }), { uri: 'u', width: 3, height: 4, scale: 1 });
-  await new Promise<void>((resolve) => rn.Image.getSize('u', (width, height) => {
-    assert.equal(width, 20);
-    assert.equal(height, 10);
-    resolve();
-  }));
+  assert.deepEqual(rn.Image.resolveAssetSource('https://x'), {
+    uri: 'https://x',
+    width: undefined,
+    height: undefined,
+    scale: 1,
+  });
+  assert.deepEqual(rn.Image.resolveAssetSource({ uri: 'u', width: 3, height: 4 }), {
+    uri: 'u',
+    width: 3,
+    height: 4,
+    scale: 1,
+  });
+  await new Promise<void>((resolve) =>
+    rn.Image.getSize('u', (width, height) => {
+      assert.equal(width, 20);
+      assert.equal(height, 10);
+      resolve();
+    }),
+  );
   assert.equal(await rn.Image.prefetch('u'), true);
   assert.deepEqual(await rn.Image.queryCache(), {});
 });
@@ -103,7 +133,9 @@ test('Image size methods return dimension-only promises without a success callba
       assert.deepEqual(Object.keys(request).sort(), ['fail', 'src', 'success']);
     }
     let callback;
-    const returned = rn.Image.getSizeWithHeaders('v', { Authorization: 'secret' }, (width, height) => { callback = [width, height]; });
+    const returned = rn.Image.getSizeWithHeaders('v', { Authorization: 'secret' }, (width, height) => {
+      callback = [width, height];
+    });
     assert.equal(returned, undefined);
     await Promise.resolve();
     await Promise.resolve();
@@ -123,20 +155,34 @@ test('Image size methods preserve callback failures and reject promise failures'
     await assert.rejects(rn.Image.getSize('missing'), (value) => value === error);
     await assert.rejects(rn.Image.getSizeWithHeaders('missing', {}), (value) => value === error);
     let failureCalled = false;
-    await assert.rejects(rn.Image.getSize('missing', undefined, () => { failureCalled = true; }), (value) => value === error);
+    await assert.rejects(
+      rn.Image.getSize('missing', undefined, () => {
+        failureCalled = true;
+      }),
+      (value) => value === error,
+    );
     assert.equal(failureCalled, false, 'failure is only a callback when a success callback is supplied');
     await new Promise<void>((resolve) => {
-      const returned = rn.Image.getSize('missing', () => assert.fail('unexpected success'), (value) => {
-        assert.equal(value, error);
-        resolve();
-      });
+      const returned = rn.Image.getSize(
+        'missing',
+        () => assert.fail('unexpected success'),
+        (value) => {
+          assert.equal(value, error);
+          resolve();
+        },
+      );
       assert.equal(returned, undefined);
     });
     await new Promise<void>((resolve) => {
-      const returned = rn.Image.getSizeWithHeaders('missing', {}, () => assert.fail('unexpected success'), (value) => {
-        assert.equal(value, error);
-        resolve();
-      });
+      const returned = rn.Image.getSizeWithHeaders(
+        'missing',
+        {},
+        () => assert.fail('unexpected success'),
+        (value) => {
+          assert.equal(value, error);
+          resolve();
+        },
+      );
       assert.equal(returned, undefined);
     });
     rn.Image.getSize('missing', () => assert.fail('unexpected success'));
@@ -144,10 +190,16 @@ test('Image size methods preserve callback failures and reject promise failures'
     await Promise.resolve();
     delete wx.getImageInfo;
     await assert.rejects(rn.Image.getSize('missing'), /unavailable/);
-    await new Promise<void>((resolve) => rn.Image.getSize('missing', () => assert.fail('unexpected success'), (value) => {
-      assert.match(value.message, /unavailable/);
-      resolve();
-    }));
+    await new Promise<void>((resolve) =>
+      rn.Image.getSize(
+        'missing',
+        () => assert.fail('unexpected success'),
+        (value) => {
+          assert.match(value.message, /unavailable/);
+          resolve();
+        },
+      ),
+    );
   } finally {
     wx.getImageInfo = previous;
   }
@@ -170,10 +222,18 @@ test('Image size handles asynchronous wx results and callback exceptions', async
   wx.getImageInfo = ({ success }) => queueMicrotask(() => success({ width: 0, height: 1 }));
   try {
     assert.deepEqual(await rn.Image.getSize('async'), { width: 0, height: 1 });
-    await new Promise<void>((resolve) => rn.Image.getSize('async', () => { throw error; }, (value) => {
-      assert.equal(value, error);
-      resolve();
-    }));
+    await new Promise<void>((resolve) =>
+      rn.Image.getSize(
+        'async',
+        () => {
+          throw error;
+        },
+        (value) => {
+          assert.equal(value, error);
+          resolve();
+        },
+      ),
+    );
   } finally {
     wx.getImageInfo = previous;
   }
@@ -200,7 +260,9 @@ test('RN compatibility objects expose the documented no-op shapes', async () => 
   rn.BackHandler.exitApp();
   assert.deepEqual(calls.at(-1), ['back']);
   let ran = false;
-  await rn.InteractionManager.runAfterInteractions(() => { ran = true; });
+  await rn.InteractionManager.runAfterInteractions(() => {
+    ran = true;
+  });
   assert.equal(ran, true);
   assert.equal(rn.InteractionManager.createInteractionHandle(), 1);
   assert.equal(rn.LayoutAnimation.create(1, 'linear').duration, 1);
@@ -209,11 +271,15 @@ test('RN compatibility objects expose the documented no-op shapes', async () => 
   assert.equal(await rn.PermissionsAndroid.check('x'), true);
   assert.deepEqual(await rn.PermissionsAndroid.requestMultiple(['x']), {});
   let tapped = -1;
-  rn.ActionSheetIOS.showActionSheetWithOptions({ options: ['a', 'b'] }, (index) => { tapped = index; });
+  rn.ActionSheetIOS.showActionSheetWithOptions({ options: ['a', 'b'] }, (index) => {
+    tapped = index;
+  });
   assert.equal(tapped, 1);
   const emitter = new rn.NativeEventEmitter();
   let seen = 0;
-  const sub = emitter.addListener('event', (value) => { seen += value; });
+  const sub = emitter.addListener('event', (value) => {
+    seen += value;
+  });
   emitter.emit('event', 2);
   sub.remove();
   emitter.emit('event', 2);
@@ -221,6 +287,9 @@ test('RN compatibility objects expose the documented no-op shapes', async () => 
   assert.equal(rn.TurboModuleRegistry.get('x'), null);
   assert.throws(() => rn.TurboModuleRegistry.getEnforcing('x'), /not available/);
   assert.equal(rn.Settings.get('x'), null);
-  assert.equal(rn.unstable_batchedUpdates((x) => x + 1, 1), 2);
+  assert.equal(
+    rn.unstable_batchedUpdates((x) => x + 1, 1),
+    2,
+  );
   assert.equal(typeof rn.StyleSheet.setStyleAttributePreprocessor, 'function');
 });

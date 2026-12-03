@@ -9,19 +9,41 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { WeappButton, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, getUpdateManager, LaunchScene } from 'react-native-weapp/wx';
+import {
+  WeappButton,
+  login,
+  checkSession,
+  useShareMessage,
+  useShareTimeline,
+  requestSubscribeMessage,
+  requestPayment,
+  getLaunchOptionsSync,
+  getUpdateManager,
+  LaunchScene,
+} from 'react-native-weapp/wx';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const run = promisify(execFile);
 const nativeCallbacks = {
-  getphonenumber: 'onGetPhoneNumber', getuserinfo: 'onGetUserInfo', chooseavatar: 'onChooseAvatar',
-  contact: 'onContact', launchapp: 'onLaunchApp', opensetting: 'onOpenSetting', error: 'onError',
+  getphonenumber: 'onGetPhoneNumber',
+  getuserinfo: 'onGetUserInfo',
+  chooseavatar: 'onChooseAvatar',
+  contact: 'onContact',
+  launchapp: 'onLaunchApp',
+  opensetting: 'onOpenSetting',
+  error: 'onError',
 };
 const buttonAttributes = {
-  disabled: false, 'hover-class': 'custom-hover', 'open-type': 'getPhoneNumber|agreePrivacyAuthorization',
-  lang: 'zh_CN', 'session-from': 'private-session-sentinel', 'send-message-title': 'Message title',
-  'send-message-path': '/pages/index/index', 'send-message-img': '/assets/message.png',
-  'show-message-card': true, 'app-parameter': 'private-app-parameter-sentinel',
+  disabled: false,
+  'hover-class': 'custom-hover',
+  'open-type': 'getPhoneNumber|agreePrivacyAuthorization',
+  lang: 'zh_CN',
+  'session-from': 'private-session-sentinel',
+  'send-message-title': 'Message title',
+  'send-message-path': '/pages/index/index',
+  'send-message-img': '/assets/message.png',
+  'show-message-card': true,
+  'app-parameter': 'private-app-parameter-sentinel',
 };
 
 const appSource = `
@@ -40,7 +62,9 @@ const appSource = `
       probe.nativeEvents.push({ name, event });
       setNativeCount((count) => count + 1);
     };
-    const callbacks = { ${Object.entries(nativeCallbacks).map(([name, prop]) => `${prop}: record('${name}')`).join(', ')} };
+    const callbacks = { ${Object.entries(nativeCallbacks)
+      .map(([name, prop]) => `${prop}: record('${name}')`)
+      .join(', ')} };
     const press = (event) => { probe.presses.push(event); setPresses((count) => count + 1); };
     return <View>
       <Text testID="marker">{marker}</Text>
@@ -84,12 +108,25 @@ function executePage(t: TestContext, output: string, wx?: any) {
     if (modules.has(path)) return modules.get(path)!.exports;
     const module = { exports: {} };
     modules.set(path, module);
-    runInNewContext(readFileSync(path, 'utf8'), {
-      module, exports: module.exports, require: (id) => load(resolve(dirname(path), id)),
-      Page: (page) => { definition = page; }, Component() {}, console,
-      setTimeout, clearTimeout, queueMicrotask, __WX_INTEGRATION__: probe,
-      ...(wx === undefined ? {} : { wx }),
-    }, { filename: path });
+    runInNewContext(
+      readFileSync(path, 'utf8'),
+      {
+        module,
+        exports: module.exports,
+        require: (id) => load(resolve(dirname(path), id)),
+        Page: (page) => {
+          definition = page;
+        },
+        Component() {},
+        console,
+        setTimeout,
+        clearTimeout,
+        queueMicrotask,
+        __WX_INTEGRATION__: probe,
+        ...(wx === undefined ? {} : { wx }),
+      },
+      { filename: path },
+    );
     return module.exports;
   }
   load(join(output, 'pages/index/index.js'));
@@ -115,10 +152,14 @@ function executePage(t: TestContext, output: string, wx?: any) {
   t.after(() => page.onUnload());
   page.onLoad({});
   let timeStamp = 0;
-  const send = (testID: string, type: string, detail: any = {}, extra: any = {}) => page.onWeappEvent({
-    type, detail, timeStamp: ++timeStamp,
-    currentTarget: { dataset: { nodeId: String(nodeFor(page, testID).id) } }, ...extra,
-  });
+  const send = (testID: string, type: string, detail: any = {}, extra: any = {}) =>
+    page.onWeappEvent({
+      type,
+      detail,
+      timeStamp: ++timeStamp,
+      currentTarget: { dataset: { nodeId: String(nodeFor(page, testID).id) } },
+      ...extra,
+    });
   return { page, probe, patches, send };
 }
 
@@ -129,7 +170,17 @@ test('wx public subpath resolves built code and a published declaration', async 
   await access(new URL(`../${pkg.exports['./wx'].types}`, import.meta.url));
   assert.ok(pkg.files.includes('dist') && pkg.files.includes('types'));
   const declaration = await readFile(new URL(`../${pkg.exports['./wx'].types}`, import.meta.url), 'utf8');
-  for (const [name, exported] of Object.entries({ WeappButton, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, getUpdateManager })) {
+  for (const [name, exported] of Object.entries({
+    WeappButton,
+    login,
+    checkSession,
+    useShareMessage,
+    useShareTimeline,
+    requestSubscribeMessage,
+    requestPayment,
+    getLaunchOptionsSync,
+    getUpdateManager,
+  })) {
     assert.equal(typeof exported, 'function');
     assert.match(declaration, new RegExp(`export function ${name}\\b`));
   }
@@ -140,14 +191,17 @@ test('wx public subpath resolves built code and a published declaration', async 
 test('external CLI wx fixture preserves native behavior and fails closed on Web', { timeout: 20000 }, async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-wx-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await Promise.all(Object.entries({
-    'App.tsx': appSource,
-    'Empty.tsx': 'export default function Empty() { return null; }',
-    'marker.weapp.ts': "export const marker = 'weapp-extension';",
-    'marker.native.ts': "throw new Error('wrong native extension'); export const marker = 'native';",
-    'marker.ts': "throw new Error('wrong generic extension'); export const marker = 'generic';",
-    'weapp.config.mjs': 'export default { pages: { "pages/index/index": "./App.tsx", "pages/empty/index": "./Empty.tsx" }, web: true, define: { __RN_WEAPP_WEB__: false } };',
-  }).map(([name, source]) => writeFile(join(cwd, name), source)));
+  await Promise.all(
+    Object.entries({
+      'App.tsx': appSource,
+      'Empty.tsx': 'export default function Empty() { return null; }',
+      'marker.weapp.ts': "export const marker = 'weapp-extension';",
+      'marker.native.ts': "throw new Error('wrong native extension'); export const marker = 'native';",
+      'marker.ts': "throw new Error('wrong generic extension'); export const marker = 'generic';",
+      'weapp.config.mjs':
+        'export default { pages: { "pages/index/index": "./App.tsx", "pages/empty/index": "./Empty.tsx" }, web: true, define: { __RN_WEAPP_WEB__: false } };',
+    }).map(([name, source]) => writeFile(join(cwd, name), source)),
+  );
   // Both the fixture and CLI process live outside the package; no fixture dependency installation.
   await run(process.execPath, [cli, join(cwd, 'weapp.config.mjs')], { cwd });
   const output = join(cwd, 'dist-weapp');
@@ -164,20 +218,41 @@ test('external CLI wx fixture preserves native behavior and fails closed on Web'
     assert.match(button.style, /background-color:#123456/);
     assert.equal(textOf(button), 'Authorize child');
     assert.equal(textOf(nodeFor(page, 'title-only')), 'Title fallback');
-    assert.equal(allNodes(page.data.tree).some((node) => node.testID === 'ignored-id'), false);
+    assert.equal(
+      allNodes(page.data.tree).some((node) => node.testID === 'ignored-id'),
+      false,
+    );
 
     const template = await readFile(join(output, 'templates/node.wxml'), 'utf8');
     const tag = template.match(/<button\s[^>]+>/)?.[0];
     assert.ok(tag);
-    assert.deepEqual([...tag.matchAll(/ ([\w-]+)="\{\{node\.attributes\['([^']+)'\]\}\}"/g)]
-      .map((match) => [match[1], match[2]]), Object.keys(buttonAttributes).map((name) => [name, name]));
-    assert.deepEqual([...tag.matchAll(/ bind(\w+)="onWeappEvent"/g)].map((match) => match[1]), ['tap', ...Object.keys(nativeCallbacks)]);
+    assert.deepEqual(
+      [...tag.matchAll(/ ([\w-]+)="\{\{node\.attributes\['([^']+)'\]\}\}"/g)].map((match) => [match[1], match[2]]),
+      Object.keys(buttonAttributes).map((name) => [name, name]),
+    );
+    assert.deepEqual(
+      [...tag.matchAll(/ bind(\w+)="onWeappEvent"/g)].map((match) => match[1]),
+      ['tap', ...Object.keys(nativeCallbacks)],
+    );
     assert.ok(tag.includes('id="{{node.testID}}" class="{{node.cls}}" style="{{node.style}}"'));
     assert.ok(tag.includes('data-node-id="{{node.id}}"'));
 
     const details = {
-      getphonenumber: { errMsg: 'getPhoneNumber:ok', code: 'phone-credential', encryptedData: 'cipher', iv: 'iv', cloudID: 'cloud' },
-      getuserinfo: { errMsg: 'getUserInfo:ok', userInfo: { nickName: 'Fixture' }, rawData: '{}', signature: 'signature', encryptedData: 'cipher', iv: 'iv' },
+      getphonenumber: {
+        errMsg: 'getPhoneNumber:ok',
+        code: 'phone-credential',
+        encryptedData: 'cipher',
+        iv: 'iv',
+        cloudID: 'cloud',
+      },
+      getuserinfo: {
+        errMsg: 'getUserInfo:ok',
+        userInfo: { nickName: 'Fixture' },
+        rawData: '{}',
+        signature: 'signature',
+        encryptedData: 'cipher',
+        iv: 'iv',
+      },
       chooseavatar: { avatarUrl: 'wxfile://tmp/avatar.png' },
       contact: { path: 'pages/index/index', query: { from: 'contact' } },
       launchapp: { errMsg: 'launchApp:ok', extraData: { retained: true } },
@@ -205,9 +280,19 @@ test('external CLI wx fixture preserves native behavior and fails closed on Web'
 
     send('auth', 'tap', { x: 10, y: 20 });
     send('auth', 'tap', { x: 1, y: 2 }, { changedTouches: [{ pageX: 30, pageY: 40 }] });
-    assert.deepEqual(probe.presses.map((event) => ({ ...event.nativeEvent })), [{ pageX: 10, pageY: 20 }, { pageX: 30, pageY: 40 }]);
+    assert.deepEqual(
+      probe.presses.map((event) => ({ ...event.nativeEvent })),
+      [
+        { pageX: 10, pageY: 20 },
+        { pageX: 30, pageY: 40 },
+      ],
+    );
     assert.equal(textOf(nodeFor(page, 'press-count')), '2');
-    assert.ok(patches.slice(1).some((patch) => Object.keys(patch).some((path) => /tree\[\d+\]\.children\[\d+\].*\.text$/.test(path))));
+    assert.ok(
+      patches
+        .slice(1)
+        .some((patch) => Object.keys(patch).some((path) => /tree\[\d+\]\.children\[\d+\].*\.text$/.test(path))),
+    );
 
     send('toggle-disabled', 'tap');
     assert.equal(nodeFor(page, 'auth').attributes.disabled, true);
@@ -273,10 +358,19 @@ test('external CLI wx fixture preserves native behavior and fails closed on Web'
     });
     const probe: any = { nativeEvents: [], presses: [] };
     let sdkCalls = 0;
-    Object.assign(window, { __WX_INTEGRATION__: probe, wx: {
-      login(options) { sdkCalls++; options.success({ code: 'spoofed-browser-code' }); },
-      checkSession(options) { sdkCalls++; options.success({}); },
-    } });
+    Object.assign(window, {
+      __WX_INTEGRATION__: probe,
+      wx: {
+        login(options) {
+          sdkCalls++;
+          options.success({ code: 'spoofed-browser-code' });
+        },
+        checkSession(options) {
+          sdkCalls++;
+          options.success({});
+        },
+      },
+    });
     window.eval(await readFile(join(web, 'app.js'), 'utf8'));
     const q = (testID: string) => {
       const found = window.document.querySelector(`[data-testid="${testID}"]`);
@@ -294,7 +388,8 @@ test('external CLI wx fixture preserves native behavior and fails closed on Web'
     assert.equal(button.getAttribute('data-weapp-open-type'), buttonAttributes['open-type']);
     assert.match(button.title, /Web 预览不可用.*普通点击不代表授权成功/);
     assert.equal(button.getAttribute('aria-description'), button.title);
-    const rule = [...window.document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+    const rule = [...window.document.styleSheets]
+      .flatMap((sheet) => [...sheet.cssRules])
       .find((rule) => rule.selectorText === 'button[data-weapp-open-type]::after');
     assert.ok(rule, 'visible warning pseudo-element is installed');
     assert.equal(rule.style.display, 'block');
@@ -303,16 +398,23 @@ test('external CLI wx fixture preserves native behavior and fails closed on Web'
       assert.equal(button.hasAttribute(name), false, `${name} is not forwarded to the DOM`);
     }
     for (const markup of [html, window.document.body.innerHTML]) {
-      assert.doesNotMatch(markup, /private-session-sentinel|private-app-parameter-sentinel|session-from=|app-parameter=/);
+      assert.doesNotMatch(
+        markup,
+        /private-session-sentinel|private-app-parameter-sentinel|session-from=|app-parameter=/,
+      );
     }
 
     click(button);
     assert.equal(q('press-count').textContent, '1');
     assert.deepEqual({ ...probe.presses[0].nativeEvent }, { pageX: 10, pageY: 20 });
     for (const name of Object.keys(nativeCallbacks)) {
-      button.dispatchEvent(new window.CustomEvent(name, { bubbles: true, detail: { errMsg: `${name}:ok`, code: 'fake-credential' } }));
+      button.dispatchEvent(
+        new window.CustomEvent(name, { bubbles: true, detail: { errMsg: `${name}:ok`, code: 'fake-credential' } }),
+      );
     }
-    button.dispatchEvent(new window.CustomEvent('getphonenumber', { bubbles: true, detail: { errMsg: 'getPhoneNumber:fail user deny' } }));
+    button.dispatchEvent(
+      new window.CustomEvent('getphonenumber', { bubbles: true, detail: { errMsg: 'getPhoneNumber:fail user deny' } }),
+    );
     button.dispatchEvent(new window.Event('error', { bubbles: true }));
     assert.equal(q('native-count').textContent, '0');
     assert.equal(probe.nativeEvents.length, 0);
@@ -326,7 +428,8 @@ test('external CLI wx fixture preserves native behavior and fails closed on Web'
 
     click(q('toggle-open'));
     assert.equal(q('auth'), button, 'openType update reuses the button');
-    for (const name of ['data-weapp-open-type', 'title', 'aria-description']) assert.equal(button.hasAttribute(name), false);
+    for (const name of ['data-weapp-open-type', 'title', 'aria-description'])
+      assert.equal(button.hasAttribute(name), false);
     click(button);
     assert.equal(q('press-count').textContent, '2');
     assert.equal(probe.nativeEvents.length, 0);

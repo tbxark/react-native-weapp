@@ -14,8 +14,11 @@ export default function App() {
   const [, request] = usePermissions({ get: false });
   const perform = async (operation) => {
     setResult('pending');
-    try { setResult(JSON.stringify(await operation()) ?? 'done'); }
-    catch (error) { setResult(error.code ?? error.message); }
+    try {
+      setResult(JSON.stringify(await operation()) ?? 'done');
+    } catch (error) {
+      setResult(error.code ?? error.message);
+    }
   };
   const operations = {
     copy: () => debugSurface.Clipboard.setStringAsync('surface-test'),
@@ -35,11 +38,32 @@ export default function App() {
     mediaPermission: () => requestPermissionsAsync(),
     mediaHook: () => request(),
   };
-  return <View style={{ padding: 20, gap: 12 }}>
-    <Text testID="sample">Bluesky import surface</Text>
-    <Text testID="metadata">{[deviceSurface.Platform.OS, notificationSurface.Platform.OS, mediaSurface.SaveFormat.PNG, mediaSurface.EncodingType.UTF8, typeof mediaSurface.Directory, typeof mediaSurface.File, typeof mediaSurface.Paths, typeof mediaSurface.RNImage, typeof debugSurface.TouchableWithoutFeedback, typeof debugSurface.View, typeof linkSurface.Linking, typeof Album, typeof Asset].join('|')}</Text>
-    <Text testID="result">{result}</Text><Text testID="count">{count}</Text>
-    {Object.entries(operations).map(([name, operation]) => <Button key={name} testID={name} title={name} onPress={() => perform(operation)} />)}
-    <Button testID="counter" title="counter" onPress={() => setCount(count + 1)} />
-  </View>;
+  return (
+    <View style={{ padding: 20, gap: 12 }}>
+      <Text testID="sample">Bluesky import surface</Text>
+      <Text testID="metadata">
+        {[
+          deviceSurface.Platform.OS,
+          notificationSurface.Platform.OS,
+          mediaSurface.SaveFormat.PNG,
+          mediaSurface.EncodingType.UTF8,
+          typeof mediaSurface.Directory,
+          typeof mediaSurface.File,
+          typeof mediaSurface.Paths,
+          typeof mediaSurface.RNImage,
+          typeof debugSurface.TouchableWithoutFeedback,
+          typeof debugSurface.View,
+          typeof linkSurface.Linking,
+          typeof Album,
+          typeof Asset,
+        ].join('|')}
+      </Text>
+      <Text testID="result">{result}</Text>
+      <Text testID="count">{count}</Text>
+      {Object.entries(operations).map(([name, operation]) => (
+        <Button key={name} testID={name} title={name} onPress={() => perform(operation)} />
+      ))}
+      <Button testID="counter" title="counter" onPress={() => setCount(count + 1)} />
+    </View>
+  );
 }

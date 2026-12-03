@@ -6,7 +6,9 @@ import { mount } from '../packages/runtime/src/runtime/renderer.js';
 
 function mountTree(element?): any {
   let tree: any[] = [];
-  const api = mount(element, (next) => { tree = next; });
+  const api = mount(element, (next) => {
+    tree = next;
+  });
   return { api, tree: () => tree };
 }
 
@@ -21,7 +23,9 @@ function findTestID(node?, testID?): any {
 
 function pressEvent(type?, timeStamp?, target?, currentTarget = target, identifier?): any {
   return {
-    type, timeStamp, detail: { x: 1, y: 1 },
+    type,
+    timeStamp,
+    detail: { x: 1, y: 1 },
     ...(target != null && { target: { dataset: { nodeId: String(target) } } }),
     currentTarget: { dataset: currentTarget == null ? {} : { nodeId: String(currentTarget) } },
     ...(identifier != null && { changedTouches: [{ identifier, pageX: 1, pageY: 1 }] }),
@@ -35,8 +39,18 @@ function bubble(api?, type?, timeStamp?, ids?, identifier?): any {
 test('quick taps fire onPress regardless of longpress support', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let presses = 0;
-  const { api, tree } = mountTree((createElement as any)(Pressable, { testID: 'btn', onPress: () => { presses += 1; } },
-    (createElement as any)(Text, null, 'tap me')));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'btn',
+        onPress: () => {
+          presses += 1;
+        },
+      },
+      (createElement as any)(Text, null, 'tap me'),
+    ),
+  );
   const node = findTestID(tree()[0], 'btn');
   api.dispatch(node.id, pressEvent('touchstart', 1000));
   t.mock.timers.tick(120);
@@ -48,8 +62,18 @@ test('quick taps fire onPress regardless of longpress support', async (t) => {
 test('a slow press still fires tap on nodes without onLongPress (WeChat longpress suppression regression)', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let presses = 0;
-  const { api, tree } = mountTree((createElement as any)(Pressable, { testID: 'btn', onPress: () => { presses += 1; } },
-    (createElement as any)(Text, null, 'tap me')));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'btn',
+        onPress: () => {
+          presses += 1;
+        },
+      },
+      (createElement as any)(Text, null, 'tap me'),
+    ),
+  );
   const node = findTestID(tree()[0], 'btn');
   api.dispatch(node.id, pressEvent('touchstart', 2000));
   t.mock.timers.tick(900);
@@ -62,11 +86,21 @@ test('a slow press fires onLongPress and suppresses tap on nodes with onLongPres
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let presses = 0;
   let longPresses = 0;
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'btn',
-    onPress: () => { presses += 1; },
-    onLongPress: () => { longPresses += 1; },
-  }, (createElement as any)(Text, null, 'tap me')));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'btn',
+        onPress: () => {
+          presses += 1;
+        },
+        onLongPress: () => {
+          longPresses += 1;
+        },
+      },
+      (createElement as any)(Text, null, 'tap me'),
+    ),
+  );
   const node = findTestID(tree()[0], 'btn');
   api.dispatch(node.id, pressEvent('touchstart', 3000));
   t.mock.timers.tick(600);
@@ -80,11 +114,19 @@ test('a slow press fires onLongPress and suppresses tap on nodes with onLongPres
 test('touchcancel disarms the long press timer', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let longPresses = 0;
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'btn',
-    onPress: () => {},
-    onLongPress: () => { longPresses += 1; },
-  }, (createElement as any)(Text, null, 'tap me')));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'btn',
+        onPress: () => {},
+        onLongPress: () => {
+          longPresses += 1;
+        },
+      },
+      (createElement as any)(Text, null, 'tap me'),
+    ),
+  );
   const node = findTestID(tree()[0], 'btn');
   api.dispatch(node.id, pressEvent('touchstart', 4000));
   t.mock.timers.tick(200);
@@ -97,11 +139,21 @@ test('a quick release before the delay never fires longpress', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let longPresses = 0;
   let presses = 0;
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'btn',
-    onPress: () => { presses += 1; },
-    onLongPress: () => { longPresses += 1; },
-  }, (createElement as any)(Text, null, 'tap me')));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'btn',
+        onPress: () => {
+          presses += 1;
+        },
+        onLongPress: () => {
+          longPresses += 1;
+        },
+      },
+      (createElement as any)(Text, null, 'tap me'),
+    ),
+  );
   const node = findTestID(tree()[0], 'btn');
   api.dispatch(node.id, pressEvent('touchstart', 5000));
   t.mock.timers.tick(150);
@@ -118,11 +170,18 @@ test('removing a pressed subtree and unmounting clear pending timers', (t) => {
   const hits: any[] = [];
   function App(): any {
     const [shown, setShown] = useState(true);
-    return (createElement as any)(View, null,
+    return (createElement as any)(
+      View,
+      null,
       (createElement as any)(Pressable, { testID: 'remove', onPress: () => setShown(false) }),
-      shown && (createElement as any)(View, { testID: 'branch' },
-        (createElement as any)(Pressable, { testID: 'removed', onLongPress: () => hits.push('removed') })),
-      (createElement as any)(Pressable, { testID: 'survivor', onLongPress: () => hits.push('survivor') }));
+      shown &&
+        (createElement as any)(
+          View,
+          { testID: 'branch' },
+          (createElement as any)(Pressable, { testID: 'removed', onLongPress: () => hits.push('removed') }),
+        ),
+      (createElement as any)(Pressable, { testID: 'survivor', onLongPress: () => hits.push('survivor') }),
+    );
   }
   const { api, tree } = mountTree((createElement as any)(App));
   const id = (name) => findTestID(tree()[0], name).id;
@@ -151,16 +210,34 @@ test('Suspense hiding an ancestor cancels a press, but restored nodes can be pre
   let longPresses = 0;
   function Content({ suspend }): any {
     if (suspend) throw pending;
-    return (createElement as any)(View, { testID: 'hidden-ancestor' },
-      (createElement as any)(View, null, (createElement as any)(Pressable, { testID: 'press', onLongPress: () => { longPresses++; } })));
+    return (createElement as any)(
+      View,
+      { testID: 'hidden-ancestor' },
+      (createElement as any)(
+        View,
+        null,
+        (createElement as any)(Pressable, {
+          testID: 'press',
+          onLongPress: () => {
+            longPresses++;
+          },
+        }),
+      ),
+    );
   }
   function App(): any {
     const [suspend, setSuspend] = useState(false);
-    return (createElement as any)(View, null,
+    return (createElement as any)(
+      View,
+      null,
       (createElement as any)(Pressable, { testID: 'hide', onPress: () => setSuspend(true) }),
       (createElement as any)(Pressable, { testID: 'restore', onPress: () => setSuspend(false) }),
-      (createElement as any)(Suspense, { fallback: (createElement as any)(Text, { testID: 'fallback' }, 'loading') },
-        (createElement as any)(Content, { suspend })));
+      (createElement as any)(
+        Suspense,
+        { fallback: (createElement as any)(Text, { testID: 'fallback' }, 'loading') },
+        (createElement as any)(Content, { suspend }),
+      ),
+    );
   }
   const { api, tree } = mountTree((createElement as any)(App));
   t.after(() => api.unmount());
@@ -187,18 +264,32 @@ test('hidden ancestors exclude descendant layouts and restore their pending meas
   const layouts: any[] = [];
   function Content({ suspend }): any {
     if (suspend) throw pending;
-    return (createElement as any)(View, { testID: 'layout-ancestor' },
-      (createElement as any)(View, null, (createElement as any)(View, {
-        testID: 'layout-child', onLayout: (event) => layouts.push(event.nativeEvent.layout.width),
-      })));
+    return (createElement as any)(
+      View,
+      { testID: 'layout-ancestor' },
+      (createElement as any)(
+        View,
+        null,
+        (createElement as any)(View, {
+          testID: 'layout-child',
+          onLayout: (event) => layouts.push(event.nativeEvent.layout.width),
+        }),
+      ),
+    );
   }
   function App(): any {
     const [suspend, setSuspend] = useState(false);
-    return (createElement as any)(View, null,
+    return (createElement as any)(
+      View,
+      null,
       (createElement as any)(Pressable, { testID: 'hide-layout', onPress: () => setSuspend(true) }),
       (createElement as any)(Pressable, { testID: 'restore-layout', onPress: () => setSuspend(false) }),
-      (createElement as any)(Suspense, { fallback: (createElement as any)(Text, null, 'loading') },
-        (createElement as any)(Content, { suspend })));
+      (createElement as any)(
+        Suspense,
+        { fallback: (createElement as any)(Text, null, 'loading') },
+        (createElement as any)(Content, { suspend }),
+      ),
+    );
   }
   const { api, tree } = mountTree((createElement as any)(App));
   t.after(() => api.unmount());
@@ -209,8 +300,14 @@ test('hidden ancestors exclude descendant layouts and restore their pending meas
   api.dispatch(id('hide-layout'), pressEvent('tap', 100));
   assert.equal(findTestID(tree()[0], 'layout-ancestor').hidden, true);
   api.layout.invalidate();
-  assert.equal(api.layout.all().some((item) => item.id === child), false);
-  assert.equal(api.layout.pending().some((item) => item.id === child), false);
+  assert.equal(
+    api.layout.all().some((item) => item.id === child),
+    false,
+  );
+  assert.equal(
+    api.layout.pending().some((item) => item.id === child),
+    false,
+  );
   api.layout.report(child, { width: 20, height: 10 }); // An in-flight query can finish after hiding.
   assert.deepEqual(layouts, [10]);
   api.dispatch(id('restore-layout'), pressEvent('tap', 101));
@@ -221,9 +318,15 @@ test('hidden ancestors exclude descendant layouts and restore their pending meas
   assert.deepEqual(layouts, [10, 20], 'the hidden result must not replace the last visible layout');
 
   api.dispatch(id('hide-layout'), pressEvent('tap', 102));
-  assert.equal(api.layout.pending().some((item) => item.id === child), false);
+  assert.equal(
+    api.layout.pending().some((item) => item.id === child),
+    false,
+  );
   api.dispatch(id('restore-layout'), pressEvent('tap', 103));
-  assert.ok(api.layout.pending().some((item) => item.id === child), 'restore schedules cached descendants without a hidden invalidation');
+  assert.ok(
+    api.layout.pending().some((item) => item.id === child),
+    'restore schedules cached descendants without a hidden invalidation',
+  );
   api.layout.report(child, { width: 20, height: 10 });
   api.layout.report(child, { width: 30, height: 10 });
   assert.deepEqual(layouts, [10, 20, 30]);
@@ -234,11 +337,18 @@ test('keyed reordering preserves the timer of a moved pressed node', (t) => {
   const hits: any[] = [];
   function App(): any {
     const [reversed, setReversed] = useState(false);
-    return (createElement as any)(View, null,
+    return (createElement as any)(
+      View,
+      null,
       (createElement as any)(Pressable, { testID: 'reorder', onPress: () => setReversed(true) }),
-      ...(reversed ? ['b', 'a'] : ['a', 'b']).map((name) => (createElement as any)(Pressable, {
-        key: name, testID: name, onLongPress: () => hits.push(name),
-      })));
+      ...(reversed ? ['b', 'a'] : ['a', 'b']).map((name) =>
+        (createElement as any)(Pressable, {
+          key: name,
+          testID: name,
+          onLongPress: () => hits.push(name),
+        }),
+      ),
+    );
   }
   const { api, tree } = mountTree((createElement as any)(App));
   t.after(() => api.unmount());
@@ -247,7 +357,10 @@ test('keyed reordering preserves the timer of a moved pressed node', (t) => {
   api.dispatch(moved, pressEvent('touchstart', 20));
   api.dispatch(id('reorder'), pressEvent('tap', 21));
   assert.equal(id('a'), moved);
-  assert.deepEqual(tree()[0].children.map((node) => node.testID), ['reorder', 'b', 'a']);
+  assert.deepEqual(
+    tree()[0].children.map((node) => node.testID),
+    ['reorder', 'b', 'a'],
+  );
   t.mock.timers.tick(500);
   assert.deepEqual(hits, ['a']);
 });
@@ -256,8 +369,18 @@ test('nested tap keeps its original ancestor path after synchronously removing i
   const hits: any[] = [];
   function App(): any {
     const [shown, setShown] = useState(true);
-    return (createElement as any)(Pressable, { testID: 'outer', onPress: () => hits.push('outer') },
-      shown && (createElement as any)(Pressable, { testID: 'inner', onPress: () => { hits.push('inner'); setShown(false); } }));
+    return (createElement as any)(
+      Pressable,
+      { testID: 'outer', onPress: () => hits.push('outer') },
+      shown &&
+        (createElement as any)(Pressable, {
+          testID: 'inner',
+          onPress: () => {
+            hits.push('inner');
+            setShown(false);
+          },
+        }),
+    );
   }
   const { api, tree } = mountTree((createElement as any)(App));
   t.after(() => api.unmount());
@@ -271,8 +394,13 @@ test('nested tap keeps its original ancestor path after synchronously removing i
 
 test('events without a native target are not mistaken for the same event', (t) => {
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(Pressable, { testID: 'outer', onPress: () => hits.push('outer') },
-    (createElement as any)(Pressable, { testID: 'inner', onPress: () => hits.push('inner') })));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      { testID: 'outer', onPress: () => hits.push('outer') },
+      (createElement as any)(Pressable, { testID: 'inner', onPress: () => hits.push('inner') }),
+    ),
+  );
   t.after(() => api.unmount());
   const inner = findTestID(tree()[0], 'inner').id;
   const outer = findTestID(tree()[0], 'outer').id;
@@ -287,11 +415,21 @@ test('events without a native target are not mistaken for the same event', (t) =
 test('events without timestamps are not guessed to be nested bubbling', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'outer', onPress: () => hits.push('outer tap'), onLongPress: () => hits.push('outer long'),
-  }, (createElement as any)(Pressable, {
-    testID: 'inner', onPress: () => hits.push('inner tap'), onLongPress: () => hits.push('inner long'),
-  })));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'outer',
+        onPress: () => hits.push('outer tap'),
+        onLongPress: () => hits.push('outer long'),
+      },
+      (createElement as any)(Pressable, {
+        testID: 'inner',
+        onPress: () => hits.push('inner tap'),
+        onLongPress: () => hits.push('inner long'),
+      }),
+    ),
+  );
   t.after(() => api.unmount());
   const inner = findTestID(tree()[0], 'inner').id;
   const outer = findTestID(tree()[0], 'outer').id;
@@ -305,9 +443,13 @@ test('events without timestamps are not guessed to be nested bubbling', (t) => {
 test('interleaved touches never assign an identifier-less tap to the remaining identified press', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'press', onPress: () => hits.push('tap'), onLongPress: () => hits.push('long'),
-  }));
+  const { api, tree } = mountTree(
+    (createElement as any)(Pressable, {
+      testID: 'press',
+      onPress: () => hits.push('tap'),
+      onLongPress: () => hits.push('long'),
+    }),
+  );
   t.after(() => api.unmount());
   const id = findTestID(tree()[0], 'press').id;
   api.dispatch(id, pressEvent('touchstart', 100, id, id, 1));
@@ -339,9 +481,13 @@ test('interleaved touches never assign an identifier-less tap to the remaining i
 test('an unidentified press overlapping another touch cannot claim its unidentified tap', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'press', onPress: () => hits.push('tap'), onLongPress: () => hits.push('long'),
-  }));
+  const { api, tree } = mountTree(
+    (createElement as any)(Pressable, {
+      testID: 'press',
+      onPress: () => hits.push('tap'),
+      onLongPress: () => hits.push('long'),
+    }),
+  );
   t.after(() => api.unmount());
   const id = findTestID(tree()[0], 'press').id;
   api.dispatch(id, pressEvent('touchstart', 120, id));
@@ -358,9 +504,17 @@ test('an unidentified press overlapping another touch cannot claim its unidentif
 test('a bubbled second touch makes an unidentified ancestor press ambiguous', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'outer', onPress: () => hits.push('outer tap'), onLongPress: () => hits.push('outer long'),
-  }, (createElement as any)(Pressable, { testID: 'inner', onLongPress: () => hits.push('inner long') })));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'outer',
+        onPress: () => hits.push('outer tap'),
+        onLongPress: () => hits.push('outer long'),
+      },
+      (createElement as any)(Pressable, { testID: 'inner', onLongPress: () => hits.push('inner long') }),
+    ),
+  );
   t.after(() => api.unmount());
   const inner = findTestID(tree()[0], 'inner').id;
   const outer = findTestID(tree()[0], 'outer').id;
@@ -375,13 +529,23 @@ test('a bubbled second touch makes an unidentified ancestor press ambiguous', (t
 test('nested long presses choose the inner handler and suppress the bubbled tap', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'outer', onPress: () => hits.push('outer tap'), onLongPress: () => hits.push('outer long'),
-    onPressIn: () => hits.push('outer start'),
-  }, (createElement as any)(Pressable, {
-    testID: 'inner', onPress: () => hits.push('inner tap'), onLongPress: () => hits.push('inner long'),
-    onPressIn: () => hits.push('inner start'),
-  })));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'outer',
+        onPress: () => hits.push('outer tap'),
+        onLongPress: () => hits.push('outer long'),
+        onPressIn: () => hits.push('outer start'),
+      },
+      (createElement as any)(Pressable, {
+        testID: 'inner',
+        onPress: () => hits.push('inner tap'),
+        onLongPress: () => hits.push('inner long'),
+        onPressIn: () => hits.push('inner start'),
+      }),
+    ),
+  );
   t.after(() => api.unmount());
   const inner = findTestID(tree()[0], 'inner').id;
   const outer = findTestID(tree()[0], 'outer').id;
@@ -396,8 +560,13 @@ test('nested long presses choose the inner handler and suppress the bubbled tap'
 test('a touch identifier deduplicates a nested press on an untagged native target', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(Pressable, { testID: 'outer', onLongPress: () => hits.push('outer') },
-    (createElement as any)(Pressable, { testID: 'inner', onLongPress: () => hits.push('inner') })));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      { testID: 'outer', onLongPress: () => hits.push('outer') },
+      (createElement as any)(Pressable, { testID: 'inner', onLongPress: () => hits.push('inner') }),
+    ),
+  );
   t.after(() => api.unmount());
   const inner = findTestID(tree()[0], 'inner').id;
   const outer = findTestID(tree()[0], 'outer').id;
@@ -411,11 +580,21 @@ test('a touch identifier deduplicates a nested press on an untagged native targe
 test('interleaved nested touches retain separate bubbling and long-press state', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'outer', onLongPress: () => hits.push('outer long'), onPressIn: () => hits.push('outer start'),
-  }, (createElement as any)(Pressable, {
-    testID: 'inner', onLongPress: () => hits.push('inner long'), onPressIn: () => hits.push('inner start'),
-  })));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'outer',
+        onLongPress: () => hits.push('outer long'),
+        onPressIn: () => hits.push('outer start'),
+      },
+      (createElement as any)(Pressable, {
+        testID: 'inner',
+        onLongPress: () => hits.push('inner long'),
+        onPressIn: () => hits.push('inner start'),
+      }),
+    ),
+  );
   t.after(() => api.unmount());
   const inner = findTestID(tree()[0], 'inner').id;
   const outer = findTestID(tree()[0], 'outer').id;
@@ -432,14 +611,20 @@ test('interleaved nested touches retain separate bubbling and long-press state',
 test('simultaneous touches in one native event keep their own long-press coordinates', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'press', onLongPress: (event) => hits.push(event.nativeEvent.pageX),
-  }));
+  const { api, tree } = mountTree(
+    (createElement as any)(Pressable, {
+      testID: 'press',
+      onLongPress: (event) => hits.push(event.nativeEvent.pageX),
+    }),
+  );
   t.after(() => api.unmount());
   const id = findTestID(tree()[0], 'press').id;
   api.dispatch(id, {
     ...pressEvent('touchstart', 48, id),
-    changedTouches: [{ identifier: 1, pageX: 10 }, { identifier: 2, pageX: 20 }],
+    changedTouches: [
+      { identifier: 1, pageX: 10 },
+      { identifier: 2, pageX: 20 },
+    ],
   });
   t.mock.timers.tick(500);
   assert.deepEqual(hits, [10, 20]);
@@ -448,9 +633,16 @@ test('simultaneous touches in one native event keep their own long-press coordin
 test('a nested child without onLongPress permits its ancestor to long press', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(Pressable, {
-    testID: 'outer', onLongPress: () => hits.push('outer long'),
-  }, (createElement as any)(Pressable, { testID: 'inner', onPressIn: () => hits.push('inner start') })));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      Pressable,
+      {
+        testID: 'outer',
+        onLongPress: () => hits.push('outer long'),
+      },
+      (createElement as any)(Pressable, { testID: 'inner', onPressIn: () => hits.push('inner start') }),
+    ),
+  );
   t.after(() => api.unmount());
   const inner = findTestID(tree()[0], 'inner').id;
   const outer = findTestID(tree()[0], 'outer').id;
@@ -462,9 +654,14 @@ test('a nested child without onLongPress permits its ancestor to long press', (t
 test('separate touches, releases and cancellations do not interfere', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const hits: any[] = [];
-  const { api, tree } = mountTree((createElement as any)(View, null,
-    (createElement as any)(Pressable, { testID: 'a', onLongPress: () => hits.push('a') }),
-    (createElement as any)(Pressable, { testID: 'b', onLongPress: () => hits.push('b') })));
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      View,
+      null,
+      (createElement as any)(Pressable, { testID: 'a', onLongPress: () => hits.push('a') }),
+      (createElement as any)(Pressable, { testID: 'b', onLongPress: () => hits.push('b') }),
+    ),
+  );
   t.after(() => api.unmount());
   const a = findTestID(tree()[0], 'a').id;
   const b = findTestID(tree()[0], 'b').id;

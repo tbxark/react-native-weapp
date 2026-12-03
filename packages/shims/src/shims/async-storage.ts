@@ -33,7 +33,8 @@ function removeRaw(key: any) {
 }
 function allKeys() {
   const target = backend();
-  if (!target) return [...memory.keys()].filter((key: any) => key.startsWith(prefix)).map((key: any) => key.slice(prefix.length));
+  if (!target)
+    return [...memory.keys()].filter((key: any) => key.startsWith(prefix)).map((key: any) => key.slice(prefix.length));
   return (target.getStorageInfoSync?.().keys ?? [])
     .filter((key: any) => key.startsWith(prefix))
     .map((key: any) => key.slice(prefix.length));
@@ -48,9 +49,7 @@ function mergeObjects(oldObject: any, newObject: any) {
   for (const key of Object.keys(newObject)) {
     const previous = result[key];
     const next = newObject[key];
-    result[key] = isMergeableObject(previous) && isMergeableObject(next)
-      ? mergeObjects(previous, next)
-      : next;
+    result[key] = isMergeableObject(previous) && isMergeableObject(next) ? mergeObjects(previous, next) : next;
   }
   return result;
 }
@@ -58,24 +57,26 @@ function mergeValues(oldValue: any, newValue: any) {
   try {
     const previous = JSON.parse(oldValue ?? '{}');
     const next = JSON.parse(newValue);
-    return JSON.stringify(isMergeableObject(previous) && isMergeableObject(next)
-      ? mergeObjects(previous, next)
-      : next);
+    return JSON.stringify(isMergeableObject(previous) && isMergeableObject(next) ? mergeObjects(previous, next) : next);
   } catch {
     return newValue;
   }
 }
 function callbackify(promise: any, callback: any) {
   if (typeof callback === 'function') {
-    promise.then((value: any) => callback(null, value), (error: any) => callback(error));
+    promise.then(
+      (value: any) => callback(null, value),
+      (error: any) => callback(error),
+    );
   }
   return promise;
 }
 
 function execute(operation: any, callback: any, multi: any = false, rejectMany: any = false) {
-  const notify = multi && typeof callback === 'function'
-    ? (error: any, value: any) => callback(error == null ? null : Array.isArray(error) ? error : [error], value)
-    : callback;
+  const notify =
+    multi && typeof callback === 'function'
+      ? (error: any, value: any) => callback(error == null ? null : Array.isArray(error) ? error : [error], value)
+      : callback;
   try {
     return callbackify(Promise.resolve(operation()), notify);
   } catch (error: any) {
@@ -87,13 +88,19 @@ export function getItem(key: any, callback?: any) {
   return execute(() => readRaw(key), callback);
 }
 export function setItem(key: any, value: any, callback?: any) {
-  return execute(() => { writeRaw(key, value); }, callback);
+  return execute(() => {
+    writeRaw(key, value);
+  }, callback);
 }
 export function removeItem(key: any, callback?: any) {
-  return execute(() => { removeRaw(key); }, callback);
+  return execute(() => {
+    removeRaw(key);
+  }, callback);
 }
 export function mergeItem(key: any, value: any, callback?: any) {
-  return execute(() => { writeRaw(key, mergeValues(readRaw(key), value)); }, callback);
+  return execute(() => {
+    writeRaw(key, mergeValues(readRaw(key), value));
+  }, callback);
 }
 export function clear(callback: any) {
   return execute(() => {
@@ -113,13 +120,34 @@ export function multiGet(keys: any, callback: any) {
   return execute(() => keys.map((key: any) => [key, readRaw(key)]), callback, true);
 }
 export function multiSet(pairs: any, callback: any) {
-  return execute(() => { for (const [key, value] of pairs) writeRaw(key, value); }, callback, true, true);
+  return execute(
+    () => {
+      for (const [key, value] of pairs) writeRaw(key, value);
+    },
+    callback,
+    true,
+    true,
+  );
 }
 export function multiRemove(keys: any, callback: any) {
-  return execute(() => { for (const key of keys) removeRaw(key); }, callback, true, true);
+  return execute(
+    () => {
+      for (const key of keys) removeRaw(key);
+    },
+    callback,
+    true,
+    true,
+  );
 }
 export function multiMerge(pairs: any, callback: any) {
-  return execute(() => { for (const [key, value] of pairs) writeRaw(key, mergeValues(readRaw(key), value)); }, callback, true, true);
+  return execute(
+    () => {
+      for (const [key, value] of pairs) writeRaw(key, mergeValues(readRaw(key), value));
+    },
+    callback,
+    true,
+    true,
+  );
 }
 export function flushGetRequests() {}
 export function useAsyncStorage(key: any) {
@@ -130,5 +158,18 @@ export function useAsyncStorage(key: any) {
     removeItem: () => removeItem(key),
   };
 }
-const AsyncStorage = { getItem, setItem, removeItem, mergeItem, clear, getAllKeys, multiGet, multiSet, multiRemove, multiMerge, flushGetRequests, useAsyncStorage };
+const AsyncStorage = {
+  getItem,
+  setItem,
+  removeItem,
+  mergeItem,
+  clear,
+  getAllKeys,
+  multiGet,
+  multiSet,
+  multiRemove,
+  multiMerge,
+  flushGetRequests,
+  useAsyncStorage,
+};
 export default AsyncStorage;

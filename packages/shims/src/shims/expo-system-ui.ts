@@ -4,7 +4,9 @@ export function setBackgroundColorAsync(color: any) {
   if (typeof wx !== 'undefined' && typeof wx.setBackgroundColor === 'function') {
     try {
       wx.setBackgroundColor({ backgroundColor: color, backgroundColorTop: color, backgroundColorBottom: color });
-    } catch { /* noop */ }
+    } catch {
+      /* noop */
+    }
   }
   return Promise.resolve();
 }

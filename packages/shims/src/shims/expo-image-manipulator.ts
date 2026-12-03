@@ -42,7 +42,9 @@ function dataUrlToFile(dataUrl: any, format: any) {
   try {
     manager.writeFileSync(path, base64, 'base64');
   } catch (error: any) {
-    try { manager.unlinkSync?.(path); } catch {}
+    try {
+      manager.unlinkSync?.(path);
+    } catch {}
     throw error;
   }
   return path;
@@ -66,7 +68,11 @@ function intermediateFile(canvas: any) {
 }
 
 function removeIntermediateFile(path: any) {
-  try { fsManager()?.unlinkSync?.(path); } catch { /* best-effort cleanup */ }
+  try {
+    fsManager()?.unlinkSync?.(path);
+  } catch {
+    /* best-effort cleanup */
+  }
 }
 
 function outputSize(action: any, width: any, height: any) {
@@ -74,13 +80,14 @@ function outputSize(action: any, width: any, height: any) {
     return [Math.max(1, Math.round(action.width)), Math.max(1, Math.round(action.height))];
   }
   if (action.type === 'resize') {
-    const newWidth = action.width ?? (action.height != null ? width * action.height / height : width);
-    const newHeight = action.height ?? (action.width != null ? height * action.width / width : height);
+    const newWidth = action.width ?? (action.height != null ? (width * action.height) / height : width);
+    const newHeight = action.height ?? (action.width != null ? (height * action.width) / width : height);
     return [Math.max(1, Math.round(newWidth)), Math.max(1, Math.round(newHeight))];
   }
   if (action.type === 'rotate') {
-    const radians = (action.degrees % 360) * Math.PI / 180;
-    const snap = (value: any) => Math.abs(value) < 1e-10 ? 0 : Math.abs(1 - Math.abs(value)) < 1e-10 ? 1 : Math.abs(value);
+    const radians = ((action.degrees % 360) * Math.PI) / 180;
+    const snap = (value: any) =>
+      Math.abs(value) < 1e-10 ? 0 : Math.abs(1 - Math.abs(value)) < 1e-10 ? 1 : Math.abs(value);
     const cos = snap(Math.cos(radians));
     const sin = snap(Math.sin(radians));
     return [Math.max(1, Math.ceil(width * cos + height * sin)), Math.max(1, Math.ceil(width * sin + height * cos))];
@@ -132,13 +139,24 @@ export class ImageManipulatorContext {
         const context = canvas.getContext('2d');
         context.save();
         if (action.type === 'crop') {
-          context.drawImage(image, action.originX, action.originY, action.width, action.height, 0, 0, nextWidth, nextHeight);
+          context.drawImage(
+            image,
+            action.originX,
+            action.originY,
+            action.width,
+            action.height,
+            0,
+            0,
+            nextWidth,
+            nextHeight,
+          );
         } else if (action.type === 'resize') {
           context.drawImage(image, 0, 0, width, height, 0, 0, nextWidth, nextHeight);
         } else {
           context.translate(nextWidth / 2, nextHeight / 2);
-          if (action.type === 'rotate') context.rotate(action.degrees * Math.PI / 180);
-          if (action.type === 'flip') context.scale(action.direction === 'horizontal' ? -1 : 1, action.direction === 'vertical' ? -1 : 1);
+          if (action.type === 'rotate') context.rotate((action.degrees * Math.PI) / 180);
+          if (action.type === 'flip')
+            context.scale(action.direction === 'horizontal' ? -1 : 1, action.direction === 'vertical' ? -1 : 1);
           context.drawImage(image, 0, 0, width, height, -width / 2, -height / 2, width, height);
         }
         context.restore();
@@ -200,7 +218,10 @@ export const ImageManipulator = {
 };
 
 const legacyActions: Record<string, string> = {
-  resize: 'resize', crop: 'crop', rotate: 'rotate', flip: 'flip',
+  resize: 'resize',
+  crop: 'crop',
+  rotate: 'rotate',
+  flip: 'flip',
 };
 export async function manipulateAsync(uri: any, actions: any = [], { format, compress, base64 }: any = {}) {
   const context = ImageManipulator.manipulate(uri);

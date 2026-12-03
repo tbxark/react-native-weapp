@@ -12,13 +12,23 @@ export default function Dashboard() {
   const [period, setPeriod] = useState<keyof typeof periods>('today');
   const [filtered, setFiltered] = useState(false);
   const visible = filtered ? orders.filter((order) => order.id !== '1') : orders;
-  return <ScrollView>
-    <Text>北岛咖啡</Text>
-    <Text>{periods[period]}</Text>
-    <Pressable testID="period-本周" onPress={() => setPeriod('week')}><Text>本周</Text></Pressable>
-    <Text>{String(visible.length)}</Text>
-    <Text>{`${visible.length} 笔订单`}</Text>
-    <Pressable testID="filter-orders" onPress={() => setFiltered((value) => !value)}><Text>筛选订单</Text></Pressable>
-    {visible.map((order) => <View key={order.id}><Text>{order.product}</Text></View>)}
-  </ScrollView>;
+  return (
+    <ScrollView>
+      <Text>北岛咖啡</Text>
+      <Text>{periods[period]}</Text>
+      <Pressable testID="period-本周" onPress={() => setPeriod('week')}>
+        <Text>本周</Text>
+      </Pressable>
+      <Text>{String(visible.length)}</Text>
+      <Text>{`${visible.length} 笔订单`}</Text>
+      <Pressable testID="filter-orders" onPress={() => setFiltered((value) => !value)}>
+        <Text>筛选订单</Text>
+      </Pressable>
+      {visible.map((order) => (
+        <View key={order.id}>
+          <Text>{order.product}</Text>
+        </View>
+      ))}
+    </ScrollView>
+  );
 }

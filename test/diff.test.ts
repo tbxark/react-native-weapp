@@ -31,15 +31,26 @@ function freeze<T>(value: T): T {
 
 function host(id: number, children: Tree = [], changes: Partial<HostNode> = {}): HostNode {
   return freeze({
-    id, type: 'view', testID: `host-${id}`, text: '', style: 'display:flex;padding:8px;',
-    hidden: false, segment: false, cls: 'rn-view',
-    attributes: { title: `attribute-${id}`, enabled: true, count: id }, children, ...changes,
+    id,
+    type: 'view',
+    testID: `host-${id}`,
+    text: '',
+    style: 'display:flex;padding:8px;',
+    hidden: false,
+    segment: false,
+    cls: 'rn-view',
+    attributes: { title: `attribute-${id}`, enabled: true, count: id },
+    children,
+    ...changes,
   });
 }
 
 function island(id: number): HostNode {
   return freeze({
-    id, type: 'view', hidden: false, shape: 'static-card-v1',
+    id,
+    type: 'view',
+    hidden: false,
+    shape: 'static-card-v1',
     slots: [
       { id, testID: '', style: 'width:120px;padding:8px;', cls: 'rn-view' },
       { id: id + 1, testID: '', style: 'font-size:14px;', cls: 'rn-text' },
@@ -84,8 +95,11 @@ function priorDiffTree(previous: Tree, next: Tree, rootPath: string): Patch {
   function diffNode(before: any, after: any, nodePath: string): void {
     if (before === after) return;
     if (before.shape || after.shape) {
-      if (before.shape !== after.shape || before.slots.length !== after.slots.length ||
-          before.slots.some((slot: any, index: number) => slot.id !== after.slots[index].id)) {
+      if (
+        before.shape !== after.shape ||
+        before.slots.length !== after.slots.length ||
+        before.slots.some((slot: any, index: number) => slot.id !== after.slots[index].id)
+      ) {
         patch[nodePath] = after;
         return;
       }
@@ -113,7 +127,8 @@ function priorDiffTree(previous: Tree, next: Tree, rootPath: string): Patch {
   function diffChildren(before: any, after: any, path: string): void {
     if (before === after) return;
     const equalLength = before.length === after.length;
-    const appended = before.length < after.length && before.every((node: any, index: number) => node.id === after[index].id);
+    const appended =
+      before.length < after.length && before.every((node: any, index: number) => node.id === after[index].id);
     if (!equalLength && !appended) {
       patch[path] = after;
       return;
@@ -233,15 +248,27 @@ test('append still diffs same-ID prefix fields, deep children and island slots',
     const first = previous[0];
     const next = freeze([
       update(first, {
-        testID: 'changed-test-id', text: 'changed prefix', style: 'padding:16px;',
-        hidden: true, segment: true, cls: 'rn-updated', attributes: { title: 'changed', enabled: false },
+        testID: 'changed-test-id',
+        text: 'changed prefix',
+        style: 'padding:16px;',
+        hidden: true,
+        segment: true,
+        cls: 'rn-updated',
+        attributes: { title: 'changed', enabled: false },
         children: [
-          update(first.children![0], { children: [update(first.children![0].children![0], { text: 'deep changed text' })] }),
+          update(first.children![0], {
+            children: [update(first.children![0].children![0], { text: 'deep changed text' })],
+          }),
           first.children![1],
-          update(first.children![2], { slots: first.children![2].slots!.map((slot, index) => index === 2 ? { ...slot, text: 'changed island' } : slot) }),
+          update(first.children![2], {
+            slots: first.children![2].slots!.map((slot, index) =>
+              index === 2 ? { ...slot, text: 'changed island' } : slot,
+            ),
+          }),
         ],
       }),
-      ...previous.slice(1), row(10001),
+      ...previous.slice(1),
+      row(10001),
     ]);
     const { current, prior } = check(scoped(previous, nested), scoped(next, nested));
     const path = scopePath(nested);
@@ -279,19 +306,35 @@ test('1000-row middle insertion emits exactly 501 whole positions and under 60% 
   const next = freeze([...previous.slice(0, 500), row(10001), ...previous.slice(500)]);
   const { prior, current } = check(previous, next);
   assert.deepEqual(prior, { tree: next });
-  assertWholePositions(current, 'tree', next, Array.from({ length: 501 }, (_, index) => index + 500));
+  assertWholePositions(
+    current,
+    'tree',
+    next,
+    Array.from({ length: 501 }, (_, index) => index + 500),
+  );
   const priorBytes = Buffer.byteLength(JSON.stringify(prior), 'utf8');
   const currentBytes = Buffer.byteLength(JSON.stringify(current), 'utf8');
   assert.ok(currentBytes < priorBytes * 0.6, `${currentBytes} bytes must be under 60% of ${priorBytes}`);
-  t.diagnostic(`middle insertion: prior=${priorBytes} bytes, current=${currentBytes} bytes, positions=${Object.keys(current).length}`);
+  t.diagnostic(
+    `middle insertion: prior=${priorBytes} bytes, current=${currentBytes} bytes, positions=${Object.keys(current).length}`,
+  );
   const nested = check(scoped(previous, true), scoped(next, true)).current;
-  assertWholePositions(nested, scopePath(true), next, Array.from({ length: 501 }, (_, index) => index + 500));
+  assertWholePositions(
+    nested,
+    scopePath(true),
+    next,
+    Array.from({ length: 501 }, (_, index) => index + 500),
+  );
 });
 
 test('near-front growth replaces the full array without previously emitted descendant patches', () => {
   const previous = list(1000);
   // Position zero keeps its ID but changes before the identity threshold is reached.
-  const next = freeze([update(previous[0], { text: 'prefix must survive fallback' }), row(10001), ...previous.slice(1)]);
+  const next = freeze([
+    update(previous[0], { text: 'prefix must survive fallback' }),
+    row(10001),
+    ...previous.slice(1),
+  ]);
   for (const nested of [false, true]) {
     const { current } = check(scoped(previous, nested), scoped(next, nested));
     assert.deepEqual(current, { [scopePath(nested)]: next });
@@ -299,13 +342,16 @@ test('near-front growth replaces the full array without previously emitted desce
   }
   const before = scoped(previous, true);
   const wrapped = scoped(next, true)[0];
-  const after = freeze([update(wrapped, {
-    text: 'outer update', attributes: { title: 'outer changed' },
-    children: [
-      update(wrapped.children![0], { text: 'parent update' }),
-      update(wrapped.children![1], { text: 'sibling update' }),
-    ],
-  })]);
+  const after = freeze([
+    update(wrapped, {
+      text: 'outer update',
+      attributes: { title: 'outer changed' },
+      children: [
+        update(wrapped.children![0], { text: 'parent update' }),
+        update(wrapped.children![1], { text: 'sibling update' }),
+      ],
+    }),
+  ]);
   assert.deepEqual(check(before, after).current, {
     'tree[0].text': 'outer update',
     'tree[0].attributes': { title: 'outer changed' },
@@ -335,7 +381,9 @@ test('75% cutoff is strict, counts only identities and uses the resulting array 
     const previous = list(16);
     for (const changed of [12, 13]) {
       const next = freeze([
-        ...previous.slice(1, changed), previous[0], ...previous.slice(changed, -1),
+        ...previous.slice(1, changed),
+        previous[0],
+        ...previous.slice(changed, -1),
         update(previous[15], { text: 'same key', style: 'width:42px;', attributes: {} }),
       ]);
       const { current } = check(scoped(previous, nested), scoped(next, nested));
@@ -343,26 +391,47 @@ test('75% cutoff is strict, counts only identities and uses the resulting array 
         assert.deepEqual(current, { [path]: next });
       } else {
         const wholeNodes = Object.fromEntries(Object.entries(current).filter(([key]) => /^.*\[\d+\]$/.test(key)));
-        assertWholePositions(wholeNodes, path, next, Array.from({ length: 12 }, (_, index) => index));
+        assertWholePositions(
+          wholeNodes,
+          path,
+          next,
+          Array.from({ length: 12 }, (_, index) => index),
+        );
         assert.equal(current[`${path}[15].text`], 'same key');
         assert.equal(current[`${path}[15].style`], 'width:42px;');
         assert.deepEqual(current[`${path}[15].attributes`], {});
         assert.equal(Object.keys(current).length, 15, 'field path count must not trigger identity fallback');
       }
     }
-    for (const [size, insertion, replace] of [[14, 0, false], [15, 4, false], [15, 3, true]] as const) {
+    for (const [size, insertion, replace] of [
+      [14, 0, false],
+      [15, 4, false],
+      [15, 3, true],
+    ] as const) {
       const before = list(size);
       const after = freeze([...before.slice(0, insertion), row(10001), ...before.slice(insertion)]);
       const { current } = check(scoped(before, nested), scoped(after, nested));
       if (replace) assert.deepEqual(current, { [path]: after });
-      else assertWholePositions(current, path, after, Array.from({ length: after.length - insertion }, (_, index) => insertion + index));
+      else
+        assertWholePositions(
+          current,
+          path,
+          after,
+          Array.from({ length: after.length - insertion }, (_, index) => insertion + index),
+        );
     }
     for (const size of [2, 15, 16]) {
       const before = list(size);
       const after = freeze([...before].reverse());
       const { current } = check(scoped(before, nested), scoped(after, nested));
       if (size >= 16) assert.deepEqual(current, { [path]: after });
-      else assertWholePositions(current, path, after, before.flatMap((node, index) => node.id !== after[index].id ? [index] : []));
+      else
+        assertWholePositions(
+          current,
+          path,
+          after,
+          before.flatMap((node, index) => (node.id !== after[index].id ? [index] : [])),
+        );
     }
     const allFieldsChanged = freeze(previous.map((node) => update(node, { text: 'updated', style: 'width:1px;' })));
     const fieldsPatch = check(scoped(previous, nested), scoped(allFieldsChanged, nested)).current;
@@ -395,13 +464,18 @@ test('shrinking always replaces arrays, including empty root and deeply nested c
 test('static-island slot updates, shape/slot replacement and same-ID generic migrations are complete', () => {
   const beforeIsland = island(100);
   const changedSlots = update(beforeIsland, {
-    slots: beforeIsland.slots!.map((slot, index) => index === 2 ? { ...slot, text: 'updated island text' } :
-      { ...slot, style: 'width:80px;', cls: 'rn-changed', testID: 'changed-slot' }),
+    slots: beforeIsland.slots!.map((slot, index) =>
+      index === 2
+        ? { ...slot, text: 'updated island text' }
+        : { ...slot, style: 'width:80px;', cls: 'rn-changed', testID: 'changed-slot' },
+    ),
   });
   const variants = [
     changedSlots,
     update(changedSlots, { shape: 'static-card-v2' }),
-    update(beforeIsland, { slots: [beforeIsland.slots![0], { ...beforeIsland.slots![1], id: 200 }, beforeIsland.slots![2]] }),
+    update(beforeIsland, {
+      slots: [beforeIsland.slots![0], { ...beforeIsland.slots![1], id: 200 }, beforeIsland.slots![2]],
+    }),
     update(beforeIsland, { slots: beforeIsland.slots!.slice(0, 2) }),
     host(100, [host(101, [host(102, [], { type: '#text', text: 'generic fallback' })], { type: 'text' })]),
   ];
@@ -413,7 +487,9 @@ test('static-island slot updates, shape/slot replacement and same-ID generic mig
     assert.ok(!Object.hasOwn(granular, path));
     for (const after of variants.slice(1)) {
       assert.deepEqual(check(scoped([beforeIsland], nested), scoped([after], nested)).current, { [path]: after });
-      assert.deepEqual(check(scoped([after], nested), scoped([beforeIsland], nested)).current, { [path]: beforeIsland });
+      assert.deepEqual(check(scoped([after], nested), scoped([beforeIsland], nested)).current, {
+        [path]: beforeIsland,
+      });
     }
   }
   const previous = freeze([host(-10, [beforeIsland]), host(-11, [])]);
@@ -446,12 +522,29 @@ function locations(tree: Tree, prefix: number[] = []): { path: number[]; node: H
 
 function changeAt(tree: Tree, path: number[], transform: (node: HostNode) => HostNode): Tree {
   const [head, ...tail] = path;
-  return freeze(tree.map((node, index) => index !== head ? node : tail.length === 0 ? transform(node) :
-    update(node, { children: changeAt(node.children!, tail, transform) })));
+  return freeze(
+    tree.map((node, index) =>
+      index !== head
+        ? node
+        : tail.length === 0
+          ? transform(node)
+          : update(node, { children: changeAt(node.children!, tail, transform) }),
+    ),
+  );
 }
 
 test('seeded immutable edit sequences reconstruct exact snapshots with both algorithms', () => {
-  const operations = ['insert', 'remove', 'swap', 'reverse', 'text', 'style', 'attribute', 'island', 'migration'] as const;
+  const operations = [
+    'insert',
+    'remove',
+    'swap',
+    'reverse',
+    'text',
+    'style',
+    'attribute',
+    'island',
+    'migration',
+  ] as const;
   for (const seed of [0x12345678, 0x5eedc0de, 0xdecafbad]) {
     const random = seededRandom(seed);
     let previous = list(24);
@@ -469,7 +562,10 @@ test('seeded immutable edit sequences reconstruct exact snapshots with both algo
         let next: Tree;
         if (['insert', 'remove', 'swap', 'reverse'].includes(operation)) {
           const minimum = operation === 'insert' ? 0 : operation === 'remove' ? 1 : 2;
-          const candidates = nodes.filter(({ path, node }) => node.type === 'view' && !node.shape && path.length <= 3 && node.children!.length >= minimum);
+          const candidates = nodes.filter(
+            ({ path, node }) =>
+              node.type === 'view' && !node.shape && path.length <= 3 && node.children!.length >= minimum,
+          );
           const parent = candidates.length && random(2) === 1 ? candidates[random(candidates.length)] : undefined;
           const before = parent ? parent.node.children! : previous;
           const after = [...before];
@@ -484,7 +580,9 @@ test('seeded immutable edit sequences reconstruct exact snapshots with both algo
           next = parent ? changeAt(previous, parent.path, (node) => update(node, { children: after })) : freeze(after);
           if (parent) nestedArrayEdits++;
         } else {
-          const candidates = nodes.filter(({ node }) => operation === 'island' || operation === 'migration' ? Boolean(node.shape) : !node.shape);
+          const candidates = nodes.filter(({ node }) =>
+            operation === 'island' || operation === 'migration' ? Boolean(node.shape) : !node.shape,
+          );
           assert.ok(candidates.length > 0, `seed ${seed}: no candidate for ${operation}`);
           const selected = candidates[random(candidates.length)];
           const revision = `seed-${seed}-round-${round}-${random(10000)}`;
@@ -492,16 +590,29 @@ test('seeded immutable edit sequences reconstruct exact snapshots with both algo
             const generic = host(selected.node.id, [host(newKey++ * 10, [], { type: '#text', text: revision })]);
             const intermediate = changeAt(previous, selected.path, () => generic);
             for (const nested of [false, true]) check(scoped(previous, nested), scoped(intermediate, nested));
-            next = changeAt(intermediate, selected.path, () => update(selected.node, { shape: `migrated-${revision}` }));
+            next = changeAt(intermediate, selected.path, () =>
+              update(selected.node, { shape: `migrated-${revision}` }),
+            );
             for (const nested of [false, true]) check(scoped(intermediate, nested), scoped(next, nested));
           } else if (operation === 'island') {
-            next = changeAt(previous, selected.path, (node) => update(node, {
-              slots: node.slots!.map((slot, index) => index === 2 ? { ...slot, text: revision } : { ...slot, style: `width:${random(200)}px;` }),
-            }));
+            next = changeAt(previous, selected.path, (node) =>
+              update(node, {
+                slots: node.slots!.map((slot, index) =>
+                  index === 2 ? { ...slot, text: revision } : { ...slot, style: `width:${random(200)}px;` },
+                ),
+              }),
+            );
           } else {
-            next = changeAt(previous, selected.path, (node) => update(node, operation === 'attribute' ?
-              { attributes: random(2) ? {} : { title: revision, count: round, enabled: false } } :
-              operation === 'text' ? { text: revision } : { style: `width:${random(200)}px;padding:${round}px;` }));
+            next = changeAt(previous, selected.path, (node) =>
+              update(
+                node,
+                operation === 'attribute'
+                  ? { attributes: random(2) ? {} : { title: revision, count: round, enabled: false } }
+                  : operation === 'text'
+                    ? { text: revision }
+                    : { style: `width:${random(200)}px;padding:${round}px;` },
+              ),
+            );
           }
         }
         for (const nested of [false, true]) {
@@ -515,7 +626,10 @@ test('seeded immutable edit sequences reconstruct exact snapshots with both algo
         counts[operation]++;
       }
     }
-    assert.deepEqual(Object.values(counts), operations.map(() => 24));
+    assert.deepEqual(
+      Object.values(counts),
+      operations.map(() => 24),
+    );
     assert.ok(nestedArrayEdits > 0, 'the sequence must edit arrays inside deep host children too');
   }
 });

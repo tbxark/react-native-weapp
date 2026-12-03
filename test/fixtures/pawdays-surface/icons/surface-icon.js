@@ -15,11 +15,13 @@ export const SurfaceIcon = forwardRef(function SurfaceIcon(
   return createElement(
     Svg,
     { ref, width: size, height: size, viewBox: '0 0 24 24', color, testID },
-    iconNode.map(([tag, props]) => createElement(tags[tag], {
-      ...props,
-      fill: 'none',
-      stroke: 'currentColor',
-      strokeWidth,
-    })),
+    iconNode.map(([tag, props]) =>
+      createElement(tags[tag], {
+        ...props,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth,
+      }),
+    ),
   );
 });

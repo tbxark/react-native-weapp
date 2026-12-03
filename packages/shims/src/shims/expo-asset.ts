@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 const downloads = new Map();
-const wxApi = () => typeof wx === 'undefined' ? undefined : wx;
+const wxApi = () => (typeof wx === 'undefined' ? undefined : wx);
 
 function uriOf(module: any) {
   if (typeof module === 'string') return module;
@@ -52,7 +52,8 @@ export class Asset {
   declare width: any;
   constructor({ uri, name = '', type = '', hash = null, width = null, height = null }: any) {
     // DevTools uses HTTP-looking paths for its local file system.
-    const needsDownload = Boolean(wxApi()) && /^https?:\/\//i.test(uri) && !/^http:\/\/(?:usr|tmp|store)(?:\/|$)/i.test(uri);
+    const needsDownload =
+      Boolean(wxApi()) && /^https?:\/\//i.test(uri) && !/^http:\/\/(?:usr|tmp|store)(?:\/|$)/i.test(uri);
     this.uri = uri;
     this.localUri = needsDownload ? null : uri;
     this.name = name;
@@ -84,15 +85,24 @@ export class Asset {
 }
 export function useAssets(modules: any) {
   const [list] = useState(() => assetsFor(modules));
-  const [[assets, error], setResult] = useState(() => [list.every((asset: any) => asset.downloaded) ? list : undefined, undefined]);
+  const [[assets, error], setResult] = useState(() => [
+    list.every((asset: any) => asset.downloaded) ? list : undefined,
+    undefined,
+  ]);
   useEffect(() => {
     if (assets) return;
     let active = true;
     Promise.all(list.map((asset: any) => asset.downloadAsync())).then(
-      (result: any) => { if (active) setResult([result, undefined]); },
-      (error: any) => { if (active) setResult([undefined, error]); },
+      (result: any) => {
+        if (active) setResult([result, undefined]);
+      },
+      (error: any) => {
+        if (active) setResult([undefined, error]);
+      },
     );
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [list, assets]);
   return [assets, error];
 }

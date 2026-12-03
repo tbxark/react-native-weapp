@@ -96,7 +96,9 @@ export enum BackgroundNotificationTaskResult {
 
 function unavailableError(method: string) {
   return Object.assign(
-    new Error(`[react-native-weapp] expo-notifications.${method} is unavailable: WeChat per-template subscription results are not Expo push tokens, device notification permissions, or OS notifications`),
+    new Error(
+      `[react-native-weapp] expo-notifications.${method} is unavailable: WeChat per-template subscription results are not Expo push tokens, device notification permissions, or OS notifications`,
+    ),
     { code: 'ERR_NOTIFICATIONS_UNAVAILABLE' },
   );
 }

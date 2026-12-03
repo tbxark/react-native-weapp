@@ -11,5 +11,6 @@ export const rnInternals = require.resolve('@react-native-weapp/components/apis/
 export const routerPageRuntime = require.resolve('@react-native-weapp/runtime/router/page');
 export const routerRuntime = require.resolve('@react-native-weapp/runtime/router/router');
 export const staticIslandsRuntime = require.resolve('@react-native-weapp/runtime/runtime/static-islands');
-export const packageRoots = ['host-spec', 'runtime', 'components', 'shims', 'cli', 'web']
-  .map(name => dirname(require.resolve(`@react-native-weapp/${name}/package.json`)));
+export const packageRoots = ['host-spec', 'runtime', 'components', 'shims', 'cli', 'web'].map((name) =>
+  dirname(require.resolve(`@react-native-weapp/${name}/package.json`)),
+);

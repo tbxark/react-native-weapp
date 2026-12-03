@@ -29,30 +29,43 @@ function eventDetail(date: any) {
   return { timestamp: date.getTime(), utcOffset: -date.getTimezoneOffset() || 0 };
 }
 
-export default function DateTimePicker({ value, mode = 'date', minimumDate, maximumDate, disabled,
-  style, testID, onChange, onValueChange, onDismiss }: any = {}) {
+export default function DateTimePicker({
+  value,
+  mode = 'date',
+  minimumDate,
+  maximumDate,
+  disabled,
+  style,
+  testID,
+  onChange,
+  onValueChange,
+  onDismiss,
+}: any = {}) {
   const timestamp = value?.getTime?.();
   if (!Number.isFinite(timestamp) || (mode !== 'date' && mode !== 'time')) return null;
   const date = new Date(timestamp);
   const start = mode === 'date' ? dateBound(minimumDate) : undefined;
   const end = mode === 'date' ? dateBound(maximumDate) : undefined;
   return createElement('picker', {
-    style: toMiniStyle(style), testID,
+    style: toMiniStyle(style),
+    testID,
     attributes: { mode, value: formatValue(date, mode), start, end, disabled: Boolean(disabled) },
-    events: disabled ? undefined : {
-      change(event: any) {
-        const raw = event.detail?.value;
-        const next = selectedDate(raw, timestamp, mode);
-        if (!next || (start && raw < start) || (end && raw > end)) return;
-        const nativeEvent = eventDetail(next);
-        if (onValueChange) onValueChange({ nativeEvent }, next);
-        else onChange?.({ type: 'set', nativeEvent }, next);
-      },
-      cancel() {
-        if (onDismiss) onDismiss();
-        else onChange?.({ type: 'dismissed', nativeEvent: eventDetail(date) }, date);
-      },
-    },
+    events: disabled
+      ? undefined
+      : {
+          change(event: any) {
+            const raw = event.detail?.value;
+            const next = selectedDate(raw, timestamp, mode);
+            if (!next || (start && raw < start) || (end && raw > end)) return;
+            const nativeEvent = eventDetail(next);
+            if (onValueChange) onValueChange({ nativeEvent }, next);
+            else onChange?.({ type: 'set', nativeEvent }, next);
+          },
+          cancel() {
+            if (onDismiss) onDismiss();
+            else onChange?.({ type: 'dismissed', nativeEvent: eventDetail(date) }, date);
+          },
+        },
   });
 }
 export const DateTimePickerAndroid = { open() {}, dismiss() {} };
