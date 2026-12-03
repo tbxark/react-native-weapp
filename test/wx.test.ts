@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement, useState } from 'react';
 import { createPage } from '../packages/runtime/src/runtime/page.js';
+import { Alert } from '../packages/components/src/apis/apis.js';
 import { WeappButton, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, LaunchScene, getUpdateManager } from '../src/wx.js';
 
 function provideWx(t, api, web = false) {
@@ -130,6 +131,35 @@ test('launch options retain native object identity, extra fields and unknown num
   assert.strictEqual(getLaunchOptionsSync(), result);
   assert.equal(getLaunchOptionsSync().scene, 9999);
   assert.deepEqual(LaunchScene, { OTHER: 1000, CHAT: 1007, GROUP_CHAT: 1008, QR_CODE: 1011, MINI_PROGRAM_CODE: 1047, TIMELINE_SINGLE_PAGE: 1154 });
+});
+
+test('update prompt applies only after explicit confirmation', (t) => {
+  let ready!: () => void;
+  let applied = 0;
+  const dialogs: any[] = [];
+  const native = {
+    onCheckForUpdate() {},
+    onUpdateReady(callback) { ready = callback; },
+    onUpdateFailed() {},
+    applyUpdate() { applied++; },
+  };
+  provideWx(t, { getUpdateManager: () => native, showModal: options => dialogs.push(options) });
+  const manager = getUpdateManager();
+  const subscription = manager.onUpdateReady(() => Alert.alert('更新已就绪', '是否重启并使用新版本？', [
+    { text: '稍后', style: 'cancel' },
+    { text: '重启', onPress: () => manager.applyUpdate() },
+  ]));
+  ready();
+  assert.equal(dialogs.length, 1);
+  assert.equal(applied, 0);
+  dialogs[0].success({ cancel: true });
+  assert.equal(applied, 0);
+  ready();
+  dialogs[1].success({ confirm: true });
+  assert.equal(applied, 1);
+  subscription.remove();
+  ready();
+  assert.equal(dialogs.length, 2);
 });
 
 test('global update manager registers native listeners once, cleans up local subscriptions and never applies automatically', (t) => {

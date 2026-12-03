@@ -75,13 +75,17 @@ const result = await requestSubscribeMessage({ tmplIds: ['后台选择的模板 
 
 ```tsx
 import { useEffect } from 'react';
+import { Alert } from 'react-native';
 import { getUpdateManager } from 'react-native-weapp/wx';
 
 function UpdateNotice() {
   useEffect(() => {
     const manager = getUpdateManager();
     const subscription = manager.onUpdateReady(() => {
-      // 展示提示，由用户确认后调用 manager.applyUpdate()。
+      Alert.alert('更新已就绪', '是否重启并使用新版本？', [
+        { text: '稍后', style: 'cancel' },
+        { text: '重启', onPress: () => manager.applyUpdate() },
+      ]);
     });
     return () => subscription.remove();
   }, []);
