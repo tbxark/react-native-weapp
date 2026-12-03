@@ -26,9 +26,10 @@ on:
       - pnpm-workspace.yaml
       - tsconfig.json
       - .github/workflows/expo-integration.yml
+  workflow_dispatch:
 
 concurrency:
-  group: expo-integration-${{ github.ref }}
+  group: expo-integration-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,11 +43,11 @@ jobs:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: 12.25.1
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -57,7 +58,9 @@ jobs:
         working-directory: .
         run: |
           pnpm install --frozen-lockfile
-          pnpm run build
+          test -s dist/cli.js
+          test -s packages/cli/dist/build.js
+          test -s packages/components/types/index.d.ts
       - name: Clean install with local package copied
         run: pnpm install --ignore-workspace --frozen-lockfile
       - name: Verify installed dependencies and package copy
