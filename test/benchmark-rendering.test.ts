@@ -138,6 +138,21 @@ function assertMeasuredPhase(phase): any {
 }
 
 function assertWorkloads(scenarios, instrumented): any {
+  const list = scenarios.list;
+  assert.equal(list['scroll-stable'].renderedCells.p50, list['scroll-reuse'].renderedCells.p50);
+  assert.equal(list['scroll-stable'].reusedCells.p50, list['scroll-reuse'].renderedCells.p50);
+  const siblings = scenarios['deep-siblings'];
+  for (const phase of ['initial', 'single', 'both', 'batch']) assert.equal(siblings[phase].segmentInstances.p50, 4);
+  if (instrumented) {
+    assert.equal(list['scroll-stable'].page.callsPerSample.p50, 0);
+    assert.equal(list['scroll-stable'].segment.callsPerSample.p50, 0);
+    for (const phase of ['single', 'both', 'batch']) {
+      assert.equal(siblings[phase].page.callsPerSample.p50, 0);
+      assert.equal(siblings[phase].segment.callsPerSample.p50, phase === 'single' ? 1 : 2);
+      assert.equal(siblings[phase].segment.pathsPerCall.p50, 1);
+    }
+    assert.equal(siblings.batch.commitsPerSample.p50, 1);
+  }
   const large = scenarios['large-tree'];
   assert.equal(large.initial.renderedCells.p50, 1000);
   assert.equal(large.update.renderedCells.p50, 1000);
@@ -177,7 +192,7 @@ function assertWorkloads(scenarios, instrumented): any {
 
 function assertPrivateReport(report): any {
   const json = JSON.stringify(report);
-  for (const value of ['sample 0', 'sample 1', 'item 0', 'cell-0', '#123456', '#654321', 'large label', 'large row', 'cell-large-', 'cell-keyed-', 'keyed item', 'frequent 0', 'frequent 60', 'animated fixture', 'opacity:', 'translateX(', '#eeeeee', '#222222']) {
+  for (const value of ['sample 0', 'sample 1', 'item 0', 'cell-0', '#123456', '#654321', 'large label', 'large row', 'cell-large-', 'cell-keyed-', 'keyed item', 'frequent 0', 'frequent 60', 'animated fixture', 'branch 0:', 'branch 1:', 'branch-0', 'branch-1', 'opacity:', 'translateX(', '#eeeeee', '#222222']) {
     assert.ok(!json.includes(value), `report leaked synthetic fixture value: ${value}`);
   }
 }
@@ -230,7 +245,7 @@ test('baseline measures real generated Page and nested segments without reportin
   assert.ok(report.build.bytes.total >= report.build.bytes.js + report.build.bytes.wxml + report.build.bytes.wxss);
   assert.ok(report.build.templateDefinitions > 0);
   const on = report.scenarios.on;
-  for (const name of ['static-text', 'fallback', 'dynamic-style', 'list', 'large-tree', 'keyed-list', 'frequent-text', 'animation-60', 'deep-before', 'deep-boundary', 'deep-after', 'deep-nested']) {
+  for (const name of ['static-text', 'fallback', 'dynamic-style', 'list', 'large-tree', 'keyed-list', 'frequent-text', 'animation-60', 'deep-before', 'deep-boundary', 'deep-after', 'deep-nested', 'deep-siblings']) {
     const phases = on[name];
     assert.ok(phases.initial.page.bytesPerSample.p50 > 0);
     for (const phase of Object.values<any>(phases)) {
@@ -283,7 +298,7 @@ test('optimized mode measures emitted and rendered islands without exposing valu
   const report: any = await runBenchmark({ mode: 'optimized', iterations: 2, warmup: 0, buildSamples: 1, buildWarmup: 0, instrumentation: 'on' });
   assert.equal(report.status, 'ok');
   assert.ok(report.build.shapeDefinitions > 0);
-  for (const name of ['static-text', 'dynamic-style', 'list', 'deep-before', 'deep-boundary', 'deep-after', 'deep-nested']) {
+  for (const name of ['static-text', 'dynamic-style', 'list', 'deep-before', 'deep-boundary', 'deep-after', 'deep-nested', 'deep-siblings']) {
     for (const [phase, result] of Object.entries<any>(report.scenarios.on[name])) {
       assert.ok(result.islandInstances.p50 > 0, `${name}/${phase} must exercise an island`);
       assert.ok(result.islandVerificationMsPerCommit.n > 0);

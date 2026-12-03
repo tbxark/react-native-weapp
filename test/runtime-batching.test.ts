@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createElement, useState } from 'react';
+import { Fragment, createElement, useState } from 'react';
 import { createPage } from '../src/runtime/page.js';
 import { Image, ImageBackground, ScrollView, TextInput } from '../src/components/primitives.js';
 import { StyleSheet } from '../src/components/styles.js';
 import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
+import { templateDepth } from '../src/runtime/host.js';
+import { applyPatch } from '../scripts/benchmark-rendering.js';
 import { createSegmentComponent, publish, registry } from '../src/runtime/segments.js';
 
 function loadPage(Screen?): any {
@@ -77,6 +79,64 @@ test('separate synchronous commits of one turn reach the render layer in one set
   assert.equal(calls.length, 2);
   assert.equal(JSON.stringify(calls[1]).includes('"3"'), true, 'the last commit wins');
   page.onUnload();
+});
+
+test('same-turn commits coalesce per leaf segment without cascading parent writes', async (t) => {
+  const bump: any[] = [];
+  function Branch({ branch }): any {
+    const [count, setCount] = useState(0);
+    bump[branch] = () => runDiscreteWork(() => setCount((value) => value + 1));
+    let child = (createElement as any)('view', { testID: `branch-${branch}`, events: { tap: () => setCount((value) => value + 1) } },
+      (createElement as any)('text', {}, String(count)));
+    for (let depth = 0; depth < templateDepth * 2 + 2; depth++) child = (createElement as any)('view', {}, child);
+    return child;
+  }
+  function Screen(): any {
+    return createElement(Fragment, null, createElement(Branch, { branch: 0 }), createElement(Branch, { branch: 1 }));
+  }
+  const { page, calls } = loadPage(Screen);
+  t.after(() => page.weappRoot && page.onUnload());
+  const component = createSegmentComponent();
+  const instances = [...page.weappOwnedSegments].map((id) => {
+    const instance: any = {
+      ...component.methods, properties: { segment: id }, data: { tree: [] }, calls: [],
+      setData(patch, callback) {
+        this.calls.push(patch);
+        applyPatch(this.data, patch);
+        if (callback) queueMicrotask(() => callback.call(this));
+      },
+    };
+    component.lifetimes.attached.call(instance);
+    return instance;
+  });
+  const leaves = [0, 1].map((branch) => instances.find((instance) => find(instance.data.tree, `branch-${branch}`)));
+  assert.equal(instances.length, 4);
+  assert.ok(leaves.every(Boolean));
+  instances.forEach((instance) => { instance.calls.length = 0; });
+  bump[0](); bump[0](); bump[0]();
+  bump[1](); bump[1]();
+  assert.ok(instances.every((instance) => instance.calls.length === 0));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(calls.length, 1, 'page snapshot did not change');
+  assert.ok(instances.filter((instance) => !leaves.includes(instance)).every((instance) => instance.calls.length === 0));
+  assert.deepEqual(leaves.map((instance) => instance.calls.length), [1, 1]);
+  for (const [branch, value] of [[0, '3'], [1, '2']] as const) {
+    assert.equal(find(leaves[branch].data.tree, `branch-${branch}`).children[0].children[0].text, value);
+    assert.equal(Object.keys(leaves[branch].calls[0]).length, 1);
+  }
+  const leaf = find(leaves[0].data.tree, 'branch-0');
+  leaves[0].onWeappEvent({ type: 'tap', timeStamp: 1, currentTarget: { dataset: { nodeId: String(leaf.id) } }, detail: {} });
+  assert.equal(leaves[0].calls.length, 2, 'segment events flush before returning');
+  assert.equal(calls.length, 1);
+  assert.equal(leaves[1].calls.length, 1);
+  assert.equal(find(leaves[0].data.tree, 'branch-0').children[0].children[0].text, '4');
+  bump[0](); bump[1]();
+  page.onUnload();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(leaves.map((instance) => instance.calls.length), [2, 1], 'unload discards pending segment writes');
+  assert.ok(instances.every((instance) => !registry.has(instance.properties.segment)));
 });
 
 test('an event dispatched through the page flushes before it returns', () => {

@@ -17,7 +17,7 @@ const scenarios = {
   'static-text': [['update', 'advance']],
   fallback: [['empty', 'advance'], ['array', 'advance'], ['restore', 'advance']],
   'dynamic-style': [['theme', 'advance'], ['unit', 'advance'], ['restore', 'advance']],
-  list: [['scroll-reuse', 'scroll', 500], ['scroll-far', 'scroll', 3000], ['insert', 'insert'], ['remove', 'remove'], ['scroll-back', 'scroll', 0]],
+  list: [['scroll-reuse', 'scroll', 500], ['scroll-stable', 'scroll', 510], ['scroll-far', 'scroll', 3000], ['insert', 'insert'], ['remove', 'remove'], ['scroll-back', 'scroll', 0]],
   'large-tree': [['update', 'advance']],
   'keyed-list': [['insert', 'insert'], ['remove', 'remove'], ['reorder', 'reorder']],
   'frequent-text': [['updates', 'text-updates']],
@@ -26,8 +26,9 @@ const scenarios = {
   'deep-boundary': [['update', 'advance']],
   'deep-after': [['update', 'advance']],
   'deep-nested': [['update', 'advance']],
+  'deep-siblings': [['single', 'advance-left'], ['both', 'advance-both'], ['batch', 'advance-batch']],
 };
-const depths = { 'deep-before': templateDepth - 4, 'deep-boundary': templateDepth - 1, 'deep-after': templateDepth, 'deep-nested': templateDepth * 2 + 2 };
+const depths = { 'deep-before': templateDepth - 4, 'deep-boundary': templateDepth - 1, 'deep-after': templateDepth, 'deep-nested': templateDepth * 2 + 2, 'deep-siblings': templateDepth * 2 + 2 };
 
 export const payloadBytes = (patch) => Buffer.byteLength(JSON.stringify(patch), 'utf8');
 
@@ -321,7 +322,7 @@ function snapshot(fake): any {
   }
   const animated = nodes.find((node) => node.testID === 'animated');
   const cellSnapshots = new Map(nodes.filter((node) => /^cell-/.test(node.testID)).map((node) => [node.testID, JSON.stringify(node)]));
-  return { nodeCount: nodes.length, islandCount: nodes.filter((node) => node.shape).length, segmentInstances: fake.instances.size, cells, cellSnapshots, style: styled?.style, animationStyle: animated?.style, leafText: textUnder(leaf), staticText: textUnder(textNode), fallbackText: textUnder(fallbackNode) };
+  return { nodeCount: nodes.length, islandCount: nodes.filter((node) => node.shape).length, segmentInstances: fake.instances.size, cells, cellSnapshots, style: styled?.style, animationStyle: animated?.style, leafText: textUnder(leaf), staticText: textUnder(textNode), fallbackText: textUnder(fallbackNode), branchTexts: [0, 1].map((branch) => textUnder(nodes.find((node) => node.testID === `branch-${branch}`))) };
 }
 
 function assertCellOrder(current, expected, previous?): any {
@@ -442,6 +443,16 @@ async function sample(create, scenario, instrumented): Promise<any> {
       if (scenario === 'dynamic-style' && phase === 'theme' && current.style === initial.style) throw new Error('Style did not change');
       if (scenario === 'dynamic-style' && phase === 'unit' && current.style === previous.style) throw new Error('Style unit did not change');
       if (scenario === 'dynamic-style' && phase === 'restore' && current.style !== initial.style) throw new Error('Style did not restore');
+      if (scenario === 'deep-siblings') {
+        const expected = { initial: [0, 0], single: [1, 0], both: [2, 1], batch: [5, 4] }[phase];
+        if (current.segmentInstances !== 4 || current.branchTexts.some((text, branch) => text !== `branch ${branch}: ${expected[branch]}`)) throw new Error('Sibling segments did not render their final independent values');
+        if (instrumented && phase !== 'initial' && (calls.page.length !== 0 || calls.segment.length !== (phase === 'single' ? 1 : 2) || calls.segmentPaths.some((paths) => paths !== 1))) throw new Error('Leaf updates cascaded or repeated segment writes');
+        if (instrumented && phase === 'batch' && calls.stages.filter((record) => record.kind === 'commit').length !== 1) throw new Error('One event did not batch its three state updates');
+      }
+      if (scenario === 'list' && phase === 'scroll-stable') {
+        assertCellOrder(current, [...previous.cells.keys()], previous);
+        if (instrumented && (calls.page.length || calls.segment.length)) throw new Error('Scrolling inside the same window crossed the setData bridge');
+      }
       if (scenario === 'list' && phase === 'scroll-reuse' && !reusedCells) throw new Error('List did not reuse any visible cells');
       if (scenario === 'list' && phase === 'scroll-far') {
         if (reusedCells) throw new Error('List did not move its window');
@@ -693,8 +704,9 @@ export async function runBenchmark(input = {}): Promise<any> {
         bytes: 'JSON.stringify(patch) UTF-8 estimate, not WeChat bridge bytes; calls/bytes/changed-path counts per sample and bytes/paths per individual setData call; path counts come from existing numeric setData stages',
         percentiles: 'nearest rank; exploratory, not a release or real-device result',
         ...(comparing ? { pairing: 'per scenario and instrumentation: zero-based measured pairs alternate baseline-first on even indices and optimized-first on odd indices; warmups use preceding negative indices and are discarded; differences are optimized minus baseline per pair, with serialization and diff durations summed per sample before differencing' } : {}),
-        list: { datasetSize: 100, initialNumToRender: 8, windowSize: 1, itemHeight: 100, viewportHeight: 667, maxToRenderPerBatch: 100, updateCellsBatchingPeriodMs: 100000, timers: 'not advanced; immediate visible-window changes only', layout: 'no fake selector measurements' },
+        list: { datasetSize: 100, initialNumToRender: 8, windowSize: 1, itemHeight: 100, viewportHeight: 667, maxToRenderPerBatch: 100, updateCellsBatchingPeriodMs: 100000, timers: 'not advanced; immediate visible-window changes only', layout: 'no fake selector measurements', stableScrollOffsets: [500, 510], stableScroll: 'same mounted window and host IDs/subtree snapshots; no page or segment setData expected' },
         workloads: {
+          'deep-siblings': { branches: 2, segmentInstances: 4, update: 'single leaf, both leaves, then three functional updates in one event; assert final branch values, no page writes and one patch per changed leaf segment; no ancestor-segment cascade' },
           'large-tree': { rows: 1000, hostsPerRow: 2, update: 'top-level state re-executes all View/Text rows with fixed styles; only the top label changes; no memoized rows' },
           'keyed-list': { items: 1000, insertionIndex: 500, reorderIndices: [500, 501], windowed: false, update: 'stable-key middle insertion, removal, then adjacent middle swap; exact order and preserved host IDs asserted after every phase' },
           'frequent-text': { updates: 60, microtasksPerUpdate: 6, update: '60 separate dispatched updates with patch flushing and distinct intermediate/final text assertions; not one batched event' },

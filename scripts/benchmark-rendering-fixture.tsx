@@ -101,6 +101,21 @@ function Deep({ depth }) {
   </>;
 }
 
+function DeepSiblings({ depth }) {
+  const [counts, setCounts] = useState([0, 0]);
+  const advanceBoth = () => setCounts((values) => values.map((value) => value + 1));
+  return <>
+    <Pressable testID="advance-left" onPress={() => setCounts(([left, right]) => [left + 1, right])}><Text>left</Text></Pressable>
+    <Pressable testID="advance-both" onPress={advanceBoth}><Text>both</Text></Pressable>
+    <Pressable testID="advance-batch" onPress={() => { advanceBoth(); advanceBoth(); advanceBoth(); }}><Text>batch</Text></Pressable>
+    {counts.map((count, branch) => {
+      let child = <View testID={`branch-${branch}`}><View><Text>{`branch ${branch}: ${count}`}</Text></View></View>;
+      for (let index = 0; index < depth; index++) child = <View>{child}</View>;
+      return <React.Fragment key={branch}>{child}</React.Fragment>;
+    })}
+  </>;
+}
+
 export default function Benchmark({ query }) {
   if (query.scenario === 'static-text') return <StaticText />;
   if (query.scenario === 'fallback') return <Fallback />;
@@ -110,5 +125,6 @@ export default function Benchmark({ query }) {
   if (query.scenario === 'keyed-list') return <KeyedList />;
   if (query.scenario === 'frequent-text') return <FrequentText />;
   if (query.scenario === 'animation-60') return <Animation60 />;
+  if (query.scenario === 'deep-siblings') return <DeepSiblings depth={Number(query.depth)} />;
   return <Deep depth={Number(query.depth)} />;
 }
