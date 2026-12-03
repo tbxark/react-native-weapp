@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { View } from '../primitives.js';
+import { View } from '../components/primitives.js';
 
 export function GlassView({ children, glassEffectStyle, tintColor, isInteractive, ...rest }: any) {
   return createElement(View, rest, children);

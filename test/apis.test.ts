@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Alert, Appearance, AppState, Dimensions, Keyboard, PixelRatio, ToastAndroid, Vibration } from '../src/apis.js';
+import { Alert, Appearance, AppState, Dimensions, Keyboard, PixelRatio, ToastAndroid, Vibration } from '../src/apis/apis.js';
 
 function replaceWx(t?, api?): any {
   const previous = globalThis.wx;

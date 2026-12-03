@@ -1,5 +1,5 @@
-import { createNativeComponent } from './native-component.js';
-import { Image, View } from './primitives.js';
+import { createNativeComponent } from '../native-component.js';
+import { Image, View } from '../components/primitives.js';
 
 const wxAvailable = () => typeof wx !== 'undefined';
 

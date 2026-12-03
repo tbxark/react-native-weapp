@@ -1,6 +1,6 @@
 import { createContext, createElement, useContext, useEffect, useState } from 'react';
-import { Dimensions } from '../apis.js';
-import { View } from '../primitives.js';
+import { Dimensions } from '../apis/apis.js';
+import { View } from '../components/primitives.js';
 
 const customNav = typeof __RN_WEAPP_CUSTOM_NAV__ === 'undefined' ? false : __RN_WEAPP_CUSTOM_NAV__;
 const zeroInsets: Record<string, any> = { top: 0, right: 0, bottom: 0, left: 0 };

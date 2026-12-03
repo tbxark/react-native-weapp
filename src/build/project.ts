@@ -1,9 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { rolldown } from 'rolldown';
-import { hosts } from '../host.js';
-import { entrySource, segmentEntrySource, templatesSource } from '../template.js';
-import { createStaticIslandsPlugin } from '../static-islands-compiler.js';
+import { hosts } from '../runtime/host.js';
+import { entrySource, segmentEntrySource, templatesSource } from './template.js';
+import { createStaticIslandsPlugin } from './static-islands-compiler.js';
 import { bundleConfig, writeBundle } from './bundle.js';
 import { environmentDefines } from './constants.js';
 import { generatedMarker, json } from './output.js';

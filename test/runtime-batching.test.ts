@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement, useState } from 'react';
-import { createPage } from '../src/page.js';
-import { Image, ImageBackground, ScrollView, TextInput } from '../src/primitives.js';
-import { StyleSheet } from '../src/styles.js';
-import { mount, runDiscreteWork } from '../src/renderer.js';
-import { createSegmentComponent, publish, registry } from '../src/segments.js';
+import { createPage } from '../src/runtime/page.js';
+import { Image, ImageBackground, ScrollView, TextInput } from '../src/components/primitives.js';
+import { StyleSheet } from '../src/components/styles.js';
+import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
+import { createSegmentComponent, publish, registry } from '../src/runtime/segments.js';
 
 function loadPage(Screen?): any {
   const calls: any[] = [];

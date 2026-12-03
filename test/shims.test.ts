@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import test from 'node:test';
-import { mount, runDiscreteWork } from '../src/renderer.js';
+import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
 import { base64ToBytes } from '../src/shims/base64.js';
 
 function fakeWx(overrides = {}): any {

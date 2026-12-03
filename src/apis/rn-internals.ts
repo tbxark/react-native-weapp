@@ -1,9 +1,9 @@
-import { Animated, Easing } from './animated.js';
+import { Animated, Easing } from '../components/animated.js';
 import { Appearance, Dimensions, Keyboard, PixelRatio, useColorScheme } from './apis.js';
-import { createNativeComponent } from './native-component.js';
-import { Platform } from './index.js';
-import { Image, Text, TextInput, View } from './primitives.js';
-import { StyleSheet } from './styles.js';
+import { createNativeComponent } from '../native-component.js';
+import { Platform } from '../index.js';
+import { Image, Text, TextInput, View } from '../components/primitives.js';
+import { StyleSheet } from '../components/styles.js';
 
 export const codegenNativeComponent = createNativeComponent;
 export const requireNativeComponent = createNativeComponent;

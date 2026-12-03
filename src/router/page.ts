@@ -1,5 +1,5 @@
 import { createElement, createContext, useContext, useEffect, useInsertionEffect, useMemo, useState } from 'react';
-import { createPage } from '../page.js';
+import { createPage } from '../runtime/page.js';
 
 export const RouteContext = createContext<any>(null);
 export const FocusContext = createContext<any>(null);

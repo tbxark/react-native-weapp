@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { createElement, Fragment, Suspense, useMemo, useState } from 'react';
-import { templateDepth } from '../src/host.js';
-import { nativeEvent, Pressable } from '../src/primitives.js';
-import { mount } from '../src/renderer.js';
+import { templateDepth } from '../src/runtime/host.js';
+import { nativeEvent, Pressable } from '../src/components/primitives.js';
+import { mount } from '../src/runtime/renderer.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const dashboard = fileURLToPath(new URL('./fixtures/dashboard.tsx', import.meta.url));

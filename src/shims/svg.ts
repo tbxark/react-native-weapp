@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { View, Image as RNImage } from '../primitives.js';
+import { View, Image as RNImage } from '../components/primitives.js';
 import { utf8ToBase64 } from './base64.js';
 
 const attributeNames: Record<string, string> = {

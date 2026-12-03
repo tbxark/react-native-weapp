@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { stubModuleCode } from '../stub.js';
+import { stubModuleCode } from './stub.js';
 import { components, rnInternals } from './paths.js';
 
 const rnInternalExports = new Map(Object.entries({

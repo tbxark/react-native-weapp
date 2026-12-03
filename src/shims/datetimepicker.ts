@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { toMiniStyle } from '../styles.js';
+import { toMiniStyle } from '../components/styles.js';
 
 const twoDigits = (value: any) => String(value).padStart(2, '0');
 

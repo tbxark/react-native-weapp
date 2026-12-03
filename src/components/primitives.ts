@@ -1,6 +1,6 @@
 import { createElement, isValidElement, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleSheet, toMiniStyle } from './styles.js';
-import { transferStaticIsland } from './static-islands.js';
+import { transferStaticIsland } from '../runtime/static-islands.js';
 
 const viewDefaults = { display: 'flex', flexDirection: 'column', flexShrink: 0, minHeight: 0, minWidth: 0, position: 'relative' };
 const scrollDefaults = { ...viewDefaults, flexGrow: 1, flexShrink: 1 };

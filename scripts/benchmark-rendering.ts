@@ -8,7 +8,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { buildWeapp } from '../dist/build.js';
-import { templateDepth } from '../dist/host.js';
+import { templateDepth } from '../dist/runtime/host.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = fileURLToPath(new URL('./benchmark-rendering-fixture.tsx', import.meta.url));

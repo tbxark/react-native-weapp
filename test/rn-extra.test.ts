@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { toMiniStyle } from '../src/styles.js';
+import { toMiniStyle } from '../src/components/styles.js';
 
 const calls: any[] = [];
 globalThis.wx = {

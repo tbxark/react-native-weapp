@@ -10,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { JSDOM } from 'jsdom';
 import { createElement, createRef, Suspense, useState } from 'react';
-import { Pressable, Switch, TextInput, View } from '../src/primitives.js';
+import { Pressable, Switch, TextInput, View } from '../src/components/primitives.js';
 import DateTimePicker from '../src/shims/datetimepicker.js';
-import { mountDom, renderToHTML } from '../src/web.js';
+import { mountDom, renderToHTML } from '../src/web/web.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const dashboard = fileURLToPath(new URL('./fixtures/dashboard.tsx', import.meta.url));

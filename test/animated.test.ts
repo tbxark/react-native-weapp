@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement, Fragment } from 'react';
-import { Animated, Easing } from '../src/animated.js';
-import { mount } from '../src/renderer.js';
+import { Animated, Easing } from '../src/components/animated.js';
+import { mount } from '../src/runtime/renderer.js';
 
 function timers(t?): any {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });

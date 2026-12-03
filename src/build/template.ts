@@ -1,4 +1,4 @@
-import { hosts, templateDepth } from './host.js';
+import { hosts, templateDepth } from '../runtime/host.js';
 
 function renderChildren(items: any, depth: any) {
   return `<block wx:for="{{${items}}}" wx:key="id"><template is="node${depth}" data="{{node: item}}" /></block>`;

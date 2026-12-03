@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { sourceExtensions } from '../source-extensions.js';
+import { sourceExtensions } from './source-extensions.js';
 import { imagesPlugin } from './assets.js';
 import { modulePolicyPlugin } from './module-policy.js';
 import { components, routerRuntime } from './paths.js';

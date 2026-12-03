@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { View } from './primitives.js';
+import { View } from './components/primitives.js';
 
 export function createNativeComponent() {
   return function NativeComponent(props: any) {

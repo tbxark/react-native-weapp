@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { sourceExtensions } from '../source-extensions.js';
+import { sourceExtensions } from '../build/source-extensions.js';
 
 const ignoredSuffix = /\.(test|spec|web|ios|android)$/;
 const ignoredFile = /^(html|api|middleware|native-intent)\./;

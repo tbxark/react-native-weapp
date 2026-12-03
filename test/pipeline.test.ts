@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { buildWeapp } from '../dist/build.js';
-import { stubModuleCode } from '../src/stub.js';
+import { stubModuleCode } from '../src/build/stub.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const run = promisify(execFile);

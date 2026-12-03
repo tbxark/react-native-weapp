@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { toMiniStyle } from '../src/styles.js';
+import { toMiniStyle } from '../src/components/styles.js';
 
 test('shadows convert to box-shadow and are dropped', () => {
   assert.match(toMiniStyle({ shadowColor: '#000', shadowOpacity: 0.5, shadowOffset: { width: 0, height: 2 }, shadowRadius: 4 }), /box-shadow:0px 2px 4px rgba\(0,0,0,0\.5\)/);

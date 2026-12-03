@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { getLatestEntryPath, Linking } from '../linking.js';
+import { getLatestEntryPath, Linking } from '../apis/linking.js';
 
 export function createURL(path: any = '', { queryParams, scheme = 'weapp' }: any = {}) {
   const clean = String(path).replace(/^\/+/, '');

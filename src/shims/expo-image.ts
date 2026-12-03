@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { Image as RNImage } from '../primitives.js';
+import { Image as RNImage } from '../components/primitives.js';
 
 const fitModes: Record<string, string> = { cover: 'cover', contain: 'contain', fill: 'stretch', none: 'center', 'scale-down': 'contain' };
 

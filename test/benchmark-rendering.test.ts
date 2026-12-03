@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { applyPatch, collectPairs, distribution, parseArgs, payloadBytes, runBenchmark, validateOptions } from '../scripts/benchmark-rendering.js';
-import { metricBytes } from '../src/metrics.js';
+import { metricBytes } from '../src/runtime/metrics.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const script = fileURLToPath(new URL('../scripts/benchmark-rendering.ts', import.meta.url));

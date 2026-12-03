@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createElement, useState } from 'react';
 import { test } from 'node:test';
-import { FlatList, SectionList, VirtualizedList } from '../src/lists.js';
-import { Pressable, Text, View } from '../src/primitives.js';
-import { mount, runDiscreteWork } from '../src/renderer.js';
+import { FlatList, SectionList, VirtualizedList } from '../src/components/lists.js';
+import { Pressable, Text, View } from '../src/components/primitives.js';
+import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
 
 function flatten(node?: any, out: any[] = []): any {
   out.push(node);

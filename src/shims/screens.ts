@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { View } from '../primitives.js';
+import { View } from '../components/primitives.js';
 
 function passthrough(name: any) {
   const component = function ScreenPassthrough({ children, ...props }: any) {

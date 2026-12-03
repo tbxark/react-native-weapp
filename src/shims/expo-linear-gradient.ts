@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { View } from '../primitives.js';
+import { View } from '../components/primitives.js';
 
 function point(value: any, fallback: any) {
   if (Array.isArray(value)) return { x: value[0], y: value[1] };

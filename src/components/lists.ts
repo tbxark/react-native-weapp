@@ -1,6 +1,6 @@
 import { Fragment, createElement, isValidElement, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Dimensions } from './apis.js';
-import { runDiscreteWork } from './renderer.js';
+import { Dimensions } from '../apis/apis.js';
+import { runDiscreteWork } from '../runtime/renderer.js';
 import { RefreshControl, ScrollView, View } from './primitives.js';
 
 const itemKey = (item: any, index: any) => String(item?.key ?? item?.id ?? index);

@@ -2,7 +2,7 @@ import { createElement, useContext, useEffect, useMemo, useState, cloneElement, 
 import 'react-native-weapp:router-manifest';
 import { navigation, resolveHref, getManifest } from '../router/router.js';
 import { RouteContext, FocusContext, Slot } from '../router/page.js';
-import { Text, View, Pressable } from '../primitives.js';
+import { Text, View, Pressable } from '../components/primitives.js';
 import { useSafeAreaInsets } from './safe-area-context.js';
 import * as SplashScreenModule from './expo-splash-screen.js';
 
