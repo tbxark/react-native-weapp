@@ -2,6 +2,7 @@ const unitless = new Set(['flex', 'flexGrow', 'flexShrink', 'opacity', 'zIndex',
 const edges = ['Top', 'Right', 'Bottom', 'Left'];
 const unit = typeof __RN_WEAPP_UNIT__ === 'undefined' ? 'px' : __RN_WEAPP_UNIT__;
 const ratio = typeof __RN_WEAPP_RPX_RATIO__ === 'undefined' ? 2 : __RN_WEAPP_RPX_RATIO__;
+const styleCache = new Map<string, { entries: [string, unknown][]; css: string }>();
 
 function length(value: any) {
   return unit === 'px' ? `${value}px` : `${+(value * ratio).toFixed(3)}rpx`;
@@ -112,6 +113,15 @@ export function toMiniStyle(style: any, defaults: any = {}) {
     delete input.flexShrink;
   }
 
+  // Nested values remain mutable, so only scalar snapshots can reuse CSS.
+  const entries = Object.entries(input);
+  const cacheKey = entries.every(([, value]) => value == null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)))
+    ? JSON.stringify(entries) : undefined;
+  if (cacheKey !== undefined) {
+    const cached = styleCache.get(cacheKey);
+    if (cached && entries.every(([name, value], index) => name === cached.entries[index][0] && Object.is(value, cached.entries[index][1]))) return cached.css;
+  }
+
   for (const property of ['margin', 'padding']) {
     alias(input, `${property}Block`, `${property}Vertical`);
     alias(input, `${property}Inline`, `${property}Horizontal`);
@@ -192,9 +202,14 @@ export function toMiniStyle(style: any, defaults: any = {}) {
   delete input.experimental_backgroundImage;
   if (input.filter != null) input.filter = filterEffect(input.filter);
 
-  return Object.entries(input).filter(([, value]: any) => value != null && !(typeof value === 'object' && !Array.isArray(value) && Array.isArray(value.semantic))).map(([name, value]: any) => {
+  const css = Object.entries(input).filter(([, value]: any) => value != null && !(typeof value === 'object' && !Array.isArray(value) && Array.isArray(value.semantic))).map(([name, value]: any) => {
     const property = name.replace(/[A-Z]/g, (letter: any) => `-${letter.toLowerCase()}`);
     const cssValue = typeof value === 'number' && !unitless.has(name) ? length(value) : value;
     return `${property}:${cssValue}`;
   }).join(';');
+  if (cacheKey !== undefined) {
+    if (styleCache.size >= 64) styleCache.delete(styleCache.keys().next().value!);
+    styleCache.set(cacheKey, { entries, css });
+  }
+  return css;
 }

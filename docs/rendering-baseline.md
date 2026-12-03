@@ -148,3 +148,61 @@ node --import tsx scripts/benchmark-rendering.ts --mode compare --iterations 100
 | animation-60/frames | 0.171/0.185→0.138/0.145 | 0.130/0.138→0.120/0.125 | 1.912/2.041→1.772/1.858 |
 
 缓存类名后序列化观测值下降，但插入的 diff 耗时上升，因为现在计算受影响条目而不是立即整体替换。大树 React 渲染 p50 前/后仍为 21.443/21.268ms，说明 React 重执行问题没有被本项解决。真机桥接成本、500 路径的实际渲染效果与 iOS/Android 性能仍未验证；不能从 Node 数据推导设备收益。
+
+## P1-3：样式缓存与编译器可行性
+
+### 有界标量样式缓存
+
+2026-12-03，基于 `b6ef77e`；环境和锁文件与前述相同。先在临时原型确认重复转换有收益，再在 `src/components/styles.ts` 的公共转换器缓存，覆盖 View/Text 等组件的调用，无需给原本可直接调用的组件加入 React hook。
+
+每次仍 flatten 样式数组、合并 defaults 并处理 flex 特例；按有序标量条目生成查询键，再浅比较条目以避免 JSON 中 null/undefined 等键碰撞。最多保留 64 个快照，满时淘汰最早加入项；不保留原样式对象、不冻结 `StyleSheet.create` 返回值、不跳过 React render。嵌套对象/数组、非有限数值等不缓存，所以 transform、shadow、gradient、filter 和语义颜色的原地修改仍转换；defaults、删除属性、数组替换和属性顺序变化仍生效。
+
+配对微基准从 git 读取旧转换器，与当前转换器分别以同一 TypeScript 版本转换并运行在独立 VM；先逐项比较 CSS，再交错执行旧/新代码。每场景预热 10 对、保留 100 对，每样本 2000 次转换，单位 px。两组共用相同的合成样式输入，缓存和 JIT 为热状态；计时含样式 fixture 生成与转换，不含 CSS 等价断言，也不是设备渲染时间。原始记录在 `/tmp/rnw-plan-p1-3-styles.json`。
+
+```sh
+node --import tsx scripts/benchmark-styles.ts --baseline-ref b6ef77e --iterations 100 --warmup 10 --conversions 2000 > /tmp/rnw-style-cache.json
+```
+
+旧/新样式源码 SHA-256：`4e92fe2593ff41f9a4f3e419c1f3ed170397a5a62d89e6c58e9a1afbe27aadc7` / `9776d24e83e8b1f05f2d9ab7169c6a2cee7e60f2af8b0e47428b93f3ec79a12d`；微基准脚本 SHA-256：`b98edf5d17dcabf39b26bff88137ef78c4ee5fc6fb47586e9ff634ed2c3cc8c5`。运行前后校验当前源码、脚本和锁文件未变。
+
+| 场景（2000 次转换） | 旧 p50/p95 ms | 新 p50/p95 ms | 配对新−旧 p50/p95 ms |
+| --- | ---: | ---: | ---: |
+| 相同引用的行/文本样式 | 17.971/18.351 | 5.010/5.136 | −12.968/−12.501 |
+| 相同内容的新内联对象 | 18.001/18.358 | 5.047/5.105 | −12.954/−12.616 |
+| 标量原地修改、5 个值循环 | 18.636/18.992 | 5.137/5.255 | −13.493/−13.331 |
+| 200 个独特样式循环、缓存失效 | 18.838/19.437 | 22.209/22.863 | +3.419/+4.404 |
+| 嵌套 transform 原地修改、不缓存 | 22.367/22.740 | 24.339/25.110 | +1.975/+2.519 |
+
+**缓存失效和嵌套样式存在额外开销，不是所有样式都加速。** 这里的 VM 微基准与临时 Node 原型计时边界不同，不混用数值。
+
+### 完整工作负载观测
+
+使用本文件开头的完整渲染命令分别采集 `/tmp/rnw-plan-p1-3-before.json`、`/tmp/rnw-plan-p1-3-after.json`。源码哈希分别为 `35d24bcf68dccfb3b33302b406c45047d5effa9489f05e92997153c8a6196a80` / `11f1c4601d62732dec16a8fd2957efcf0d0b94291cec9384aae97038463f6985`。这两次完整运行不是旧/新交错配对，机器负载未严格控制；不能将其差值写成统计显著性或真机收益。compare 模式仍只对每次运行内部的静态岛开/关交错配对。
+
+下表关闭静态岛，每组 n=100；React 为 metrics on 的每样本累计，端到端为 metrics off，均为 p50/p95 ms。文本/动画行为 60 次累计。
+
+| 场景/阶段 | React 前→后 | 端到端前→后 |
+| --- | ---: | ---: |
+| large-tree/update | 21.391/23.968→6.991/9.108 | 23.602/25.526→9.787/11.249 |
+| keyed-list/insert | 22.755/24.280→6.921/9.227 | 25.426/26.899→11.107/12.835 |
+| keyed-list/remove | 22.734/24.416→6.899/8.429 | 25.941/27.083→11.476/13.009 |
+| keyed-list/reorder | 22.137/23.764→7.015/8.244 | 23.678/25.265→9.850/11.658 |
+| frequent-text/updates | 2.130/2.300→0.742/0.769 | 2.774/2.891→1.497/1.551 |
+| animation-60/frames | 1.030/1.131→1.095/1.162 | 1.761/1.827→1.907/2.366 |
+| deep-nested/update | 0.332/0.355→0.128/0.139 | 0.393/0.430→0.186/0.206 |
+
+136 组阶段（含首屏、静态岛开/关、metrics on/off）的全部样本节点数、岛/segment 数、可见/复用行数及 Page/segment 的字节和路径数组逐项一致。large-tree 更新仍为 1 路径/56 B；中间插入仍为 501 路径/289581 B；动画仍为 60 次调用/60 路径/10607 B；deep-nested 更新仍只写 1 个 segment，不写 Page。样式缓存减少重复转换，并没有减少 React commit 或动画桥接次数。
+
+`npm test` 378 项、`npm run typecheck`（含新增微基准）、`npm run test:types` 和三个示例构建通过。实际浏览器验证相同引用的标量/transform/阴影修改、删除宽度、替换样式数组条目、文本截断添加/移除，以及 Showcase 的 onLayout 140→220→140 和深层点击；无浏览器异常。微信开发者工具及 iOS/Android 真机上的本项收益仍 **未验证**，未上传或发布。
+
+### React Compiler：仅完成隔离可行性验证
+
+在独立临时目录安装 `@babel/core@7.29.17` 与 `babel-plugin-react-compiler@1.0.0`，使用本仓库钉死的 React 19.3.0、reconciler 0.34.0、rolldown 1.2.19；未增加仓库依赖或 `reactCompiler` 配置。`node /private/tmp/rnw-react-compiler-spike.pk5l67/spike.mjs` 已独立复跑，证据位于该目录的 `results.json`，不是可发布实现。
+
+- Rolldown 的 pre transform 可先用 Babel 编译应用 TS/JSX，再保留语法给内建 lowering；`configFile: false` / `babelrc: false` 未执行应用 Babel 配置，不继承 Metro/Expo preset。
+- `target: '19'` 会导入 `react/compiler-runtime`。**仅沿用当前 React 映射会构建失败**；临时加入指向钉死 React 的精确映射后，reconciler 挂载和状态 0→1 通过，Web jsdom 的状态 0→1 也通过。无需额外 `react-compiler-runtime` 包。
+- `.weapp.*` → `.native.*` → 通用扩展顺序保持。TS、TSX、JSX 能编译；`.js` 内 JSX 在原管线也会失败，临时显式改 `moduleType` 才通过，不能把它当作既有保证或顺带改变输入接受范围。
+- 只处理应用真实路径、排除依赖和运行时，Flow 依赖仍以原硬错误和 alias/exclude 指引失败；`expo-constants` shim 可用。一个简单静态岛 fixture 在两种转换顺序均能构建，**不等于完整静态岛差分验收**。
+- 如后续用户同意接入，需默认关闭、保护 compiler-runtime 固定映射、按真实路径过滤应用源文件、lazy-load Babel 7 桥接并补完整集成/差分测试。Babel 7 避免提高当前 Node 最低版本；编译器收益、广泛 Expo 应用和真机行为均未验证。
+
+是否实际接入仍待用户决策；本阶段不替用户选择，也不将可行性实验称作功能交付。参考 [React 安装](https://react.dev/learn/react-compiler/installation)、[target](https://react.dev/reference/react-compiler/target)、[Rolldown 插件 API](https://rolldown.rs/apis/plugin-api)、[Babel API](https://babeljs.io/docs/babel-core)、[Expo 指引](https://docs.expo.dev/guides/react-compiler/)。

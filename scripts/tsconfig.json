@@ -6,5 +6,5 @@
     "rootDir": "..",
     "types": ["node"]
   },
-  "include": ["./benchmark-rendering.ts"]
+  "include": ["./benchmark-*.ts"]
 }
