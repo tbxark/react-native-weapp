@@ -21,6 +21,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [渲染基线与优化数据](rendering-baseline.md) | Node VM 场景、补丁体积、样式缓存、React Compiler 与原生动画的实测及限制。 |
 | [图片优化与包体积](image-optimization.md) | 使用 `optimizeImages` 压缩图片资产。 |
 | [实验性静态岛](static-islands.md) | 半编译渲染优化的用法、验证与基准。 |
 | [渲染优化 Spec](rendering-optimization-spec.md) | 静态岛方案、里程碑与验收范围。 |
