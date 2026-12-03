@@ -71,6 +71,151 @@ function allNodes(tree?): any {
   return out;
 }
 
+test('compiled sharing, browser, media-library and notification roots preserve capability boundaries', { timeout: 15000 }, async (t) => {
+  const appSource = `
+    import { useState } from 'react';
+    import { View, Text, Button } from 'react-native';
+    import * as Sharing from 'expo-sharing';
+    import * as WebBrowser from 'expo-web-browser';
+    import * as Notifications from 'expo-notifications';
+    import * as MediaLibrary from 'expo-media-library';
+    import * as Legacy from 'expo-media-library/legacy';
+    export default function App() {
+      const [result, setResult] = useState('idle');
+      const [count, setCount] = useState(0);
+      const [, request, get] = MediaLibrary.usePermissions({ writeOnly: true, get: false });
+      const perform = async (operation) => {
+        setResult('pending');
+        try { const value = await operation(); setResult(JSON.stringify(value) ?? 'saved'); }
+        catch (error) { setResult(error.code ?? error.message); }
+      };
+      const actions = {
+        available: () => Sharing.isAvailableAsync(),
+        sharing: () => Sharing.shareAsync('wxfile://tmp/image.png'),
+        browser: () => WebBrowser.openBrowserAsync('https://example.invalid'),
+        auth: () => WebBrowser.openAuthSessionAsync('https://example.invalid', 'app://callback'),
+        token: () => Notifications.getExpoPushTokenAsync(),
+        notifications: () => Notifications.requestPermissionsAsync(),
+        schedule: () => Notifications.scheduleNotificationAsync({ content: { title: 'test' }, trigger: null }),
+        read: () => MediaLibrary.getPermissionsAsync(),
+        get: () => get(), request: () => request(),
+        image: () => Legacy.saveToLibraryAsync('wxfile://tmp/image.png'),
+        video: () => Legacy.saveToLibraryAsync('http://tmp/video.mp4'),
+        asset: () => MediaLibrary.Asset.create('wxfile://tmp/image.png'),
+        rootSave: () => MediaLibrary.saveToLibraryAsync('wxfile://tmp/image.png'),
+      };
+      return <View>
+        <Text testID="metadata">{[MediaLibrary.MediaType.IMAGE, Legacy.MediaType.photo, Notifications.AndroidImportance.DEFAULT, WebBrowser.WebBrowserResultType.OPENED].join('|')}</Text>
+        <Text testID="result">{result}</Text><Text testID="count">{count}</Text>
+        {Object.entries(actions).map(([name, operation]) => <Button key={name} testID={name} title={name} onPress={() => perform(operation)} />)}
+        <Button testID="counter" title="counter" onPress={() => setCount(count + 1)} />
+      </View>;
+    }
+  `;
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': appSource,
+    'node_modules/expo-sharing/package.json': '{"name":"expo-sharing","main":"index.js"}',
+    'node_modules/expo-sharing/index.js': 'export const isAvailableAsync = async () => "original"; export const shareAsync = async () => "original-share";',
+    'sharing-alias.ts': 'export const isAvailableAsync = async () => "alias"; export const shareAsync = async () => "alias-share";',
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" }, web: true, define: { __RN_WEAPP_WEB__: false } };');
+  const built = await run(process.execPath, [cli, configFile]);
+  for (const pkg of ['expo-sharing', 'expo-web-browser', 'expo-media-library', 'expo-media-library/legacy', 'expo-notifications']) assert.match(built.stdout + built.stderr, new RegExp(pkg));
+  const calls: any[] = [];
+  let native: any;
+  const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index', {
+    getAppBaseInfo: () => ({ SDKVersion: '3.0.0' }),
+    getSetting(options) { calls.push(['getSetting']); options.success({ authSetting: { 'scope.writePhotosAlbum': true } }); },
+    authorize() { throw new Error('already authorized'); },
+    saveImageToPhotosAlbum(options) { calls.push(['image', options.filePath]); native = options; },
+    saveVideoToPhotosAlbum(options) { calls.push(['video', options.filePath]); native = options; },
+  });
+  t.after(() => page.onUnload());
+  const applyNativePatches = (target: any) => {
+    const updates = new Set<() => void>();
+    target.revision = 0;
+    target.waitFor = (predicate: () => boolean, afterRevision = -1) => new Promise<void>(resolve => {
+      const check = () => { if (target.revision > afterRevision && predicate()) { updates.delete(check); resolve(); } };
+      updates.add(check);
+      check();
+    });
+    target.setData = (change: Record<string, any>, callback?: () => void) => {
+      for (const [path, value] of Object.entries(change)) {
+        const keys = path.match(/[^.[\]]+/g)!;
+        const parent = keys.slice(0, -1).reduce((node, key) => node[key], target.data);
+        parent[keys[keys.length - 1]] = structuredClone(value);
+      }
+      callback?.();
+      target.revision++;
+      for (const update of [...updates]) update();
+    };
+  };
+  applyNativePatches(page);
+  const text = (id: string) => allNodes(page.data.tree).find(node => node.testID === id).children[0].text;
+  const click = (id: string) => {
+    const node = allNodes(page.data.tree).find(node => node.testID === id);
+    page.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: node.id } }, detail: {}, changedTouches: [] });
+  };
+  const clickAndWait = async (id: string, predicate: () => boolean) => {
+    const completed = page.waitFor(predicate, page.revision);
+    click(id);
+    await completed;
+  };
+  assert.equal(text('metadata'), 'image|photo|5|opened');
+  for (const [id, code] of [['available', 'false'], ['sharing', 'ERR_SHARING_UNAVAILABLE'], ['browser', 'ERR_WEB_BROWSER_UNAVAILABLE'], ['auth', 'ERR_WEB_BROWSER_UNAVAILABLE'], ['token', 'ERR_NOTIFICATIONS_UNAVAILABLE'], ['notifications', 'ERR_NOTIFICATIONS_UNAVAILABLE'], ['schedule', 'ERR_NOTIFICATIONS_UNAVAILABLE'], ['read', 'ERR_MEDIA_LIBRARY_UNAVAILABLE'], ['asset', 'ERR_MEDIA_LIBRARY_UNAVAILABLE'], ['rootSave', 'ERR_MEDIA_LIBRARY_UNAVAILABLE']]) {
+    await clickAndWait(id, () => text('result') === code); assert.equal(text('result'), code);
+  }
+  assert.equal(calls.length, 0);
+  await clickAndWait('get', () => text('result').startsWith('{'));
+  assert.equal(JSON.parse(text('result')).granted, true);
+  assert.equal('accessPrivileges' in JSON.parse(text('result')), false);
+  await clickAndWait('request', () => text('result').startsWith('{'));
+  assert.equal(JSON.parse(text('result')).status, 'granted');
+  await clickAndWait('image', () => text('result') === 'pending');
+  assert.equal(text('result'), 'pending');
+  native.success(); await page.waitFor(() => text('result') === 'saved'); assert.equal(text('result'), 'saved');
+  await clickAndWait('video', () => text('result') === 'pending');
+  const failure = { errMsg: 'saveVideoToPhotosAlbum:fail permission denied', code: 'NATIVE_DENIED' };
+  native.fail(failure); await page.waitFor(() => text('result') === 'NATIVE_DENIED'); assert.equal(text('result'), 'NATIVE_DENIED');
+  assert.deepEqual(calls, [['getSetting'], ['getSetting'], ['image', 'wxfile://tmp/image.png'], ['video', 'http://tmp/video.mp4']]);
+  click('counter'); assert.equal(text('count'), '1');
+
+  const html = await readFile(join(cwd, 'dist-web/index.html'), 'utf8');
+  const bundle = await readFile(join(cwd, 'dist-web/app.js'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://localhost/' });
+  t.after(() => dom.window.close());
+  let webCalls = 0;
+  const forbidden = () => { webCalls++; throw new Error('Web native access'); };
+  dom.window.wx = { getSetting: forbidden, authorize: forbidden, saveImageToPhotosAlbum: forbidden, saveVideoToPhotosAlbum: forbidden, shareFileMessage: forbidden, requestSubscribeMessage: forbidden };
+  dom.window.eval(bundle);
+  const webResult = () => dom.window.document.querySelector('[data-testid="result"]')?.textContent;
+  const webClickAndWait = (id: string, predicate: () => boolean) => new Promise<void>(resolve => {
+    const observer = new dom.window.MutationObserver(() => {
+      if (predicate()) { observer.disconnect(); resolve(); }
+    });
+    observer.observe(dom.window.document.body, { subtree: true, childList: true, characterData: true });
+    dom.window.document.querySelector(`[data-testid="${id}"]`)!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+  });
+  for (const [id, code] of [['available', 'false'], ['sharing', 'ERR_SHARING_UNAVAILABLE'], ['browser', 'ERR_WEB_BROWSER_UNAVAILABLE'], ['auth', 'ERR_WEB_BROWSER_UNAVAILABLE'], ['token', 'ERR_NOTIFICATIONS_UNAVAILABLE'], ['notifications', 'ERR_NOTIFICATIONS_UNAVAILABLE'], ['schedule', 'ERR_NOTIFICATIONS_UNAVAILABLE'], ['read', 'ERR_MEDIA_LIBRARY_UNAVAILABLE'], ['get', 'ERR_MEDIA_LIBRARY_UNAVAILABLE'], ['request', 'ERR_MEDIA_LIBRARY_UNAVAILABLE'], ['image', 'ERR_MEDIA_LIBRARY_UNAVAILABLE'], ['video', 'ERR_MEDIA_LIBRARY_UNAVAILABLE'], ['asset', 'ERR_MEDIA_LIBRARY_UNAVAILABLE'], ['rootSave', 'ERR_MEDIA_LIBRARY_UNAVAILABLE']]) {
+    await webClickAndWait(id, () => webResult() === code); assert.equal(webResult(), code);
+  }
+  await webClickAndWait('counter', () => dom.window.document.querySelector('[data-testid="count"]')?.textContent === '1');
+  assert.equal(dom.window.document.querySelector('[data-testid="count"]')?.textContent, '1');
+  assert.equal(webCalls, 0);
+
+  for (const [option, expected] of [['shims: { "expo-sharing": false }', '"original"'], ['alias: { "expo-sharing": "./sharing-alias.ts" }', '"alias"']]) {
+    await writeFile(configFile, `export default { pages: { "pages/index/index": "./App.tsx" }, ${option} };`);
+    await run(process.execPath, [cli, configFile]);
+    const alternative = executePage(join(cwd, 'dist-weapp'), 'pages/index/index');
+    applyNativePatches(alternative);
+    const button = allNodes(alternative.data.tree).find(node => node.testID === 'available');
+    const completed = alternative.waitFor(() => allNodes(alternative.data.tree).find(node => node.testID === 'result').children[0].text === expected, alternative.revision);
+    alternative.onWeappEvent({ type: 'tap', currentTarget: { dataset: { nodeId: button.id } }, detail: {}, changedTouches: [] });
+    await completed;
+    assert.equal(allNodes(alternative.data.tree).find(node => node.testID === 'result').children[0].text, expected);
+    alternative.onUnload();
+  }
+});
+
 test('generated app lifecycle keeps AppState current before any Page subscribes', async (t) => {
   const { cwd, configFile } = await fixture(t, {
     'App.tsx': `

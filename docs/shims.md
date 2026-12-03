@@ -20,6 +20,11 @@
 | `expo-image` | `contentFit` 映射小程序 image mode，事件 reshape；prefetch/缓存清理为占位实现。 |
 | `expo-av` | 旧版 Audio.Sound 基于 InnerAudioContext；Video 基于原生 video。异步播放/暂停/seek 等待真实事件，单位为毫秒；卸载释放上下文并拒绝待处理操作。录音、系统音频策略、后台播放及 Web 音频报错；微信真机未验证。 |
 | `expo-video` | SDK 58 VideoView/createVideoPlayer/useVideoPlayer 使用原生 video，Web 使用 HTML video。时间为秒，metadata 不表示 readyToPlay。每个 player 同时仅一处挂载，微信限定当前 Page 且不跨 segment。PiP、AirPlay、DRM、缓存、音轨枚举、精确缓冲位置和独立音量不可用；微信真机未验证。 |
+| `expo-sharing` | 系统跨应用分享与 incoming-share intent 没有等价微信能力；isAvailableAsync 为 false，其余读写/hook 报错。不以微信聊天文件转发冒充系统分享。 |
+| `expo-web-browser` | 系统浏览器、Custom Tabs 和认证会话均报错；不打开未声明的 web-view、不伪造 opened/redirect/success，Web 预览也拒绝。 |
+| `expo-media-library` | SDK 58 根入口类式 Asset/Album/Query 没有等价微信系统媒体 ID，构造/查询/创建报错；只支持显式 write-only 权限，根入口旧 saveToLibraryAsync 仍报错。 |
+| `expo-media-library/legacy` | write-only 权限映射 scope.writePhotosAlbum；saveToLibraryAsync 保存已解析微信本地/临时图片或 mp4，等待真实 success。相册读取/枚举、创建带 ID 的 Asset、删除修改、订阅及 Web 操作报错；isAvailableAsync 为 false，真机未验证。 |
+| `expo-notifications` | 推送 token、系统通知权限、调度、badge、channels、任务与监听均报错；微信模板订阅不是 Expo 权限或 push token。常量保留，不伪造成功、空通知数组或后台任务。 |
 | `expo-camera` | 原生 camera 嵌入式预览，不以系统选择器冒充；限定当前 Page 唯一、已就绪且不跨 segment 的相机。相机/麦克风权限读取 scope 与微信 APP 状态。原始拍照需显式 skipProcessing，录像需显式 1–300 秒上限；压缩/旋转裁剪、暂停、扫码、焦距和镜头枚举报错。Web 拒绝相机及权限操作；真机和上下文绑定未验证。 |
 | `expo-image-picker` | `wx.chooseMedia` 系统相册/拍摄选择器，支持图片/视频、相机朝向及显式 3–60 秒视频录制上限；不是嵌入式相机预览。相机权限查询 scope 与微信 APP 系统权限，不固定 granted；相册仅能映射显式 write-only，读权限报错。编辑、Live Photos、EXIF/base64、精确压缩及原生外观选项报错。图片尺寸/格式从 getImageInfo 尽力读取，视频尺寸来自微信；原始文件名未知为 null，未核实单位的视频时长省略。Web 拒绝操作，真机未验证。 |
 | `expo-file-system`、`expo-file-system/legacy` | 新 API（`File`/`Directory`/`Paths`/`FileMode`）与 legacy 函数 API 基于 `wx.getFileSystemManager()`；`File.write` 与旧版 `writeAsStringAsync` 均支持通过 `append: true` 追加内容，也支持 base64 写入。`Paths.document` 和 `Paths.cache` 返回 `Directory`。`Paths` 保留微信虚拟根路径，并归一化 `.` 和 `..`。`Paths.relative` 在同一根路径内返回相对路径，跨根时返回归一化后的目标路径。目录复制与移动会先检查源目录，并拒绝相同路径或互相包含的路径。`File.copy` 与 `File.move` 接受已有的 `Directory`，并在其中沿用源文件名。两者默认保护已有目标文件，传入 `{ overwrite: true }` 时允许底层文件系统替换目标。自动创建父目录时，若路径被文件占用或创建失败，操作会停止并报错。下载遇非 2xx 状态会报错。新 API 在允许覆盖时须显式传入 `idempotent: true`，默认会在写入前再次检查原目标路径。下载目标须为文件。`File.open()` 提供同步与 Promise 版的字节读写，检查读写模式、偏移量及关闭状态。句柄按打开时的路径读写完整文件。无 wx 或文件操作失败时，异步方法返回拒绝的 Promise，同步方法抛错。 |
@@ -64,6 +69,41 @@ try {
 Web 预览明确拒绝所有剪贴板读写，即使存在注入的 wx 也不调用；不会访问浏览器系统剪贴板或使用内存数据冒充成功。缺失对应 wx 方法同样拒绝。应用可用 `alias` 显式接入自己的浏览器适配，或按包关闭 shim。单测与编译后 Node VM 用 fake wx 验证映射、失败及敏感写入阻断，真实微信权限/平台提示/系统剪贴板行为仍 **未验证**；不以模拟数据替代真机验证。
 
 2026-12-03 验收：Node v26.14.0 下 `npm test` 388/388、`npm run typecheck` 通过；真实浏览器预览逐项点击读取、写入、非空检查、敏感写入、HTML、图片、类型化 URL、监听均报告不可用，注入的 wx 调用数为 0，无浏览器异常。构建集成覆盖 shim 关闭和用户 alias 优先。未读写本机真实系统剪贴板。
+
+## 分享、浏览器、媒体库与通知
+
+这些 shim 的 root 导入面按 Expo SDK 58 核对，不能把“能够编译导入”解释为系统能力可用。不支持的异步函数拒绝 Promise，同步函数和 hook 抛错，分别带 ERR_SHARING_UNAVAILABLE、ERR_WEB_BROWSER_UNAVAILABLE、ERR_MEDIA_LIBRARY_UNAVAILABLE、ERR_NOTIFICATIONS_UNAVAILABLE；在模块顶层调用同步不支持的方法会阻断模块加载，应移到可处理失败的业务入口。普通错误边界只能捕获渲染/hook 错误，不能代替 Promise catch。
+
+### 系统分享和浏览器认证
+
+`expo-sharing.isAvailableAsync()` 始终为 false。shareAsync 不自动调用 wx.shareFileMessage：Expo 打开跨应用系统 action sheet，而微信仅把本地文件转发到微信聊天（2.16.1+，必须由点击触发），没有相同的目标应用选择或 incoming-share intent。getSharedPayloads、getResolvedSharedPayloadsAsync、clearSharedPayloads、useIncomingShare 拒绝，不返回虚假空数据、不删除任何本地文件。确实需要微信聊天转发的应用应显式使用微信原生接口并接受其限制，不能由 shim 静默缩窄分享范围。
+
+`expo-web-browser` 的 openBrowserAsync、openAuthSessionAsync、dismiss、warmUp/coolDown、Custom Tabs 查询和 maybeCompleteAuthSession 全部不可用；web-view 需业务域名配置和独立页面，不能提供 Safari/Chrome 或认证会话的 cookie、回调与关闭语义。Web 预览也不偷偷 window.open 或跳转，不读取认证 URL、不伪造 token、redirect 或 success。需要 OAuth 的应用应在自己的服务端与明确支持的客户端流程中实施校验，不将微信 login code 当成 OAuth browser result。
+
+### 媒体库写入与真实权限
+
+SDK 58 `expo-media-library` 根入口改为 Asset/Album/Query；旧 saveToLibraryAsync 等根入口函数在上游也抛出弃用错误。微信保存接口不返回可枚举系统媒体 Asset ID，因而根入口 Asset.create() 不能先保存再构造假 Asset。所有系统相册枚举、查询、元数据、favorite、删除/移动/album 管理、增量订阅、limited picker 均明确拒绝；新旧 MediaType 常量分别保留 IMAGE='image' 与 photo='photo'，不混淆 API 版本。
+
+```ts
+import { getPermissionsAsync, requestPermissionsAsync } from 'expo-media-library';
+import { saveToLibraryAsync } from 'expo-media-library/legacy';
+
+let permission = await getPermissionsAsync(true);
+if (permission.status === 'undetermined') permission = await requestPermissionsAsync(true);
+if (permission.granted) await saveToLibraryAsync(imagePickerAsset.uri);
+```
+
+get/requestPermissionsAsync 必须显式 writeOnly=true，只读取/申请 scope.writePhotosAlbum；默认读权限、granularPermissions 拒绝。usePermissions 支持 `{ writeOnly: true, get: false }` 后手动调用 get/request，默认只读状态，不自动弹窗；denied 不反复 authorize、不自行打开设置。授权返回后重新读取核验，保留原始原生失败。不返回 accessPrivileges='all'，scope 不能证明微信 APP 的系统权限、隐私准入或相册读权限。legacy isAvailableAsync 为 false，表示完整媒体库不可用，不代表这个写入子集必然不可用。
+
+仅 `/legacy` saveToLibraryAsync 可保存已有微信本地/临时文件：支持 wxfile://tmp/、wxfile://usr/、开发者工具的 http(s)://tmp/ 或 usr/，以及 /tmp/、/usr/ 路径；图片扩展名 jpg/jpeg/png/webp/gif/bmp 交由真实图片保存 API 验证，mp4 交由视频保存 API（仅支持 mp4）。扩展名只是选择底层接口，不保证文件格式有效。其他文件格式、无扩展名、网络 URL、foreign file://、query/fragment 路径拒绝，不下载或转换文件、不修改原文件。Promise 仅在 wx.saveImageToPhotosAlbum/saveVideoToPhotosAlbum success 后返回 void，原生失败保持原对象；不从命令返回值推断保存成功。两接口均起于 1.2.0，需要 writePhotosAlbum scope；真实相册、格式、隐私和系统权限均 **未验证**。
+
+### 订阅消息不是 Expo 推送
+
+`expo-notifications` 保留 SDK 58 常量，但 getDevicePushTokenAsync/getExpoPushTokenAsync、通知/精确闹钟权限、schedule/cancel、badge、channels/groups/categories、后台任务和所有监听均拒绝；不返回空通知、null response、假的取消成功或订阅句柄。微信 wx.requestSubscribeMessage 需要业务模板 ID、用户点击/支付后的明确选择，并按每个 ID 返回 accept/reject/ban/filter 或语音/强提醒订阅的 acceptWithAudio/acceptWithAlert；这不是设备 push token，也不是全局 granted。消息由自己的服务端在模板、次数和类目限制内发送，不由客户端持有服务端密钥或调用 Expo push 服务。应用需要使用微信专用订阅流程，不能把 Expo requestPermissionsAsync 静默改造成模板订阅。
+
+2026-12-03 验收：Node v26.14.0 下 `npm test` 531/531、`npm run typecheck`、`npm run test:types` 通过。单测与编译 VM 覆盖新旧根入口、实际 write-only 权限状态及重新核验、保存等待 success、原生失败对象、不支持输入在调用前拒绝、alias 优先和按包关闭。真实浏览器逐项点击 17 个分享/认证/通知/媒体库操作，分别返回 false 或明确的不可用错误；自动权限 hook 进入独立错误边界，普通计数按钮仍可使用，注入 wx 与 window.open 调用数均为 0，无全局浏览器异常，仅保留一条预期捕获错误。没有实际系统分享、OAuth、通知投递或相册读写；微信真机保存、文件格式、隐私准入和设备系统权限仍 **未验证**。微信专用模板订阅与页面分享另见原生能力，不由这些 Expo shim 冒充实现。
+
+依据：[Expo SDK 58 Sharing](https://github.com/expo/expo/blob/sdk-58/packages/expo-sharing/src/Sharing.ts)、[WebBrowser](https://github.com/expo/expo/blob/sdk-58/packages/expo-web-browser/src/WebBrowser.ts)、[MediaLibrary root](https://github.com/expo/expo/blob/sdk-58/packages/expo-media-library/src/index.ts)、[legacy 保存](https://github.com/expo/expo/blob/sdk-58/packages/expo-media-library/src/legacy/MediaLibrary.ts)、[Notifications root](https://github.com/expo/expo/blob/sdk-58/packages/expo-notifications/src/index.ts)、[微信文件转发](https://developers.weixin.qq.com/miniprogram/dev/api/share/wx.shareFileMessage.html)、[图片保存](https://developers.weixin.qq.com/miniprogram/dev/api/media/image/wx.saveImageToPhotosAlbum.md)、[视频保存](https://developers.weixin.qq.com/miniprogram/dev/api/media/video/wx.saveVideoToPhotosAlbum.md)。
 
 ## 音视频播放
 

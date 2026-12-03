@@ -7,6 +7,11 @@ import { templateDepth } from '../src/runtime/host.js';
 import { mount, runDiscreteWork } from '../src/runtime/renderer.js';
 import { Camera, CameraView, PictureRef } from '../src/shims/expo-camera.js';
 import { base64ToBytes } from '../src/shims/base64.js';
+import * as Sharing from '../src/shims/expo-sharing.js';
+import * as WebBrowser from '../src/shims/expo-web-browser.js';
+import * as Notifications from '../src/shims/expo-notifications.js';
+import * as MediaLibrary from '../src/shims/expo-media-library.js';
+import * as LegacyMediaLibrary from '../src/shims/expo-media-library-legacy.js';
 
 function fakeWx(overrides = {}): any {
   const storage = new Map<any, any>();
@@ -76,6 +81,163 @@ function decodeDataUri(style?): any {
   if (!match) return null;
   return new TextDecoder().decode(base64ToBytes(match[1]));
 }
+
+test('sharing and browser roots reject non-equivalent system features without native access', async () => {
+  const api = new Proxy({}, { get() { throw new Error('unexpected native access'); } });
+  await withWx(api, async () => {
+    assert.equal(await Sharing.isAvailableAsync(), false);
+    for (const method of ['shareAsync', 'getResolvedSharedPayloadsAsync']) {
+      await assert.rejects((Sharing as any)[method]('wxfile://tmp/image.png'), { code: 'ERR_SHARING_UNAVAILABLE' });
+    }
+    for (const method of ['getSharedPayloads', 'clearSharedPayloads', 'useIncomingShare']) {
+      assert.throws(() => (Sharing as any)[method](), { code: 'ERR_SHARING_UNAVAILABLE' });
+    }
+    for (const method of ['getCustomTabsSupportingBrowsersAsync', 'warmUpAsync', 'mayInitWithUrlAsync', 'coolDownAsync', 'openBrowserAsync', 'openAuthSessionAsync', 'dismissBrowser']) {
+      await assert.rejects((WebBrowser as any)[method]('https://example.invalid'), { code: 'ERR_WEB_BROWSER_UNAVAILABLE' });
+    }
+    for (const method of ['dismissAuthSession', 'maybeCompleteAuthSession']) {
+      assert.throws(() => (WebBrowser as any)[method](), { code: 'ERR_WEB_BROWSER_UNAVAILABLE' });
+    }
+  });
+  assert.equal(WebBrowser.WebBrowserResultType.OPENED, 'opened');
+  assert.equal(WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET, 'pageSheet');
+});
+
+test('notifications reject every exported operation rather than inventing push or subscription consent', async () => {
+  const api = new Proxy({}, { get() { throw new Error('unexpected native access'); } });
+  await withWx(api, async () => {
+    for (const [name, method] of Object.entries(Notifications)) {
+      if (typeof method !== 'function') continue;
+      if (name.endsWith('Async')) await assert.rejects((method as any)({ tmplIds: ['template'] }), { code: 'ERR_NOTIFICATIONS_UNAVAILABLE' });
+      else assert.throws(() => (method as any)(() => {}), { code: 'ERR_NOTIFICATIONS_UNAVAILABLE' });
+    }
+  });
+  assert.equal(Notifications.DEFAULT_ACTION_IDENTIFIER, 'expo.modules.notifications.actions.DEFAULT');
+  assert.equal(Notifications.PermissionStatus.GRANTED, 'granted');
+  assert.equal(Notifications.IosAuthorizationStatus.PROVISIONAL, 3);
+  assert.equal(Notifications.AndroidImportance.DEFAULT, 5);
+  assert.equal(Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, 'timeInterval');
+  assert.equal(Notifications.BackgroundNotificationTaskResult.Failed, 2);
+  assert.equal(typeof Notifications.getExactAlarmPermissionsAsync, 'function');
+  assert.equal(typeof Notifications.addNotificationResponseClearedListener, 'function');
+});
+
+test('media-library write-only permissions read actual scope and verify authorization', async () => {
+  let authorized: boolean | undefined;
+  let requests = 0;
+  await withWx({
+    getSetting(options) { options.success({ authSetting: { 'scope.writePhotosAlbum': authorized } }); },
+    authorize(options) { requests++; assert.equal(options.scope, 'scope.writePhotosAlbum'); authorized = true; options.success(); },
+  }, async () => {
+    const initial = await MediaLibrary.getPermissionsAsync(true);
+    assert.deepEqual(initial, { status: 'undetermined', granted: false, canAskAgain: true, expires: 'never' });
+    assert.equal('accessPrivileges' in initial, false);
+    assert.equal((await MediaLibrary.requestPermissionsAsync(true)).granted, true);
+    assert.equal(requests, 1);
+    assert.equal((await LegacyMediaLibrary.requestPermissionsAsync(true)).status, 'granted');
+    assert.equal(requests, 1);
+    authorized = false;
+    assert.equal((await MediaLibrary.requestPermissionsAsync(true)).canAskAgain, false);
+    assert.equal(requests, 1);
+    await assert.rejects(MediaLibrary.getPermissionsAsync(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    await assert.rejects(MediaLibrary.requestPermissionsAsync(true, ['photo']), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    await assert.rejects(MediaLibrary.getPermissionsAsync('yes' as any), TypeError);
+  });
+});
+
+test('media-library preserves permission failures and rejects unverified grants', async () => {
+  const failure = { errMsg: 'authorize:fail privacy denied' };
+  await withWx({ getSetting(options) { options.fail(failure); } }, async () => {
+    await assert.rejects(MediaLibrary.getPermissionsAsync(true), error => error === failure);
+  });
+  await withWx({ getSetting(options) { options.success({ authSetting: {} }); }, authorize(options) { options.success(); } }, async () => {
+    await assert.rejects(MediaLibrary.requestPermissionsAsync(true), /without granting/);
+  });
+  await withWx({ getSetting(options) { options.success({ authSetting: [] }); } }, async () => {
+    await assert.rejects(MediaLibrary.getPermissionsAsync(true), /invalid/);
+  });
+});
+
+test('legacy media saving waits for native success and dispatches real local image or mp4 paths', async () => {
+  const calls: any[] = [];
+  let callback: any;
+  await withWx({
+    saveImageToPhotosAlbum(options) { calls.push(['image', options.filePath]); callback = options; },
+    saveVideoToPhotosAlbum(options) { calls.push(['video', options.filePath]); callback = options; },
+  }, async () => {
+    let settled = false;
+    const saved = LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/image.jpg').then(value => { settled = true; return value; });
+    await Promise.resolve();
+    assert.equal(settled, false);
+    callback.success({ errMsg: 'saveImageToPhotosAlbum:ok' });
+    assert.equal(await saved, undefined);
+    const video = LegacyMediaLibrary.saveToLibraryAsync('http://tmp/video.MP4');
+    callback.success();
+    await video;
+    assert.deepEqual(calls, [['image', 'wxfile://tmp/image.jpg'], ['video', 'http://tmp/video.MP4']]);
+    const failure = { errMsg: 'saveImageToPhotosAlbum:fail permission denied' };
+    const denied = LegacyMediaLibrary.saveToLibraryAsync('/usr/image.png');
+    callback.fail(failure);
+    await assert.rejects(denied, error => error === failure);
+  });
+});
+
+test('legacy media saving rejects unsupported sources before invoking native APIs', async () => {
+  let calls = 0;
+  await withWx({ saveImageToPhotosAlbum() { calls++; }, saveVideoToPhotosAlbum() { calls++; } }, async () => {
+    for (const source of ['', undefined, 12, 'https://example.invalid/image.jpg', 'file:///tmp/image.jpg', 'wxfile://tmp/audio.mp3', 'wxfile://tmp/no-extension', 'wxfile://tmp/image.jpg?token=1', 'wxfile://tmp/../image.jpg', 'wxfile://tmp/image\u0000.jpg']) {
+      await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync(source as any), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    }
+    assert.equal(calls, 0);
+  });
+  const failure = new Error('native throw');
+  await withWx({ saveImageToPhotosAlbum() { throw failure; } }, async () => {
+    await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/image.png'), error => error === failure);
+  });
+  await withWx({}, async () => {
+    await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/video.mp4'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+  });
+});
+
+test('SDK 58 media-library class identity and legacy root saving fail before side effects', async () => {
+  await withWx(new Proxy({}, { get() { throw new Error('unexpected native access'); } }), async () => {
+    for (const Class of [MediaLibrary.Asset, MediaLibrary.Album, MediaLibrary.Query]) {
+      assert.throws(() => new Class('fake-id'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    }
+    await assert.rejects(MediaLibrary.Asset.create('wxfile://tmp/image.png'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    await assert.rejects(MediaLibrary.Album.getAll(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    await assert.rejects(MediaLibrary.saveToLibraryAsync('wxfile://tmp/image.png'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    await assert.rejects(MediaLibrary.isAvailableAsync(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    assert.equal(await LegacyMediaLibrary.isAvailableAsync(), false);
+    assert.throws(() => MediaLibrary.addListener(() => {}), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+    assert.throws(() => MediaLibrary.removeAllListeners(), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+  });
+  assert.equal(MediaLibrary.MediaType.IMAGE, 'image');
+  assert.equal(LegacyMediaLibrary.MediaType.photo, 'photo');
+  assert.equal(MediaLibrary.AssetField.CREATION_TIME, 'creationTime');
+  assert.equal(MediaLibrary.MediaSubtype.SCREEN_RECORDING, 'screenRecording');
+  let removed = 0;
+  LegacyMediaLibrary.removeSubscription({ remove() { removed++; } });
+  assert.equal(removed, 1);
+});
+
+test('Web preview cannot invoke wx for media-library permissions or saving', async () => {
+  const previous = (globalThis as any).__RN_WEAPP_WEB__;
+  (globalThis as any).__RN_WEAPP_WEB__ = true;
+  try {
+    await withWx(new Proxy({}, { get() { throw new Error('unexpected Web wx access'); } }), async () => {
+      await assert.rejects(MediaLibrary.getPermissionsAsync(true), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+      await assert.rejects(MediaLibrary.requestPermissionsAsync(true), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+      await assert.rejects(LegacyMediaLibrary.saveToLibraryAsync('wxfile://tmp/image.png'), { code: 'ERR_MEDIA_LIBRARY_UNAVAILABLE' });
+      assert.equal(await Sharing.isAvailableAsync(), false);
+      await assert.rejects(WebBrowser.openBrowserAsync('https://example.invalid'), { code: 'ERR_WEB_BROWSER_UNAVAILABLE' });
+      await assert.rejects(Notifications.requestPermissionsAsync(), { code: 'ERR_NOTIFICATIONS_UNAVAILABLE' });
+    });
+  } finally {
+    if (previous === undefined) delete (globalThis as any).__RN_WEAPP_WEB__;
+    else (globalThis as any).__RN_WEAPP_WEB__ = previous;
+  }
+});
 
 test('expo-clipboard resolves only after native success and reads current plain text', async () => {
   const clipboard = await import('../src/shims/expo-clipboard.js');
