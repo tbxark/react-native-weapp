@@ -13,6 +13,8 @@
 
 [Camera 来源清单](../test/fixtures/expo-camera-surface/source.json)与 [Bluesky 来源清单](../test/fixtures/bluesky-surface/source.json)逐文件记录上游路径、Git blob、原始导入名称和适配范围。完整上游许可保存在每个样本的 `LICENSE`；测试校验许可的 Git blob hash、逐文件导入清单、导入数量、类型擦除和 re-export，防止提取范围悄悄漂移。React 和追加的测试界面不计入上游 RN/Expo 导入数；namespace 算一个绑定，不按 namespace 中全部导出计数。
 
+2026-12-03 另以只读 GitHub API 按固定提交获取两个许可证及 8 个原始源码文件，逐项验证返回 blob 与本地清单相同，并解析核对所选导入和转导出；没有将完整上游源码复制入仓库。自动测试不联网，后续上游来源变化不会被自动检查；此次核对也不代表完整应用已适配。
+
 Bluesky 的选取文件为 `DebugFieldDisplay.tsx`、`geolocation/device.ts`、`notifications/notifications.ts`、`media/picker.tsx`、`media/manip.ts`、`hooks/useOpenLink.ts`，以及 `media/media-library.ts` 的转导出。仅提取清单内 RN/Expo 导入；不复制其本地业务逻辑、网络服务、登录流程和其他第三方依赖。
 
 ## 必须披露的适配
