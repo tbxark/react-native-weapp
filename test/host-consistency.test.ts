@@ -114,6 +114,15 @@ test('workspace imports stay inside their declared acyclic package boundaries', 
   for (const name of names) check(name, new Set());
 });
 
+test('README lists the planned Expo shims and their compatibility gaps', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const rows = readme.split('\n').filter(line => line.startsWith('| `'));
+  for (const name of ['expo-clipboard', 'expo-location', 'expo-camera', 'expo-image-picker', 'expo-av', 'expo-video', 'expo-sharing', 'expo-web-browser', 'expo-media-library', 'expo-notifications']) {
+    assert.ok(rows.some(row => row.startsWith(`| \`${name}\` |`) && /不可用|不支持|无法/.test(row)), name);
+  }
+  assert.ok(readme.includes('`expo-media-library/legacy`'));
+});
+
 test('every registered shim specifier appears in the compatibility table', () => {
   const document = readFileSync(new URL('../docs/shims.md', import.meta.url), 'utf8');
   const names = new Set(document.split('\n').filter((line) => line.startsWith('| `'))

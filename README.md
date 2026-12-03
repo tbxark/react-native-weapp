@@ -17,6 +17,23 @@
 - **浏览器预览**：同一份代码可生成[兼容层 Web 预览](docs/web-preview.md)（并非 React Native Web）。
 - **实验性渲染优化**：默认关闭的[静态岛](docs/static-islands.md)与可选 [React Compiler](docs/expo-integration.md#2-配置共享页面)。
 
+## Expo 兼容差距
+
+| 包 | 支持与主要差距 |
+| --- | --- |
+| `expo-clipboard` | 微信纯文本读写；HTML、图片、敏感保护和 Web 操作不可用。 |
+| `expo-location` | 前台定位与权限；后台定位、地理编码和 Web 操作不可用。 |
+| `expo-camera` | 受限原生相机预览与拍摄；扫描、图像处理和 Web 相机不可用。 |
+| `expo-image-picker` | 微信系统图片/视频选择；相册读权限、编辑及精确压缩不可用。 |
+| `expo-av` | 音频和视频播放；录音、后台音频和 Web 音频不可用。 |
+| `expo-video` | 页面内原生视频及 Web HTML 视频；不支持跨 segment、DRM、缓存和画中画。 |
+| `expo-sharing` | 系统跨应用分享和接收分享不可用，不以微信转发冒充。 |
+| `expo-web-browser` | 系统浏览器与认证会话不可用。 |
+| `expo-media-library` | 根入口无法枚举媒体；`expo-media-library/legacy` 仅支持显式写权限和保存本地图片/mp4。 |
+| `expo-notifications` | Expo 推送、系统通知和调度不可用；微信模板订阅须使用独立原生接口。 |
+
+完整限制及微信真机未验证范围见 [shim 兼容表](docs/shims.md)。
+
 ## 快速开始
 
 需要 pnpm 12.25.1、Node `^20.19.0 || >=22.12.0`，React 固定为 19.3.0。
