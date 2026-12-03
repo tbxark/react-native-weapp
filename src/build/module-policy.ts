@@ -24,6 +24,7 @@ const rnInternalExports = new Map(Object.entries({
 export const fixedAliases = new Set(['react-native', 'react', 'react/jsx-runtime', 'react/jsx-dev-runtime']);
 export const shimLimitations: Record<string, string> = {
   'expo-secure-store': 'is unavailable; storage operations fail rather than use unencrypted storage',
+  'expo-clipboard': 'supports plain text via wx clipboard APIs; HTML, sensitive flags, images, typed URLs and change listeners are unavailable; Web operations fail',
   'expo-image-picker': 'permission checks are placeholders',
   'react-native-gesture-handler': 'gestures do not fire',
   '@react-native-community/datetimepicker': 'supports declarative date and time modes; Android dialogs are unavailable',

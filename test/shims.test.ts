@@ -73,6 +73,118 @@ function decodeDataUri(style?): any {
   return new TextDecoder().decode(base64ToBytes(match[1]));
 }
 
+test('expo-clipboard resolves only after native success and reads current plain text', async () => {
+  const clipboard = await import('../src/shims/expo-clipboard.js');
+  const requests: any[] = [];
+  await withWx({
+    setClipboardData(options) { requests.push(['write', options]); },
+    getClipboardData(options) { requests.push(['read', options]); },
+  }, async () => {
+    let settled = false;
+    const write = clipboard.setStringAsync('剪贴板 café').then((result) => { settled = true; return result; });
+    await Promise.resolve();
+    assert.equal(settled, false);
+    assert.equal(requests[0][0], 'write');
+    assert.equal(requests[0][1].data, '剪贴板 café');
+    requests[0][1].success({ errMsg: 'setClipboardData:ok' });
+    assert.equal(await write, true);
+
+    const read = clipboard.getStringAsync({ preferredFormat: clipboard.StringFormat.PLAIN_TEXT });
+    requests[1][1].success({ data: 'external text' });
+    assert.equal(await read, 'external text', 'no local cache substitutes for the system clipboard');
+    const present = clipboard.hasStringAsync();
+    requests[2][1].success({ data: ' ' });
+    assert.equal(await present, true);
+    const empty = clipboard.hasStringAsync();
+    requests[3][1].success({ data: '' });
+    assert.equal(await empty, false);
+    const cleared = clipboard.setStringAsync('', { inputFormat: clipboard.StringFormat.PLAIN_TEXT, android: { isSensitive: false } });
+    assert.equal(requests[4][1].data, '');
+    requests[4][1].success();
+    assert.equal(await cleared, true);
+  });
+});
+
+test('expo-clipboard propagates native failures and rejects malformed success data', async () => {
+  const clipboard = await import('../src/shims/expo-clipboard.js');
+  const failure = { errMsg: 'clipboard permission denied' };
+  await withWx({
+    setClipboardData({ fail }) { fail(failure); },
+    getClipboardData({ fail }) { fail(failure); },
+  }, async () => {
+    for (const operation of [() => clipboard.setStringAsync('text'), clipboard.getStringAsync, clipboard.hasStringAsync]) {
+      await assert.rejects(operation(), (error) => error === failure);
+    }
+  });
+  const thrown = new Error('native clipboard threw');
+  await withWx({ setClipboardData() { throw thrown; }, getClipboardData() { throw thrown; } }, async () => {
+    await assert.rejects(clipboard.setStringAsync('text'), (error) => error === thrown);
+    await assert.rejects(clipboard.getStringAsync(), (error) => error === thrown);
+  });
+  for (const data of [undefined, null, 42, {}]) {
+    await withWx({ getClipboardData({ success }) { queueMicrotask(() => success({ data })); } }, async () => {
+      await assert.rejects(clipboard.getStringAsync(), /returned no text/);
+      await assert.rejects(clipboard.hasStringAsync(), /returned no text/);
+    });
+  }
+});
+
+test('expo-clipboard fails closed without native APIs and in Web even when wx exists', async (t) => {
+  const clipboard = await import('../src/shims/expo-clipboard.js');
+  const previousWeb = globalThis.__RN_WEAPP_WEB__;
+  t.after(() => {
+    if (previousWeb === undefined) delete (globalThis as any).__RN_WEAPP_WEB__;
+    else globalThis.__RN_WEAPP_WEB__ = previousWeb;
+  });
+  for (const api of [undefined, {}, { getClipboardData: true, setClipboardData: true }]) {
+    await withWx(api, async () => {
+      await assert.rejects(clipboard.getStringAsync(), { code: 'ERR_CLIPBOARD_UNAVAILABLE' });
+      await assert.rejects(clipboard.hasStringAsync(), { code: 'ERR_CLIPBOARD_UNAVAILABLE' });
+      await assert.rejects(clipboard.setStringAsync('text'), { code: 'ERR_CLIPBOARD_UNAVAILABLE' });
+    });
+  }
+  globalThis.__RN_WEAPP_WEB__ = true;
+  let accesses = 0;
+  await withWx({ getClipboardData() { accesses++; }, setClipboardData() { accesses++; } }, async () => {
+    await assert.rejects(clipboard.getStringAsync(), /Web preview/);
+    await assert.rejects(clipboard.setStringAsync('text'), /Web preview/);
+    await assert.rejects(clipboard.hasStringAsync(), /Web preview/);
+    assert.equal(accesses, 0);
+  });
+});
+
+test('expo-clipboard rejects formats and sensitive writes before accessing the clipboard', async () => {
+  const clipboard = await import('../src/shims/expo-clipboard.js');
+  let accesses = 0;
+  await withWx({ getClipboardData() { accesses++; }, setClipboardData() { accesses++; } }, async () => {
+    await assert.rejects(clipboard.getStringAsync({ preferredFormat: clipboard.StringFormat.HTML }), /only plain text/);
+    await assert.rejects(clipboard.setStringAsync('<b>text</b>', { inputFormat: clipboard.StringFormat.HTML }), /only plain text/);
+    await assert.rejects(clipboard.setStringAsync('secret', { android: { isSensitive: true } }), /sensitive clipboard protection/);
+    await assert.rejects(clipboard.setStringAsync(42 as any), TypeError);
+    assert.equal(accesses, 0);
+  });
+});
+
+test('expo-clipboard exposes unsupported capabilities without simulating their success', async () => {
+  const clipboard = await import('../src/shims/expo-clipboard.js');
+  assert.deepEqual(clipboard.StringFormat, { PLAIN_TEXT: 'plainText', HTML: 'html' });
+  assert.deepEqual(clipboard.ContentType, { PLAIN_TEXT: 'plain-text', HTML: 'html', IMAGE: 'image', URL: 'url' });
+  for (const operation of [
+    () => clipboard.getImageAsync({ format: 'png' }), () => clipboard.setImageAsync('encoded'), clipboard.hasImageAsync,
+    clipboard.getUrlAsync, () => clipboard.setUrlAsync('https://example.test'), clipboard.hasUrlAsync,
+  ]) await assert.rejects(operation(), { code: 'ERR_CLIPBOARD_UNAVAILABLE' });
+  assert.throws(() => clipboard.setString('text'), /use setStringAsync/);
+  let callbacks = 0;
+  assert.throws(() => clipboard.addClipboardListener(() => { callbacks++; }), /subscriptions/);
+  assert.equal(clipboard.isPasteButtonAvailable, false);
+  assert.equal(clipboard.ClipboardPasteButton(), null);
+  assert.equal(callbacks, 0);
+  let removals = 0;
+  clipboard.removeClipboardListener({ remove() { removals++; } });
+  assert.equal(removals, 1);
+  assert.equal(clipboard.default.setStringAsync, clipboard.setStringAsync);
+});
+
 test('expo-asset resolves module shapes and useAssets', async () => {
   const { Asset, useAssets }: any = await import('../src/shims/expo-asset.js');
   assert.equal(Asset.fromModule('https://x/a.png').uri, 'https://x/a.png');

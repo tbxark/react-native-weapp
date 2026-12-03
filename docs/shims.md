@@ -7,6 +7,7 @@
 | `expo` | `registerRootComponent`/`reloadAppAsync` 为空操作，`isRunningInExpoGo()` 为 false。`expo/<subpath>` 导入替换为调用时抛错的桩。 |
 | `expo-asset` | 已打包资源直接可用。微信网络资源通过 `wx.downloadFile` 下载，`localUri` 指向临时文件，相同 URL 的并发下载共用请求。`useAssets` 返回加载结果或错误，以首次渲染的资源列表为准。浏览器预览沿用资源 URL。 |
 | `expo-constants` | `expoConfig` 来自编译期注入；`statusBarHeight` 读 `wx.getWindowInfo`；其余为静态占位。 |
+| `expo-clipboard` | `getStringAsync`/`setStringAsync` 映射 `wx.getClipboardData`/`wx.setClipboardData`，只支持纯文本，写入仅在原生成功回调后返回 true。`hasStringAsync` 实际读取文本并判断非空，不是无读取的类型检测。HTML、敏感内容保护、图片、类型化 URL、同步写入和监听订阅会报错；不会静默降级或模拟成功。`isPasteButtonAvailable` 为 false，PasteButton 不渲染。Web 预览和缺失 wx API 均报错，真机未验证。 |
 | `expo-font` | `loadAsync`/`useFonts` 走 `wx.loadFontFace`（`global: true`）；本地 `.ttf/.otf/.woff/.woff2` 字体在打包时内联为 base64 data URI（已验证 `wx.loadFontFace` 拒绝包内路径、接受 data URI），远程 URL 字体直传。Web 预览通过 `FontFace` 加载并注册字体。同名字体共享进行中的请求，失败可重试。`loadAsync` 会在失败时拒绝，`useFonts` 返回 `[false, error]`。卸载在 Web 会移除已注册的字体，在微信仅清除 shim 的加载记录。 |
 | `expo-haptics` | impact/selection 映射 `wx.vibrateShort`（Soft→light、Rigid→heavy），Error 通知映射 `wx.vibrateLong`。 |
 | `expo-localization` | 语言来自 `wx.getAppBaseInfo().language`；日历时区用 `Intl`；`measurementSystem` 固定 metric。 |
@@ -36,3 +37,26 @@
 日期与时间选择器使用设备本地时区，日期选择保留原来的时刻，时间选择保留原来的日期。选值回调提供 `Date`、毫秒时间戳及 UTC 偏移分钟数。可运行 [`examples/Verify.tsx`](../examples/Verify.tsx) 查看控件和事件。[React Native DateTimePicker](https://github.com/react-native-datetimepicker/datetimepicker)，[微信 picker](https://developers.weixin.qq.com/miniprogram/dev/component/picker.html)
 
 使用 `await Asset.fromURI(url).downloadAsync()` 后，可将返回对象的 `localUri` 传给图片或文件 API。微信要求 HTTPS 下载域名在白名单中，临时文件由平台管理，跨会话使用需要另存。失败时 Promise 拒绝，同一 Asset 可重试。构建内的图片与字体仍可离线加载。[Expo Asset](https://docs.expo.dev/versions/latest/sdk/asset/)，[微信 downloadFile](https://developers.weixin.qq.com/miniprogram/dev/api/network/download/wx.downloadFile.html)
+
+## 文本剪贴板
+
+```ts
+import * as Clipboard from 'expo-clipboard';
+
+try {
+  await Clipboard.setStringAsync('待复制的普通文本');
+  const text = await Clipboard.getStringAsync();
+} catch (error) {
+  // 应用应向用户展示不可用或操作失败，而不是继续显示复制成功。
+}
+```
+
+`setStringAsync` 等待微信 success 才返回 true；fail 的原始对象和同步异常直接拒绝 Promise，不缓存复制内容，不把拒绝访问转换为空字符串/false。成功返回空字符串是有效结果；`hasStringAsync` 每次重新调用读取接口，只判断文本长度，不检测图片/HTML 等类型，也不等价于系统的无读取剪贴板探测。建议仅在用户明确操作时读写，不把账户令牌等秘密放入普通系统剪贴板。
+
+2026-12-03 核对 [Expo Clipboard](https://docs.expo.dev/versions/latest/sdk/clipboard/)、[wx.setClipboardData](https://developers.weixin.qq.com/miniprogram/dev/api/device/clipboard/wx.setClipboardData.html) 和 [wx.getClipboardData](https://developers.weixin.qq.com/miniprogram/dev/api/device/clipboard/wx.getClipboardData.html)：微信读写从基础库 1.1.0 支持，写入成功会显示平台“内容已复制”提示 1.5 秒；shim 不隐藏该提示。只接受默认格式或 `StringFormat.PLAIN_TEXT`，不将 HTML 静默转换为纯文本。Expo 的 `android.isSensitive: true` 没有等价微信保护，必须在写入前报错；false 可用于普通文本。
+
+图片、类型化 URL 与监听没有等价映射，调用抛出/拒绝带 `ERR_CLIPBOARD_UNAVAILABLE` 的错误；URL 字符串可由调用方明确选择普通文本写入，但 `setUrlAsync` 不冒充设置系统 URL 类型。旧同步 `setString` 抛错，改用异步方法。`isPasteButtonAvailable` 为 false，`ClipboardPasteButton` 按 Expo 不可用约定不渲染，不触发粘贴回调。`removeClipboardListener` 只调用传入订阅的 `remove()`，不会创建虚假订阅。
+
+Web 预览明确拒绝所有剪贴板读写，即使存在注入的 wx 也不调用；不会访问浏览器系统剪贴板或使用内存数据冒充成功。缺失对应 wx 方法同样拒绝。应用可用 `alias` 显式接入自己的浏览器适配，或按包关闭 shim。单测与编译后 Node VM 用 fake wx 验证映射、失败及敏感写入阻断，真实微信权限/平台提示/系统剪贴板行为仍 **未验证**；不以模拟数据替代真机验证。
+
+2026-12-03 验收：Node v26.14.0 下 `npm test` 388/388、`npm run typecheck` 通过；真实浏览器预览逐项点击读取、写入、非空检查、敏感写入、HTML、图片、类型化 URL、监听均报告不可用，注入的 wx 调用数为 0，无浏览器异常。构建集成覆盖 shim 关闭和用户 alias 优先。未读写本机真实系统剪贴板。

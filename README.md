@@ -7,7 +7,7 @@
 ## 特性
 
 - **沿用 RN 代码**：`View`、`Text`、`Image`、`TextInput`、`ScrollView`、`FlatList`、`Animated` 等核心组件和常用 API，见[组件兼容范围](docs/components.md)。
-- **Expo 集成**：常见 Expo / RN 生态包自动替换为小程序实现（[shim 列表](docs/shims.md)），并支持 [Expo Router](docs/expo-router.md) 文件路由。
+- **Expo 集成**：常见 Expo / RN 生态包自动替换为小程序实现（[shim 列表](docs/shims.md)），并支持 [Expo Router](docs/expo-router.md) 文件路由。`expo-clipboard` 支持微信纯文本读写；HTML/敏感内容保护等不等价能力及 Web 预览会报错。
 - **微信原生按钮与登录**：`react-native-weapp/wx` 提供 `WeappButton`、`login`、`checkSession`，见[使用指南与验证边界](docs/wx-api-verification.md#weappbutton)；凭据换取须走自己的服务端，Web 不模拟授权，真机授权未验证。
 - **构建期处理**：资源哈希、字体内联、环境变量与常量注入、可选[图片压缩](docs/image-optimization.md)。
 - **浏览器预览**：同一份代码可生成[兼容层 Web 预览](docs/web-preview.md)（并非 React Native Web）。

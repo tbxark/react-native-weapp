@@ -6,6 +6,7 @@ export const shimMap = {
   expo: shim('expo'),
   'expo-asset': shim('expo-asset'),
   'expo-constants': shim('expo-constants'),
+  'expo-clipboard': shim('expo-clipboard'),
   'expo-font': shim('expo-font'),
   'expo-haptics': shim('expo-haptics'),
   'expo-localization': shim('expo-localization'),

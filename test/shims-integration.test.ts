@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
+import { JSDOM } from 'jsdom';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const run = promisify(execFile);
@@ -169,10 +170,102 @@ test('compiled expo-asset hook exposes temporary downloads and failures', { time
   }
 });
 
+test('compiled expo-clipboard uses native callbacks and rejects unsupported and Web operations', { timeout: 20000 }, async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import { View, Text } from 'react-native';
+      import * as Clipboard from 'expo-clipboard';
+      const probe = typeof getApp === 'function' ? getApp() : globalThis.__CLIPBOARD_INTEGRATION__;
+      Object.assign(probe, Clipboard);
+      export default function App() {
+        return <View><Clipboard.ClipboardPasteButton /><Text testID="clipboard">{String(Clipboard.isPasteButtonAvailable)}:{Clipboard.StringFormat.PLAIN_TEXT}</Text></View>;
+      }
+    `,
+    'Empty.tsx': 'export default function Empty() { return null; }',
+  }, 'export default { pages: { "pages/index/index": "./App.tsx", "pages/empty/index": "./Empty.tsx" }, web: true, define: { __RN_WEAPP_WEB__: false } };');
+  const result = await run(process.execPath, [cli, configFile], { cwd });
+  assert.match(result.stderr, /expo-clipboard: supports plain text.*sensitive flags.*Web operations fail/);
+  const requests: any[] = [];
+  const clipboard: any = {};
+  const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index', {
+    setClipboardData: (options) => requests.push(['write', options]),
+    getClipboardData: (options) => requests.push(['read', options]),
+  }, clipboard);
+  t.after(() => page.onUnload());
+  assert.equal(allNodes(page.data.tree).find((node) => node.testID === 'clipboard').children.map((child) => child.text).join(''), 'false:plainText');
+  const writing = clipboard.setStringAsync('native text');
+  assert.equal(requests[0][0], 'write');
+  assert.equal(requests[0][1].data, 'native text');
+  requests[0][1].success();
+  assert.equal(await writing, true);
+  const reading = clipboard.getStringAsync();
+  assert.equal(requests[1][0], 'read');
+  requests[1][1].success({ data: 'external text' });
+  assert.equal(await reading, 'external text');
+  const checking = clipboard.hasStringAsync();
+  requests[2][1].success({ data: '' });
+  assert.equal(await checking, false);
+  const failed = clipboard.setStringAsync('denied');
+  const failure = { errMsg: 'clipboard denied' };
+  requests[3][1].fail(failure);
+  await assert.rejects(failed, (error) => error === failure);
+  const before = requests.length;
+  await assert.rejects(clipboard.setStringAsync('secret', { android: { isSensitive: true } }), /sensitive clipboard protection/);
+  await assert.rejects(clipboard.getStringAsync({ preferredFormat: clipboard.StringFormat.HTML }), /only plain text/);
+  await assert.rejects(clipboard.getImageAsync({ format: 'png' }), /image clipboard/);
+  assert.throws(() => clipboard.addClipboardListener(() => assert.fail('unsupported listener fired')), /subscriptions/);
+  assert.equal(requests.length, before);
+
+  const missing: any = {};
+  const withoutApi = executePage(join(cwd, 'dist-weapp'), 'pages/index/index', {}, missing);
+  t.after(() => withoutApi.onUnload());
+  await assert.rejects(missing.getStringAsync(), { code: 'ERR_CLIPBOARD_UNAVAILABLE' });
+  await assert.rejects(missing.setStringAsync('text'), { code: 'ERR_CLIPBOARD_UNAVAILABLE' });
+
+  const web = join(cwd, 'dist-web');
+  const dom = new JSDOM(await readFile(join(web, 'index.html'), 'utf8'), { runScripts: 'outside-only', url: 'http://localhost/' });
+  const { window } = dom;
+  t.after(() => { window.__RN_WEAPP__?.navigate('pages/empty/index'); window.close(); });
+  const browserClipboard: any = {};
+  let nativeCalls = 0;
+  Object.assign(window, { __CLIPBOARD_INTEGRATION__: browserClipboard, wx: {
+    getClipboardData({ success }) { nativeCalls++; success({ data: 'spoofed clipboard' }); },
+    setClipboardData({ success }) { nativeCalls++; success(); },
+  } });
+  window.eval(await readFile(join(web, 'app.js'), 'utf8'));
+  assert.equal(window.document.querySelector('[data-testid="clipboard"]').textContent, 'false:plainText');
+  await assert.rejects(browserClipboard.getStringAsync(), /Web preview/);
+  await assert.rejects(browserClipboard.hasStringAsync(), /Web preview/);
+  await assert.rejects(browserClipboard.setStringAsync('text'), /Web preview/);
+  assert.equal(nativeCalls, 0, 'user define and injected wx cannot bypass the Web boundary');
+});
+
+test('expo-clipboard remains configurable through shim disabling and explicit alias', async (t) => {
+  const app = `
+    import { Text } from 'react-native';
+    import { getStringAsync } from 'expo-clipboard';
+    getApp().readClipboard = getStringAsync;
+    export default function App() { return <Text>clipboard fixture</Text>; }
+  `;
+  const disabled = await fixture(t, { 'App.tsx': app }, 'export default { pages: { "pages/index/index": "./App.tsx" }, shims: { "expo-clipboard": false } };');
+  await assert.rejects(run(process.execPath, [cli, disabled.configFile]), /expo-clipboard/);
+  const aliased = await fixture(t, {
+    'App.tsx': app,
+    'custom-clipboard.js': 'export async function getStringAsync() { return "user clipboard alias"; }',
+  }, 'export default { pages: { "pages/index/index": "./App.tsx" }, alias: { "expo-clipboard": "./custom-clipboard.js" } };');
+  const build = await run(process.execPath, [cli, aliased.configFile]);
+  assert.doesNotMatch(build.stderr, /expo-clipboard: supports plain text/);
+  const probe: any = {};
+  const page = executePage(join(aliased.cwd, 'dist-weapp'), 'pages/index/index', {}, probe);
+  t.after(() => page.onUnload());
+  assert.equal(await probe.readClipboard(), 'user clipboard alias');
+});
+
 const allImportsPage = `
 import { useState } from 'react';
 import { View, Text } from 'react-native';
 import Constants from 'expo-constants';
+import * as Clipboard from 'expo-clipboard';
 import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
@@ -207,7 +300,7 @@ export default function App() {
     <Image testID="ximg" source={{ uri: 'https://x/y.png' }} contentFit="contain" style={{ width: 10, height: 10 }} />
     <Svg testID="icon" width={24} height={24} color="#123456"><G><Path d="M1 2" stroke="currentColor" /><Circle cx={3} cy={3} r={2} /></G></Svg>
     <GlassView><Screen><View>
-      <Text testID="info">{Constants.expoConfig?.name ?? 'none'}:{String(fontsLoaded)}:{ExpoLinking.createURL('/a')}</Text>
+      <Text testID="info">{Constants.expoConfig?.name ?? 'none'}:{String(fontsLoaded)}:{ExpoLinking.createURL('/a')}:{Clipboard.StringFormat.PLAIN_TEXT}</Text>
     </View></Screen></GlassView>
     <DateTimePicker testID="date" value={date} minimumDate={new Date(2025, 0, 1)} maximumDate={new Date(2025, 11, 31)} onValueChange={(_, next) => setDate(next)} />
   </SafeAreaView></SafeAreaProvider></GestureHandlerRootView>;
