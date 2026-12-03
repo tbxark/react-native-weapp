@@ -27,9 +27,10 @@ export function templatesSource(shapes: any = []) {
   const templates = Array.from({ length: templateDepth }, (_: any, depth: any) => {
     const children = depth + 1 < templateDepth ? renderChildren('node.children', depth + 1) : '';
     const elements = Object.entries(hosts).map(([tag, { attributes = [], events = [] }]: any) => {
-      const props = attributes.map((name: any) => ` ${name}="{{node.attributes['${name}']}}"`).join('');
+      const nativeId = attributes.includes('id');
+      const props = attributes.filter((name: any) => name !== 'id').map((name: any) => ` ${name}="{{node.attributes['${name}']}}"`).join('');
       const handlers = events.map((event: any) => ` bind${event}="onWeappEvent"`).join('');
-      const dataset = events.length ? ' data-node-id="{{node.id}}"' : '';
+      const dataset = `${nativeId ? ' data-testid="{{node.testID}}"' : ''}${events.length ? ' data-node-id="{{node.id}}"' : ''}`;
       let content = ['view', 'text', 'button', 'scroll-view'].includes(tag) ? children : '';
       if (tag === 'picker') content = '<view>{{node.attributes.value}}</view>';
       if (depth + 1 === templateDepth && ['view', 'button', 'scroll-view'].includes(tag)) {
@@ -37,7 +38,8 @@ export function templatesSource(shapes: any = []) {
       } else if (depth + 1 === templateDepth && tag === 'text') {
         content = '{{node.children[0].text}}';
       }
-      return `    <${tag} wx:elif="{{node.type === '${tag}'}}" id="{{node.testID}}" class="{{node.cls}}" style="{{node.style}}"${props}${dataset}${handlers}>${content}</${tag}>`;
+      const id = nativeId ? "{{node.attributes['id'] || node.testID}}" : '{{node.testID}}';
+      return `    <${tag} wx:elif="{{node.type === '${tag}'}}" id="${id}" class="{{node.cls}}" style="{{node.style}}"${props}${dataset}${handlers}>${content}</${tag}>`;
     }).join('\n');
     const shape = shapes.length ? '    <block wx:if="{{node.shape}}"><template is="{{node.shape}}" data="{{node: node}}" /></block>\n' : '';
     return `<template name="node${depth}">

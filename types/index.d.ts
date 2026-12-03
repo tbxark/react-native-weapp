@@ -1,5 +1,5 @@
 import type { ComponentType, ReactElement, ReactNode, Ref } from 'react';
-export type { WeappButtonProps, WeappOpenType, PhoneNumberCredential, UserInfoCredential, LoginOptions } from './wx.js';
+export type { WeappButtonProps, WeappOpenType, PhoneNumberCredential, UserInfoCredential, LoginOptions, WeappNativeProps, WeappNativeMapAttributes, WeappNativeVideoAttributes, WeappNativeWebViewAttributes, WeappNativeEvent } from './wx.js';
 
 export type Style = Record<string, string | number | null | undefined | readonly Record<string, string | number>[]>;
 export type StyleProp = Style | false | null | undefined | readonly StyleProp[];

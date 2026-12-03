@@ -40,6 +40,142 @@ export interface WeappButtonProps extends ViewProps {
   onOpenSetting?: (event: NativeEvent<Record<string, unknown>>) => void;
   onError?: (event: NativeEvent<{ errMsg: string; [key: string]: unknown }>) => void;
 }
+export type WeappNativeValue = string | number | boolean | null | readonly WeappNativeValue[] | WeappNativeObject;
+export interface WeappNativeObject { readonly [key: string]: WeappNativeValue | undefined }
+export interface WeappNativeEvent<T = Record<string, unknown>> extends NativeEvent<T> { causedBy?: string }
+export interface WeappNativeMapAttributes {
+  id?: string;
+  longitude: number;
+  latitude: number;
+  scale?: number;
+  'min-scale'?: number;
+  'max-scale'?: number;
+  markers?: readonly WeappNativeObject[];
+  covers?: readonly WeappNativeObject[];
+  polyline?: readonly WeappNativeObject[];
+  circles?: readonly WeappNativeObject[];
+  controls?: readonly WeappNativeObject[];
+  'include-points'?: readonly { latitude: number; longitude: number }[];
+  'show-location'?: boolean;
+  polygons?: readonly WeappNativeObject[];
+  subkey?: string;
+  'layer-style'?: number;
+  rotate?: number;
+  skew?: number;
+  'enable-3D'?: boolean;
+  'show-compass'?: boolean;
+  'show-scale'?: boolean;
+  'enable-overlooking'?: boolean;
+  'enable-auto-max-overlooking'?: boolean;
+  'enable-zoom'?: boolean;
+  'enable-scroll'?: boolean;
+  'enable-rotate'?: boolean;
+  'enable-satellite'?: boolean;
+  'enable-traffic'?: boolean;
+  'enable-poi'?: boolean;
+  'enable-building'?: boolean;
+  setting?: WeappNativeObject;
+}
+export interface WeappNativeVideoAttributes {
+  id?: string;
+  src?: string;
+  duration?: number;
+  controls?: boolean;
+  'danmu-list'?: readonly WeappNativeObject[];
+  'danmu-btn'?: boolean;
+  'enable-danmu'?: boolean;
+  autoplay?: boolean;
+  loop?: boolean;
+  muted?: boolean;
+  'initial-time'?: number;
+  'page-gesture'?: boolean;
+  direction?: 0 | 90 | -90;
+  'show-progress'?: boolean;
+  'show-fullscreen-btn'?: boolean;
+  'show-play-btn'?: boolean;
+  'show-center-play-btn'?: boolean;
+  'enable-progress-gesture'?: boolean;
+  'object-fit'?: 'contain' | 'fill' | 'cover';
+  poster?: string;
+  'show-mute-btn'?: boolean;
+  title?: string;
+  'play-btn-position'?: 'bottom' | 'center';
+  'enable-play-gesture'?: boolean;
+  'auto-pause-if-navigate'?: boolean;
+  'auto-pause-if-open-native'?: boolean;
+  'vslide-gesture'?: boolean;
+  'vslide-gesture-in-fullscreen'?: boolean;
+  'show-bottom-progress'?: boolean;
+  'ad-unit-id'?: string;
+  'poster-for-crawler'?: string;
+  'show-casting-button'?: boolean;
+  'picture-in-picture-mode'?: '' | 'push' | 'pop' | readonly ('push' | 'pop')[];
+  'picture-in-picture-show-progress'?: boolean;
+  'picture-in-picture-init-position'?: string;
+  'enable-system-pip'?: boolean;
+  'enable-auto-rotation'?: boolean;
+  'show-screen-lock-button'?: boolean;
+  'show-snapshot-button'?: boolean;
+  'show-background-playback-button'?: boolean;
+  'background-poster'?: string;
+  'referrer-policy'?: 'origin' | 'no-referrer';
+  'is-drm'?: boolean;
+  'is-live'?: boolean;
+  'provision-url'?: string;
+  'certificate-url'?: string;
+  'license-url'?: string;
+  'preferred-peak-bit-rate'?: number;
+}
+export interface WeappNativeWebViewAttributes { src?: string }
+export interface WeappNativeMapEvents {
+  tap?: (event: WeappNativeEvent<{ latitude?: number; longitude?: number }>) => void;
+  markertap?: (event: WeappNativeEvent<{ markerId: number }>) => void;
+  labeltap?: (event: WeappNativeEvent<{ markerId: number }>) => void;
+  controltap?: (event: WeappNativeEvent<{ controlId: number }>) => void;
+  callouttap?: (event: WeappNativeEvent<{ markerId: number }>) => void;
+  updated?: (event: WeappNativeEvent) => void;
+  regionchange?: (event: WeappNativeEvent) => void;
+  poitap?: (event: WeappNativeEvent<{ name: string; latitude: number; longitude: number }>) => void;
+  polylinetap?: (event: WeappNativeEvent<{ latitude: number; longitude: number }>) => void;
+  abilitysuccess?: (event: WeappNativeEvent) => void;
+  abilityfail?: (event: WeappNativeEvent) => void;
+  authsuccess?: (event: WeappNativeEvent) => void;
+  interpolatepoint?: (event: WeappNativeEvent) => void;
+  error?: (event: WeappNativeEvent) => void;
+  rendererror?: (event: WeappNativeEvent) => void;
+}
+export interface WeappNativeVideoEvents {
+  loadedmetadata?: (event: WeappNativeEvent<{ duration: number; width: number; height: number }>) => void;
+  play?: (event: WeappNativeEvent) => void;
+  pause?: (event: WeappNativeEvent) => void;
+  ended?: (event: WeappNativeEvent) => void;
+  timeupdate?: (event: WeappNativeEvent<{ currentTime: number; duration: number }>) => void;
+  waiting?: (event: WeappNativeEvent) => void;
+  error?: (event: WeappNativeEvent) => void;
+  fullscreenchange?: (event: WeappNativeEvent<{ fullScreen: boolean; direction?: string }>) => void;
+  progress?: (event: WeappNativeEvent<{ buffered: number }>) => void;
+  controlstoggle?: (event: WeappNativeEvent<{ show: boolean }>) => void;
+  enterpictureinpicture?: (event: WeappNativeEvent) => void;
+  leavepictureinpicture?: (event: WeappNativeEvent) => void;
+  seekcomplete?: (event: WeappNativeEvent<{ position: number }>) => void;
+  castinguserselect?: (event: WeappNativeEvent<{ state: 'success' | 'fail' }>) => void;
+  castingstatechange?: (event: WeappNativeEvent<{ type: string; state: 'success' | 'fail' }>) => void;
+  castinginterrupt?: (event: WeappNativeEvent) => void;
+  rendererror?: (event: WeappNativeEvent) => void;
+}
+export interface WeappNativeWebViewEvents {
+  message?: (event: WeappNativeEvent<{ data: unknown[] }>) => void;
+  load?: (event: WeappNativeEvent<{ src: string }>) => void;
+  error?: (event: WeappNativeEvent<{ url: string; fullUrl: string }>) => void;
+}
+export interface WeappNativeBaseProps extends Omit<ViewProps, 'children'> { children?: never }
+export type WeappNativeProps = WeappNativeBaseProps & (
+  | { type: 'map'; attributes: WeappNativeMapAttributes; events?: WeappNativeMapEvents }
+  | { type: 'video'; attributes?: WeappNativeVideoAttributes; events?: WeappNativeVideoEvents }
+  | { type: 'web-view'; attributes?: WeappNativeWebViewAttributes; events?: WeappNativeWebViewEvents }
+);
+export function WeappNative(props: WeappNativeProps): ReactElement;
+
 export interface ShareMessageEvent {
   from: 'button' | 'menu';
   target?: { id?: string; dataset?: Record<string, unknown>; [key: string]: unknown };

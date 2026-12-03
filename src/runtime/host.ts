@@ -1,6 +1,6 @@
 export const templateDepth = 16;
 
-// WXML names are static. Only these mapped props cross the setData boundary.
+// WXML names are static; templates bind only the listed attributes and events.
 export const hosts: Record<string, { attributes?: string[]; events?: string[] }> = {
   view: { events: ['tap', 'touchstart', 'touchend', 'touchcancel'] },
   text: { events: ['tap', 'touchstart', 'touchend', 'touchcancel'], attributes: ['selectable'] },
@@ -20,10 +20,15 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[] }>
     events: ['tap', 'getphonenumber', 'getuserinfo', 'chooseavatar', 'contact', 'launchapp', 'opensetting', 'error'],
   },
   camera: { attributes: ['mode', 'device-position', 'flash'], events: ['initdone', 'error', 'stop', 'rendererror'] },
-  video: {
-    attributes: ['id', 'src', 'controls', 'autoplay', 'loop', 'muted', 'initial-time', 'object-fit', 'poster', 'show-fullscreen-btn', 'enable-system-pip', 'show-background-playback-button', 'show-casting-button'],
-    events: ['loadedmetadata', 'play', 'pause', 'ended', 'timeupdate', 'waiting', 'error', 'fullscreenchange', 'seekcomplete'],
+  map: {
+    attributes: ['id', 'longitude', 'latitude', 'scale', 'min-scale', 'max-scale', 'markers', 'covers', 'polyline', 'circles', 'controls', 'include-points', 'show-location', 'polygons', 'subkey', 'layer-style', 'rotate', 'skew', 'enable-3D', 'show-compass', 'show-scale', 'enable-overlooking', 'enable-auto-max-overlooking', 'enable-zoom', 'enable-scroll', 'enable-rotate', 'enable-satellite', 'enable-traffic', 'enable-poi', 'enable-building', 'setting'],
+    events: ['tap', 'markertap', 'labeltap', 'controltap', 'callouttap', 'updated', 'regionchange', 'poitap', 'polylinetap', 'abilitysuccess', 'abilityfail', 'authsuccess', 'interpolatepoint', 'error', 'rendererror'],
   },
+  video: {
+    attributes: ['id', 'src', 'duration', 'controls', 'danmu-list', 'danmu-btn', 'enable-danmu', 'autoplay', 'loop', 'muted', 'initial-time', 'page-gesture', 'direction', 'show-progress', 'show-fullscreen-btn', 'show-play-btn', 'show-center-play-btn', 'enable-progress-gesture', 'object-fit', 'poster', 'show-mute-btn', 'title', 'play-btn-position', 'enable-play-gesture', 'auto-pause-if-navigate', 'auto-pause-if-open-native', 'vslide-gesture', 'vslide-gesture-in-fullscreen', 'show-bottom-progress', 'ad-unit-id', 'poster-for-crawler', 'show-casting-button', 'picture-in-picture-mode', 'picture-in-picture-show-progress', 'picture-in-picture-init-position', 'enable-system-pip', 'enable-auto-rotation', 'show-screen-lock-button', 'show-snapshot-button', 'show-background-playback-button', 'background-poster', 'referrer-policy', 'is-drm', 'is-live', 'provision-url', 'certificate-url', 'license-url', 'preferred-peak-bit-rate'],
+    events: ['loadedmetadata', 'play', 'pause', 'ended', 'timeupdate', 'waiting', 'error', 'fullscreenchange', 'progress', 'controlstoggle', 'enterpictureinpicture', 'leavepictureinpicture', 'seekcomplete', 'castinguserselect', 'castingstatechange', 'castinginterrupt', 'rendererror'],
+  },
+  'web-view': { attributes: ['src'], events: ['message', 'load', 'error'] },
   progress: { attributes: ['percent', 'stroke-width', 'activeColor', 'backgroundColor', 'show-info'] },
   'scroll-view': {
     attributes: ['enable-flex', 'scroll-x', 'scroll-y', 'scroll-top', 'scroll-left', 'scroll-with-animation', 'lower-threshold', 'refresher-enabled', 'refresher-triggered', 'refresher-background', 'refresher-default-style', 'enhanced', 'show-scrollbar', 'bounces', 'paging-enabled'],

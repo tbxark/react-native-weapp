@@ -1,8 +1,9 @@
 import { createElement, useContext, useLayoutEffect, useRef } from 'react';
 import { PageContext } from './runtime/page-context.js';
+import { hosts } from './runtime/host.js';
 import { nativeEvent } from './components/primitives.js';
 import { toMiniStyle } from './components/styles.js';
-import type { LaunchOptions, LoginOptions, RequestPaymentOptions, ShareMessageEvent, ShareMessageResult, ShareTimelineResult, SubscribeMessageOptions, SubscribeMessageResult, UpdateManager, WeappButtonProps } from '../types/wx.js';
+import type { LaunchOptions, LoginOptions, RequestPaymentOptions, ShareMessageEvent, ShareMessageResult, ShareTimelineResult, SubscribeMessageOptions, SubscribeMessageResult, UpdateManager, WeappButtonProps, WeappNativeProps } from '../types/wx.js';
 
 function wxApi() {
   if (typeof __RN_WEAPP_WEB__ !== 'undefined' && __RN_WEAPP_WEB__) return undefined;
@@ -138,4 +139,51 @@ export function WeappButton({ children, title, style, testID, nativeID, pointerE
       opensetting: handler(onOpenSetting), error: handler(onError),
     },
   }, children ?? title);
+}
+
+function nativeAttribute(value: any, ancestors: Set<object>): any {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (!value || typeof value !== 'object' || (!Array.isArray(value) && Object.prototype.toString.call(value) !== '[object Object]')) {
+    throw new TypeError('WeappNative attributes must contain only JSON-compatible values.');
+  }
+  if (ancestors.has(value)) throw new TypeError('WeappNative attributes must not contain circular values.');
+  if (Object.getOwnPropertySymbols(value).length) throw new TypeError('WeappNative attributes must not contain symbol keys.');
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return Array.from(value, item => nativeAttribute(item, ancestors));
+    }
+    return Object.fromEntries(Object.entries(value)
+      .filter(([, item]) => item !== undefined)
+      .map(([key, item]) => [key, nativeAttribute(item, ancestors)]));
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+export function WeappNative({ type, attributes = {}, events = {}, style, testID, nativeID, pointerEvents, onLayout, children }: WeappNativeProps) {
+  if (type !== 'map' && type !== 'video' && type !== 'web-view') throw new TypeError('WeappNative type must be map, video, or web-view.');
+  if (children != null) throw new TypeError('WeappNative hosts do not support children.');
+  if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) throw new TypeError('WeappNative attributes must be an object.');
+  if (!events || typeof events !== 'object' || Array.isArray(events)) throw new TypeError('WeappNative events must be an object.');
+  if (Object.getOwnPropertySymbols(attributes).length || Object.getOwnPropertySymbols(events).length) throw new TypeError('WeappNative attributes and events must not contain symbol keys.');
+  const allowed = hosts[type];
+  const values: Record<string, any> = {};
+  for (const [name, value] of Object.entries(attributes)) {
+    if (!allowed.attributes?.includes(name)) throw new TypeError(`Unsupported ${type} attribute: ${name}.`);
+    if (value !== undefined) values[name] = nativeAttribute(value, new Set());
+  }
+  const handlers: Record<string, (event: any) => void> = {};
+  for (const [name, callback] of Object.entries(events)) {
+    if (!allowed.events?.includes(name)) throw new TypeError(`Unsupported ${type} event: ${name}.`);
+    if (callback === undefined) continue;
+    if (typeof callback !== 'function') throw new TypeError(`WeappNative ${type} event ${name} must be a function.`);
+    handlers[name] = (event: any) => callback({ ...nativeEvent(event), ...(event.causedBy !== undefined && { causedBy: event.causedBy }) });
+  }
+  if (type === 'map' && handlers.regionchange) {
+    handlers.begin = handlers.regionchange;
+    handlers.end = handlers.regionchange;
+  }
+  return createElement(type as any, { style: toMiniStyle(style), testID: testID ?? nativeID, pointerEvents, onLayout, attributes: values, events: handlers });
 }

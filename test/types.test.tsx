@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { Animated, FlatList, Linking, ScrollView, Text, View, type ListHandle, type ScrollViewHandle, type WeappBuildConfig } from 'react-native-weapp';
 import { mountDom } from 'react-native-weapp/web';
-import { WeappButton, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, getUpdateManager, LaunchScene, type WeappOpenType } from 'react-native-weapp/wx';
+import { WeappButton, WeappNative, login, checkSession, useShareMessage, useShareTimeline, requestSubscribeMessage, requestPayment, getLaunchOptionsSync, getUpdateManager, LaunchScene, type WeappOpenType } from 'react-native-weapp/wx';
 
 const locationConfig: WeappBuildConfig = {
   pages: { 'pages/index/index': './App.tsx' },
@@ -21,6 +21,20 @@ const phoneOpenType: WeappOpenType = 'getPhoneNumber|agreePrivacyAuthorization';
 <WeappButton openType={phoneOpenType} style={{ padding: 8 }} onPress={({ nativeEvent }) => nativeEvent.pageX?.toFixed(1)}
   onGetPhoneNumber={({ nativeEvent }) => nativeEvent.code?.toUpperCase()} />;
 <WeappButton openType="chooseAvatar" onChooseAvatar={({ nativeEvent }) => nativeEvent.avatarUrl.toUpperCase()} />;
+<WeappNative type="map" attributes={{ longitude: 116.3, latitude: 39.9, markers: [{ id: 1, latitude: 39.9, longitude: 116.3, iconPath: '/marker.png' }] }}
+  events={{ markertap: ({ nativeEvent }) => nativeEvent.markerId.toFixed(), regionchange: event => event.causedBy?.toUpperCase() }} />;
+<WeappNative type="video" attributes={{ id: 'player', src: '/clip.mp4', 'object-fit': 'contain', direction: 90, 'picture-in-picture-mode': ['push', 'pop'] }} events={{ timeupdate: event => event.nativeEvent.currentTime.toFixed(), progress: event => event.nativeEvent.buffered.toFixed() }} />;
+<WeappNative type="web-view" attributes={{ src: 'https://example.invalid/' }} events={{ message: event => event.nativeEvent.data.map(String) }} />;
+// @ts-expect-error A map requires both coordinates.
+<WeappNative type="map" attributes={{ longitude: 116.3 }} />;
+// @ts-expect-error Web views do not expose map events.
+<WeappNative type="web-view" events={{ markertap: () => {} }} />;
+// @ts-expect-error Unknown native attributes are not transported.
+<WeappNative type="video" attributes={{ arbitrary: true }} />;
+// @ts-expect-error Native hosts are leaves.
+<WeappNative type="video">unsupported child</WeappNative>;
+// @ts-expect-error Arbitrary runtime tags are not supported by WXML.
+<WeappNative type="canvas" />;
 const loginCode: Promise<string> = login({ timeout: 5000 });
 const checkedSession: Promise<void> = checkSession();
 void loginCode;

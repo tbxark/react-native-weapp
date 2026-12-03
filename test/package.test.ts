@@ -295,6 +295,9 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
     const button = wx.WeappButton({ title: 'Share', openType: 'share' });
     assert.equal(button.type, 'button');
     assert.equal(button.props.attributes['open-type'], 'share');
+    const map = wx.WeappNative({ type: 'map', attributes: { latitude: 1, longitude: 2 } });
+    assert.equal(map.type, 'map');
+    assert.deepEqual(map.props.attributes, { latitude: 1, longitude: 2 });
     assert.equal(wx.LaunchScene.CHAT, 1007);
     await assert.rejects(wx.login(), /wx.login is unavailable/);
     await assert.rejects(wx.requestSubscribeMessage({ tmplIds: ['not-a-real-template'] }), /wx.requestSubscribeMessage is unavailable/);
@@ -306,13 +309,13 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   const consumer = join(cwd, 'consumer.tsx');
   await writeFile(consumer, `
     import { Platform, View, type WeappBuildConfig } from 'react-native-weapp';
-    import { WeappButton, useShareMessage, type RequestPaymentOptions } from 'react-native-weapp/wx';
+    import { WeappButton, WeappNative, useShareMessage, type RequestPaymentOptions } from 'react-native-weapp/wx';
     import { renderToHTML } from 'react-native-weapp/web';
     const config: WeappBuildConfig = { pages: { 'pages/index/index': './App.tsx' }, share: { message: true, timeline: true } };
     const payment: RequestPaymentOptions = { timeStamp: '1', nonceStr: 'not-a-real-order', package: 'prepay_id=fixture', paySign: 'fixture', signType: 'RSA' };
     function Screen() {
       useShareMessage({ title: Platform.OS, path: '/pages/index/index' });
-      return <View><WeappButton title="Share" openType="share" onGetPhoneNumber={event => { const code: string | undefined = event.nativeEvent.code; void code; }} /></View>;
+      return <View><WeappButton title="Share" openType="share" onGetPhoneNumber={event => { const code: string | undefined = event.nativeEvent.code; void code; }} /><WeappNative type="map" attributes={{ latitude: 1, longitude: 2 }} events={{ markertap: event => event.nativeEvent.markerId.toFixed() }} /></View>;
     }
     void [config, payment, Screen, renderToHTML([])];
   `);
@@ -322,7 +325,7 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
     import { useState } from 'react';
     import { Platform, Pressable, Text, View } from 'react-native';
     import PlatformDeep from 'react-native/Libraries/Utilities/Platform';
-    import { WeappButton, useShareMessage } from 'react-native-weapp/wx';
+    import { WeappButton, WeappNative, useShareMessage } from 'react-native-weapp/wx';
     function Controls() {
       const [count, setCount] = useState(0);
       useShareMessage({ title: 'Packed ' + count, path: '/pages/index/index' });
@@ -330,6 +333,7 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
         <Text testID="packed-status">{Platform.OS + ':' + (Platform === PlatformDeep) + ':' + count}</Text>
         <Pressable testID="packed-increment" onPress={() => setCount(value => value + 1)}><Text>Increment</Text></Pressable>
         <WeappButton testID="packed-share" title="Share" openType="share" />
+        <WeappNative type="map" testID="packed-map" attributes={{ id: 'packed-native-map', latitude: 1, longitude: 2 }} />
       </View>;
     }
     export default function App() {
@@ -349,6 +353,8 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   assert.ok(instances.size > 0);
   assert.ok(allText(page.data.tree, instances).includes('weapp:true:0'));
   assert.equal(getNode(page, 'packed-share').attributes['open-type'], 'share');
+  assert.equal(getNode(page, 'packed-map').attributes.id, 'packed-native-map');
+  assert.match(await readFile(join(output, 'templates/node.wxml'), 'utf8'), /<map\s/);
   assert.deepEqual(structuredClone(page.onShareAppMessage({ from: 'menu' })), { title: 'Packed 0', path: '/pages/index/index' });
   press(page, 'packed-increment');
   assert.ok(allText(page.data.tree, instances).includes('weapp:true:1'));

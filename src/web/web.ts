@@ -3,7 +3,7 @@ import { VideoElementContext } from '../runtime/page-context.js';
 import { hosts } from '../runtime/host.js';
 import { mount } from '../runtime/renderer.js';
 
-const tags: Record<string, string> = { view: 'div', text: 'span', image: 'img', input: 'input', textarea: 'textarea', switch: 'input', picker: 'input', button: 'button', camera: 'div', video: 'video', progress: 'progress', 'scroll-view': 'div' };
+const tags: Record<string, string> = { view: 'div', text: 'span', image: 'img', input: 'input', textarea: 'textarea', switch: 'input', picker: 'input', button: 'button', camera: 'div', map: 'div', video: 'video', 'web-view': 'div', progress: 'progress', 'scroll-view': 'div' };
 const objectFit: Record<string, string> = { aspectFill: 'cover', aspectFit: 'contain', scaleToFill: 'fill', center: 'none' };
 const voidTags = new Set(['img', 'input']);
 const pressTypes = new Set(['tap', 'longpress', 'touchstart', 'touchend', 'touchcancel']);
@@ -74,6 +74,10 @@ function describe(node: any, assetBase: any) {
     attrs.role = 'note';
     attrs['data-weapp-camera'] = true;
     content = '微信相机在 Web 预览不可用';
+  } else if (node.type === 'map' || node.type === 'web-view') {
+    attrs.role = 'note';
+    attrs[node.type === 'map' ? 'data-weapp-map' : 'data-weapp-web-view'] = true;
+    content = node.type === 'map' ? '微信地图在 Web 预览不可用' : '微信网页容器在 Web 预览不可用';
   } else if (node.type === 'video') {
     if (attributes.id) attrs.id = attributes.id;
     if (attributes.src) attrs.src = attributes.src.startsWith('/') ? `${assetBase}${attributes.src}` : attributes.src;
@@ -163,7 +167,7 @@ export function mountDom(element: any, container: any, { document = globalThis.d
     else el.removeAttribute('class');
     if (node.testID) el.setAttribute('data-testid', node.testID);
     else el.removeAttribute('data-testid');
-    if (hosts[node.type]?.events?.length) el.setAttribute('data-node-id', String(node.id));
+    if (hosts[node.type]?.events?.length && node.type !== 'map' && node.type !== 'web-view') el.setAttribute('data-node-id', String(node.id));
     else el.removeAttribute('data-node-id');
     const old = el.__rnWeappAttrs ?? new Set();
     const next = new Set(Object.keys(attrs));
@@ -212,7 +216,7 @@ export function mountDom(element: any, container: any, { document = globalThis.d
     seen.add(node.id);
     sync(node, el, record?.node);
     byId.set(node.id, { el, node, segmentChildren });
-    if (node.type === 'camera') el.textContent = describe(node, assetBase).content;
+    if (node.type === 'camera' || node.type === 'map' || node.type === 'web-view') el.textContent = describe(node, assetBase).content;
     else if (node.type !== '#text') reconcile(el, children, segments);
     return el;
   }

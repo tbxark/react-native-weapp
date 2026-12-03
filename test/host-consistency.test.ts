@@ -16,8 +16,10 @@ test('every host attribute and event is generated at every WXML depth', () => {
     const elements = [...wxml.matchAll(new RegExp(`<${name}\\s[^>]*>`, 'g'))];
     assert.equal(elements.length, templateDepth, name);
     for (const [element] of elements) {
+      assert.equal([...element.matchAll(/(?:^|\s)id="/g)].length, 1, `${name} has one id`);
       for (const attribute of attributes) {
-        assert.ok(element.includes(` ${attribute}="{{node.attributes['${attribute}']}}"`), `${name}.${attribute}`);
+        const binding = attribute === 'id' ? ` id="{{node.attributes['id'] || node.testID}}"` : ` ${attribute}="{{node.attributes['${attribute}']}}"`;
+        assert.ok(element.includes(binding), `${name}.${attribute}`);
       }
       for (const event of events) {
         assert.ok(element.includes(` bind${event}="onWeappEvent"`), `${name}.${event}`);

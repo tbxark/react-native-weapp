@@ -1262,6 +1262,8 @@ test('compiled AV and SDK Video surfaces preserve native event state and Web iso
   const videos = [...wxml.matchAll(/<video\s[^>]*>/g)];
   assert.equal(videos.length, 16);
   for (const [video] of videos) {
+    assert.equal([...video.matchAll(/(?:^|\s)id="/g)].length, 1);
+    assert.ok(video.includes(` id="{{node.attributes['id'] || node.testID}}"`));
     for (const event of ['loadedmetadata', 'play', 'pause', 'ended', 'timeupdate', 'waiting', 'error', 'fullscreenchange', 'seekcomplete']) assert.ok(video.includes(` bind${event}="onWeappEvent"`));
     for (const attribute of ['src', 'controls', 'loop', 'muted', 'enable-system-pip', 'show-background-playback-button']) assert.ok(video.includes(` ${attribute}="{{node.attributes['${attribute}']}}"`));
   }
@@ -1307,6 +1309,8 @@ test('compiled AV and SDK Video surfaces preserve native event state and Web iso
   assert.equal(commands.length, 0);
   event(sdk, 'loadedmetadata', { width: 100, height: 50, duration: 9.5 });
   assert.equal(commands[0][0], 'play');
+  assert.equal(commands[0][1], sdk.attributes.id);
+  assert.equal(runInNewContext("node.attributes['id'] || node.testID", { node: sdk }), commands[0][1]);
   assert.equal(probe.player.playing, false);
   assert.equal(probe.player.status, 'loading');
   event(sdk, 'play');
