@@ -19,6 +19,8 @@ export const shimMap = {
   'expo-image': shim('expo-image'),
   'expo-image-picker': shim('expo-image-picker'),
   'expo-camera': shim('expo-camera'),
+  'expo-av': shim('expo-av'),
+  'expo-video': shim('expo-video'),
   'expo-file-system': shim('expo-file-system'),
   'expo-file-system/legacy': shim('expo-file-system'),
   'expo-image-manipulator': shim('expo-image-manipulator'),

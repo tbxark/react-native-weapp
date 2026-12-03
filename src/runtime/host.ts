@@ -20,6 +20,10 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[] }>
     events: ['tap', 'getphonenumber', 'getuserinfo', 'chooseavatar', 'contact', 'launchapp', 'opensetting', 'error'],
   },
   camera: { attributes: ['mode', 'device-position', 'flash'], events: ['initdone', 'error', 'stop', 'rendererror'] },
+  video: {
+    attributes: ['id', 'src', 'controls', 'autoplay', 'loop', 'muted', 'initial-time', 'object-fit', 'poster', 'show-fullscreen-btn', 'enable-system-pip', 'show-background-playback-button', 'show-casting-button'],
+    events: ['loadedmetadata', 'play', 'pause', 'ended', 'timeupdate', 'waiting', 'error', 'fullscreenchange', 'seekcomplete'],
+  },
   progress: { attributes: ['percent', 'stroke-width', 'activeColor', 'backgroundColor', 'show-info'] },
   'scroll-view': {
     attributes: ['enable-flex', 'scroll-x', 'scroll-y', 'scroll-top', 'scroll-left', 'scroll-with-animation', 'lower-threshold', 'refresher-enabled', 'refresher-triggered', 'refresher-background', 'refresher-default-style', 'enhanced', 'show-scrollbar', 'bounces', 'paging-enabled'],

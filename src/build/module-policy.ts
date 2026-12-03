@@ -28,6 +28,8 @@ export const shimLimitations: Record<string, string> = {
   'expo-location': 'requires explicit location privacy declarations; foreground watches reacquire WGS84 fixes and require exclusive ownership of wx continuous location; native intervals, background tasks, geocoding and heading are unavailable; Web operations fail',
   'expo-camera': 'embeds one ready camera in the active Page outside segments; raw photos require skipProcessing; recording requires an explicit 1–300 second limit; processing, scanners, zoom, lenses and Web camera access are unavailable',
   'expo-image-picker': 'camera permissions check scope and WeChat APP settings; library read permission, editing, EXIF/base64 and exact compression are unavailable; video capture requires an explicit 3–60 second limit; Web operations fail',
+  'expo-av': 'legacy Video uses a Page-owned video host and Sound uses InnerAudioContext; async playback waits for native events; recording, background audio and session policy are unavailable; Web audio fails',
+  'expo-video': 'VideoView requires one mounted view per player, outside segments; metadata is not playback readiness; system PiP, AirPlay, DRM, caching, tracks and per-player volume are unavailable; Web uses HTML video',
   'react-native-gesture-handler': 'gestures do not fire',
   '@react-native-community/datetimepicker': 'supports declarative date and time modes; Android dialogs are unavailable',
 };

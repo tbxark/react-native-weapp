@@ -1,7 +1,9 @@
+import { createElement } from 'react';
+import { VideoElementContext } from '../runtime/page-context.js';
 import { hosts } from '../runtime/host.js';
 import { mount } from '../runtime/renderer.js';
 
-const tags: Record<string, string> = { view: 'div', text: 'span', image: 'img', input: 'input', textarea: 'textarea', switch: 'input', picker: 'input', button: 'button', camera: 'div', progress: 'progress', 'scroll-view': 'div' };
+const tags: Record<string, string> = { view: 'div', text: 'span', image: 'img', input: 'input', textarea: 'textarea', switch: 'input', picker: 'input', button: 'button', camera: 'div', video: 'video', progress: 'progress', 'scroll-view': 'div' };
 const objectFit: Record<string, string> = { aspectFill: 'cover', aspectFit: 'contain', scaleToFill: 'fill', center: 'none' };
 const voidTags = new Set(['img', 'input']);
 const pressTypes = new Set(['tap', 'longpress', 'touchstart', 'touchend', 'touchcancel']);
@@ -72,6 +74,18 @@ function describe(node: any, assetBase: any) {
     attrs.role = 'note';
     attrs['data-weapp-camera'] = true;
     content = '微信相机在 Web 预览不可用';
+  } else if (node.type === 'video') {
+    if (attributes.id) attrs.id = attributes.id;
+    if (attributes.src) attrs.src = attributes.src.startsWith('/') ? `${assetBase}${attributes.src}` : attributes.src;
+    attrs.controls = attributes.controls ?? true;
+    attrs.autoplay = attributes.autoplay ?? false;
+    attrs.loop = attributes.loop ?? false;
+    attrs.muted = attributes.muted ?? false;
+    attrs.playsinline = true;
+    attrs.disablepictureinpicture = true;
+    attrs.controlslist = `nodownload noremoteplayback${attributes['show-fullscreen-btn'] === false ? ' nofullscreen' : ''}`;
+    if (attributes.poster) attrs.poster = attributes.poster.startsWith('/') ? `${assetBase}${attributes.poster}` : attributes.poster;
+    style = css(style, `object-fit:${['contain', 'cover', 'fill'].includes(attributes['object-fit']) ? attributes['object-fit'] : 'contain'}`);
   } else if (node.type === 'progress') {
     attrs.max = 100;
     attrs.value = attributes.percent ?? 0;
@@ -156,7 +170,7 @@ export function mountDom(element: any, container: any, { document = globalThis.d
     for (const name of old) if (!next.has(name)) el.removeAttribute(name);
     for (const [name, value] of Object.entries(attrs)) {
       if (value == null || value === false) el.removeAttribute(name);
-      else el.setAttribute(name, value === true ? '' : String(value));
+      else if (node.type !== 'video' || el.getAttribute(name) !== (value === true ? '' : String(value))) el.setAttribute(name, value === true ? '' : String(value));
     }
     el.__rnWeappAttrs = next;
 
@@ -167,6 +181,7 @@ export function mountDom(element: any, container: any, { document = globalThis.d
       if (el.value !== value) el.value = value;
     }
     if (node.type === 'switch') el.checked = Boolean(attributes.checked);
+    if (node.type === 'video') el.muted = Boolean(attributes.muted);
     if (node.type === 'scroll-view') {
       if (attributes['scroll-top'] !== before['scroll-top']) el.scrollTop = Number(attributes['scroll-top'] ?? 0);
       if (attributes['scroll-left'] !== before['scroll-left']) el.scrollLeft = Number(attributes['scroll-left'] ?? 0);
@@ -239,11 +254,16 @@ export function mountDom(element: any, container: any, { document = globalThis.d
   }
 
   let root: any;
-  root = mount(element, (tree: any, segments: any) => {
+  root = mount(createElement(VideoElementContext.Provider, { value: (id: number) => byId.get(id)?.el }, element), (tree: any, segments: any) => {
     seen = new Set();
     reconcile(container, tree, segments);
     for (const [id, record] of byId) {
       if (!seen.has(id)) {
+        if (record.node.type === 'video') {
+          if (!record.el.paused) record.el.pause();
+          record.el.removeAttribute('src');
+          if (record.el.readyState > 0) record.el.load();
+        }
         record.el.remove();
         byId.delete(id);
       }
@@ -407,10 +427,42 @@ export function mountDom(element: any, container: any, { document = globalThis.d
   on('error', (event: any) => {
     if (event.target?.tagName === 'IMG') send(event.target, 'error', event, { errMsg: 'Image load failed' }, false);
   }, true);
+  for (const type of ['loadedmetadata', 'play', 'pause', 'ended', 'timeupdate', 'waiting', 'error', 'seeked']) {
+    on(type, (event: any) => {
+      const el = event.target;
+      if (el?.tagName !== 'VIDEO') return;
+      if (type === 'loadedmetadata') {
+        const initial = byId.get(el.__rnWeappId)?.node.attributes?.['initial-time'];
+        if (Number.isFinite(initial) && initial >= 0) el.currentTime = initial;
+      }
+      const detail = type === 'loadedmetadata' ? { width: el.videoWidth, height: el.videoHeight, duration: el.duration }
+        : type === 'timeupdate' ? { currentTime: el.currentTime, duration: el.duration }
+        : type === 'seeked' ? { position: el.currentTime }
+        : type === 'error' ? { errMsg: el.error?.message ?? 'Video playback failed', code: el.error?.code } : {};
+      send(el, type === 'seeked' ? 'seekcomplete' : type, event, detail, false);
+    }, true);
+  }
+  const onFullscreen = (event: any) => {
+    for (const { el, node } of byId.values()) {
+      if (node.type !== 'video') continue;
+      const fullScreen = document.fullscreenElement === el;
+      if (fullScreen === Boolean(el.__rnWeappFullscreen)) continue;
+      el.__rnWeappFullscreen = fullScreen;
+      send(el, 'fullscreenchange', event, { fullScreen }, false);
+    }
+  };
+  document.addEventListener('fullscreenchange', onFullscreen);
 
   return {
     unmount() {
       win?.removeEventListener?.('resize', onResize);
+      document.removeEventListener('fullscreenchange', onFullscreen);
+      for (const { el, node } of byId.values()) {
+        if (node.type !== 'video') continue;
+        if (!el.paused) el.pause();
+        el.removeAttribute('src');
+        if (el.readyState > 0) el.load();
+      }
       observer?.disconnect();
       for (const [type, listener, options] of listeners) container.removeEventListener(type, listener, options);
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) document.removeEventListener(type, endPointer, true);

@@ -4,7 +4,7 @@
 
 | 包 | 微信端映射与已知差距 |
 | --- | --- |
-| `expo` | `registerRootComponent`/`reloadAppAsync` 为空操作，`isRunningInExpoGo()` 为 false。`expo/<subpath>` 导入替换为调用时抛错的桩。 |
+| `expo` | `useEvent`/`useEventListener` 订阅支持的媒体事件并清理监听；`registerRootComponent`/`reloadAppAsync` 为空操作，`isRunningInExpoGo()` 为 false。`expo/<subpath>` 导入替换为调用时抛错的桩。 |
 | `expo-asset` | 已打包资源直接可用。微信网络资源通过 `wx.downloadFile` 下载，`localUri` 指向临时文件，相同 URL 的并发下载共用请求。`useAssets` 返回加载结果或错误，以首次渲染的资源列表为准。浏览器预览沿用资源 URL。 |
 | `expo-constants` | `expoConfig` 来自编译期注入；`statusBarHeight` 读 `wx.getWindowInfo`；其余为静态占位。 |
 | `expo-clipboard` | `getStringAsync`/`setStringAsync` 映射 `wx.getClipboardData`/`wx.setClipboardData`，只支持纯文本，写入仅在原生成功回调后返回 true。`hasStringAsync` 实际读取文本并判断非空，不是无读取的类型检测。HTML、敏感内容保护、图片、类型化 URL、同步写入和监听订阅会报错；不会静默降级或模拟成功。`isPasteButtonAvailable` 为 false，PasteButton 不渲染。Web 预览和缺失 wx API 均报错，真机未验证。 |
@@ -18,6 +18,8 @@
 | `expo-glass-effect` | `GlassView`/`GlassContainer` 透传为普通 `View`，液态玻璃能力查询返回 false。 |
 | `expo-linear-gradient` | 按 start/end 向量计算 CSS 角度，渲染为 `backgroundImage` 渐变。 |
 | `expo-image` | `contentFit` 映射小程序 image mode，事件 reshape；prefetch/缓存清理为占位实现。 |
+| `expo-av` | 旧版 Audio.Sound 基于 InnerAudioContext；Video 基于原生 video。异步播放/暂停/seek 等待真实事件，单位为毫秒；卸载释放上下文并拒绝待处理操作。录音、系统音频策略、后台播放及 Web 音频报错；微信真机未验证。 |
+| `expo-video` | SDK 58 VideoView/createVideoPlayer/useVideoPlayer 使用原生 video，Web 使用 HTML video。时间为秒，metadata 不表示 readyToPlay。每个 player 同时仅一处挂载，微信限定当前 Page 且不跨 segment。PiP、AirPlay、DRM、缓存、音轨枚举、精确缓冲位置和独立音量不可用；微信真机未验证。 |
 | `expo-camera` | 原生 camera 嵌入式预览，不以系统选择器冒充；限定当前 Page 唯一、已就绪且不跨 segment 的相机。相机/麦克风权限读取 scope 与微信 APP 状态。原始拍照需显式 skipProcessing，录像需显式 1–300 秒上限；压缩/旋转裁剪、暂停、扫码、焦距和镜头枚举报错。Web 拒绝相机及权限操作；真机和上下文绑定未验证。 |
 | `expo-image-picker` | `wx.chooseMedia` 系统相册/拍摄选择器，支持图片/视频、相机朝向及显式 3–60 秒视频录制上限；不是嵌入式相机预览。相机权限查询 scope 与微信 APP 系统权限，不固定 granted；相册仅能映射显式 write-only，读权限报错。编辑、Live Photos、EXIF/base64、精确压缩及原生外观选项报错。图片尺寸/格式从 getImageInfo 尽力读取，视频尺寸来自微信；原始文件名未知为 null，未核实单位的视频时长省略。Web 拒绝操作，真机未验证。 |
 | `expo-file-system`、`expo-file-system/legacy` | 新 API（`File`/`Directory`/`Paths`/`FileMode`）与 legacy 函数 API 基于 `wx.getFileSystemManager()`；`File.write` 与旧版 `writeAsStringAsync` 均支持通过 `append: true` 追加内容，也支持 base64 写入。`Paths.document` 和 `Paths.cache` 返回 `Directory`。`Paths` 保留微信虚拟根路径，并归一化 `.` 和 `..`。`Paths.relative` 在同一根路径内返回相对路径，跨根时返回归一化后的目标路径。目录复制与移动会先检查源目录，并拒绝相同路径或互相包含的路径。`File.copy` 与 `File.move` 接受已有的 `Directory`，并在其中沿用源文件名。两者默认保护已有目标文件，传入 `{ overwrite: true }` 时允许底层文件系统替换目标。自动创建父目录时，若路径被文件占用或创建失败，操作会停止并报错。下载遇非 2xx 状态会报错。新 API 在允许覆盖时须显式传入 `idempotent: true`，默认会在写入前再次检查原目标路径。下载目标须为文件。`File.open()` 提供同步与 Promise 版的字节读写，检查读写模式、偏移量及关闭状态。句柄按打开时的路径读写完整文件。无 wx 或文件操作失败时，异步方法返回拒绝的 Promise，同步方法抛错。 |
@@ -62,6 +64,39 @@ try {
 Web 预览明确拒绝所有剪贴板读写，即使存在注入的 wx 也不调用；不会访问浏览器系统剪贴板或使用内存数据冒充成功。缺失对应 wx 方法同样拒绝。应用可用 `alias` 显式接入自己的浏览器适配，或按包关闭 shim。单测与编译后 Node VM 用 fake wx 验证映射、失败及敏感写入阻断，真实微信权限/平台提示/系统剪贴板行为仍 **未验证**；不以模拟数据替代真机验证。
 
 2026-12-03 验收：Node v26.14.0 下 `npm test` 388/388、`npm run typecheck` 通过；真实浏览器预览逐项点击读取、写入、非空检查、敏感写入、HTML、图片、类型化 URL、监听均报告不可用，注入的 wx 调用数为 0，无浏览器异常。构建集成覆盖 shim 关闭和用户 alias 优先。未读写本机真实系统剪贴板。
+
+## 音视频播放
+
+`expo-av` 适配的是旧版（SDK 54 源码）接口，不代表 SDK 58 仍提供此原生包；新视频接口按 SDK 58 `expo-video` 核对。两者单位不同：AV status/position/duration 为毫秒，VideoPlayer 为秒。只接受已解析字符串 URI 或 `{ uri }`；数字 require asset、DRM、请求 headers、持久缓存、媒体元数据/原生 source 处理和强制流格式报错，不绕过域名和平台编码限制。
+
+```tsx
+import { useEvent } from 'expo';
+import { VideoView, useVideoPlayer } from 'expo-video';
+
+const player = useVideoPlayer(videoUri, player => {
+  player.loop = true;
+  player.play();
+});
+const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
+<VideoView player={player} nativeControls style={{ width: 300, height: 180 }} />;
+```
+
+- 微信 VideoView/AV Video 必须位于当前活动 Page、可见且不跨 rn-segment。createVideoContext 只传 video 的唯一 id，不假设 Page 可以作为官方的自定义组件参数。每个 player 同时仅一处挂载；不同 player 可以分别挂载。微信最低基础库 2.12.0（metadata 2.7.0，seekcomplete 2.12.0）；基础库版本及平台由 getAppBaseInfo/getDeviceInfo 或旧版 getSystemInfoSync 实际读取，信息缺失时拒绝。
+- setup 中的 play 在挂载并收到 metadata 后才发出原生命令。metadata 只更新时长/尺寸，**不**生成 playing=true 或 readyToPlay；playing/status 由 play/pause/ended/waiting/error 更新。自动播放可能被平台策略拒绝；HTML play Promise 拒绝也报告错误。
+- 支持 loop、muted、play/pause/replay/seekBy、currentTime 及限定倍速 0.5/0.8/1/1.25/1.5/2；独立音量不具备微信映射（只接受默认 1），不承诺原生音高策略。currentTime getter 在 seek 后仍返回已观察的位置，不以目标位置假冒完成。Android seekcomplete.position 为毫秒、iOS 为秒；未知平台不能可靠换算，拒绝待处理 seek。
+- VideoPlayer `timeUpdateEventInterval` 默认 0，不生成事件；设置正值仅节流真实 timeupdate，不创建计时器冒充媒体进度。微信 progress 的 buffered 是百分比，不能转成已缓冲秒数；bufferedPosition 为 -1，AV 不提供 playableDurationMillis。
+- 支持 statusChange、playingChange、timeUpdate、playToEnd、sourceChange、mutedChange。音轨/字幕/视频轨道枚举与选择、sourceLoad 的轨道列表、playbackRateChange 原生确认、直播时间、缩略图、PiP、AirPlay、后台通知及系统音频策略均报错，不伪造空轨道或已完成事件。
+- useVideoPlayer 负责卸载 release；createVideoPlayer 必须由调用方 release。视图卸载暂停并解除绑定，待处理操作拒绝，迟到旧源或旧宿主事件不会改变新源状态；HTML 先前播放被暂停中断的迟到拒绝不会污染后续播放。无视图时没有等价的预加载或纯音频视频播放，replaceAsync 只更换源、不证明加载完成。可用独立错误边界隔离不支持的 props。
+
+旧版 AV Video 支持 ref 的 getStatusAsync、setStatusAsync 及 play/pause/stop/replay/seek、循环/静音/进度间隔。loadAsync 对已解析 URI 接受默认 downloadFirst 参数，它不触发 Asset 预下载；未解析数字资产和原生 Asset 处理不支持。metadata 到达时才报告加载了源，但不承诺首帧或无缓冲播放。onReadyForDisplay、Expo poster overlay、seek tolerance、音高纠正和底层 setNativeProps 不等价，报错。异步播放/暂停/seek/全屏等待对应真实事件；同时只接受一个操作。ended 仅一次回调带 didJustFinish=true。全屏只报告 DID_PRESENT/DID_DISMISS，不编造 WILL 事件；实际原生 UI 和方向差异未验证。
+
+Audio.Sound 使用一个独立 InnerAudioContext，不偷偷下载资产。字符串或 `{ uri }` 接受默认 downloadFirst；Asset 必须已有真实 localUri，未下载 Asset 只有显式 downloadFirst=false 才直接使用 URI。loadAsync 等待 canplay，播放/暂停/停止/seek 等待对应事件；已观测到目标播放/暂停状态的无 seek 操作可直接返回现有状态，不等待重复事件；读取真实 duration/currentTime/buffered 后转换为毫秒，shouldPlay 为请求意图、isPlaying 为真实事件状态。静音保留单独 volume 并恢复，基础库音频倍速范围与视频不同。unloadAsync 解除监听并 destroy；错误、卸载和替换拒绝旧操作，不能用已返回的命令伪造媒体成功。录音/录音权限、setAudioModeAsync、setIsEnabledAsync、后台模式、耳机路由、ducking、silent-switch 和采样均不可用；不把已废弃的 obeyMuteSwitch 属性冒充 per-instance 音频策略。
+
+Web 视频由当前 mountDom 拥有的 HTML video 播放，不访问注入的 wx；媒体 DOM 事件转换后进入相同状态机，播放策略、资源/编码和 fullscreen 失败保留实际错误。Web 音频明确拒绝，无内存假播放器。原生 video 禁用系统 PiP、后台播放按钮和投屏按钮，避免微信默认启用与 Expo 非等价能力混淆。微信同层渲染始于 2.4.0；原生控件、全屏、遮罩、overflow/z-index、页面切换和音频系统中断均 **未验证**，不能用 Node/浏览器的结果代替真机数据。
+
+公开 RN/wx 导出未增加；shim 使用上游 Expo 包类型，`types/index.d.ts` 无新导出。宿主白名单、所有深度 WXML 和 Web video 映射由防漂移测试覆盖。
+
+2026-12-03 验收：Node v26.14.0 下 `npm test` 522/522、`npm run typecheck`、`npm run test:types` 通过。单测和编译 VM 覆盖真实事件确认、毫秒/秒转换、现代/旧版系统信息、Page/segment 归属、换源/卸载/迟到回调、InnerAudioContext 监听与 destroy，以及 shim 关闭和 alias 优先。实际浏览器使用本地 H.264 视频及支持 Range 的临时服务器，验证播放/暂停、2 秒 seek、静音、1.5 倍速、ended、快速播放后暂停、缺失资源错误及恢复、视图卸载后重新挂载、AV 毫秒状态和全屏进入/退出及重复请求；Web 音频和缓存明确拒绝，注入 wx 调用数为 0，普通计数按钮仍可使用。浏览器仅记录主动请求缺失视频的预期 404，无全局运行时异常。没有使用本机真实麦克风或系统音频策略；微信原生音视频、控件、同层叠层和系统中断仍 **未验证**。
 
 ## 相机与系统媒体选择
 

@@ -8,6 +8,7 @@
 
 - **沿用 RN 代码**：`View`、`Text`、`Image`、`TextInput`、`ScrollView`、`FlatList`、`Animated` 等核心组件和常用 API，见[组件兼容范围](docs/components.md)。
 - **Expo 集成**：常见 Expo / RN 生态包自动替换为小程序实现（[shim 列表](docs/shims.md)），并支持 [Expo Router](docs/expo-router.md) 文件路由。`expo-clipboard` 支持微信纯文本读写；`expo-location` 提供前台权限和定位，需显式配置隐私声明。`expo-image-picker` 映射微信系统拍摄/相册选择器，权限不再固定 granted；`expo-camera` 提供受限嵌入式预览、原始拍照和有时限录像（真机未验证）。非等价能力（如敏感剪贴板保护、后台定位、相册读权限和精确压缩）及这些 API 的 Web 预览会报错。
+- **音视频播放**：旧 `expo-av` 的 `Audio.Sound` 使用 InnerAudioContext，`Video` 与 `expo-video` 的 `VideoView` 使用真实 video 宿主；Web 视频使用 HTML video。状态由媒体事件确认，录音、后台播放、DRM、系统音频策略和 Web 音频不支持，微信真机未验证，见[音视频约束](docs/shims.md#音视频播放)。
 - **微信原生按钮与登录**：`react-native-weapp/wx` 提供 `WeappButton`、`login`、`checkSession`，见[使用指南与验证边界](docs/wx-api-verification.md#weappbutton)；凭据换取须走自己的服务端，Web 不模拟授权，真机授权未验证。
 - **构建期处理**：资源哈希、字体内联、环境变量与常量注入、可选[图片压缩](docs/image-optimization.md)。
 - **浏览器预览**：同一份代码可生成[兼容层 Web 预览](docs/web-preview.md)（并非 React Native Web）。

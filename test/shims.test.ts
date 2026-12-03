@@ -2765,3 +2765,823 @@ test('DateTimePicker translates local time selection and cancellation', async ()
   assert.deepEqual(mountTree((createElement as any)(DateTimePicker, { value, mode: 'datetime' })), []);
   assert.deepEqual(mountTree((createElement as any)(DateTimePicker, { value: new Date(NaN) })), []);
 });
+
+function fakeAudioWx(options: any = {}): any {
+  const native: any = { contexts: [], creates: 0, probes: [], options };
+  native.api = {
+    getAppBaseInfo() { native.probes.push('sdk'); return { SDKVersion: options.sdk ?? '3.0.0' }; },
+    getDeviceInfo() { native.probes.push('device'); return { platform: options.platform ?? 'android', system: options.system ?? 'Android 14' }; },
+    createInnerAudioContext() {
+      native.creates++;
+      const listeners = new Map<string, Set<Function>>();
+      const context: any = {
+        currentTime: 0, duration: 12.5, buffered: 4.25, paused: true,
+        calls: [], writes: [], registered: [], removed: [], destroyed: false,
+        emit(event: string, detail?: any) {
+          if (event === 'Play') context.paused = false;
+          if (['Pause', 'Stop', 'Ended'].includes(event)) context.paused = true;
+          if (event === 'Stop') context.currentTime = 0;
+          for (const listener of [...(listeners.get(event) ?? [])]) listener(detail);
+        },
+        destroy() {
+          context.calls.push(['destroy']);
+          context.destroyed = true;
+          options.destroy?.(context);
+        },
+      };
+      for (const [property, initial] of Object.entries({ src: '', startTime: 0, autoplay: false, loop: false, volume: 1, playbackRate: 1 })) {
+        let value = initial;
+        Object.defineProperty(context, property, {
+          configurable: true,
+          get: () => value,
+          set(next) {
+            context.writes.push([property, next]);
+            value = next;
+            options.write?.(context, property, next);
+          },
+        });
+      }
+      for (const event of ['Canplay', 'Play', 'Pause', 'Stop', 'Ended', 'Waiting', 'Seeking', 'Seeked', 'TimeUpdate', 'Error']) {
+        listeners.set(event, new Set());
+        context[`on${event}`] = (callback) => {
+          context.registered.push([event, callback]);
+          listeners.get(event)!.add(callback);
+          options.on?.(context, event, callback);
+        };
+        context[`off${event}`] = (callback) => {
+          assert.equal(context.destroyed, false, 'listeners are removed before destroy');
+          assert.ok(context.registered.some(([registeredEvent, original]) => registeredEvent === event && original === callback), 'off receives the original callback');
+          context.removed.push([event, callback]);
+          context.calls.push([`off${event}`, callback]);
+          listeners.get(event)!.delete(callback);
+          options.off?.(context, event, callback);
+        };
+      }
+      for (const method of ['play', 'pause', 'stop', 'seek']) context[method] = (...args) => {
+        context.calls.push([method, ...args]);
+        options.command?.(context, method, ...args);
+        return { errMsg: `${method}:ok` }; // A command return is not a playback acknowledgement.
+      };
+      options.setup?.(context);
+      native.contexts.push(context);
+      return context;
+    },
+  };
+  return native;
+}
+
+async function loadAudioSound(Sound: any, native: any, source: any = 'https://example.test/audio.mp3', status: any = {}): Promise<any> {
+  const sound = new Sound();
+  const pending = sound.loadAsync(source, status);
+  native.contexts.at(-1).emit('Canplay');
+  await pending;
+  return sound;
+}
+
+async function audioMicrotasks() {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+test('AV and SDK video root exports preserve legacy enum values without exporting a runtime SDK type', async () => {
+  const av = await import('../src/shims/expo-av.js');
+  const video = await import('../src/shims/expo-video.js');
+  assert.deepEqual(av.ResizeMode, { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'stretch' });
+  assert.deepEqual(av.VideoFullscreenUpdate, { PLAYER_WILL_PRESENT: 0, PLAYER_DID_PRESENT: 1, PLAYER_WILL_DISMISS: 2, PLAYER_DID_DISMISS: 3 });
+  assert.equal(typeof av.Audio.Sound.createAsync, 'function');
+  assert.equal(typeof video.VideoView, 'function');
+  assert.equal('VideoPlayer' in video, false);
+  assert.equal(video.isPictureInPictureSupported(), false);
+});
+
+test('expo-av audio repeated play and pause return actual existing state without duplicate native events', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    const context = native.contexts[0];
+    assert.equal((await sound.pauseAsync()).isPlaying, false);
+    assert.equal(context.calls.length, 0);
+    const play = sound.playAsync();
+    context.emit('Play');
+    await play;
+    assert.equal((await sound.playAsync()).isPlaying, true);
+    assert.deepEqual(context.calls, [['play']]);
+    const pause = sound.pauseAsync();
+    context.emit('Pause');
+    await pause;
+    assert.equal((await sound.pauseAsync()).isPlaying, false);
+    assert.deepEqual(context.calls, [['play'], ['pause']]);
+    await sound.unloadAsync();
+  });
+});
+
+test('expo-av audio accepts a remote URI when the Mini Program has no global URL constructor', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'URL');
+  Object.defineProperty(globalThis, 'URL', { configurable: true, value: undefined });
+  try {
+    const native = fakeAudioWx();
+    await withWx(native.api, async () => {
+      const sound = await loadAudioSound(Sound, native);
+      assert.equal((await sound.getStatusAsync()).isLoaded, true);
+      await sound.unloadAsync();
+    });
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'URL', descriptor);
+    else delete (globalThis as any).URL;
+  }
+});
+
+test('expo-av audio initial status and createAsync wait for actual canplay, not src assignment', async () => {
+  const module = await import('../src/shims/expo-av-audio.js');
+  assert.equal(module.Audio.Sound, module.Sound);
+  assert.equal(module.default, module.Audio);
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = new module.Sound();
+    assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false });
+    await assert.rejects(sound.playAsync(), { code: 'ERR_AV_UNAVAILABLE' });
+    const updates: any[] = [];
+    let settled = false;
+    const pending = module.Sound.createAsync({ uri: 'https://example.test/audio.mp3' }, { shouldPlay: true, positionMillis: 8500 }, (status) => updates.push(status)).then((value) => { settled = true; return value; });
+    const context = native.contexts[0];
+    assert.equal(context.src, 'https://example.test/audio.mp3');
+    assert.equal(context.startTime, 8.5);
+    assert.equal(context.autoplay, true);
+    await audioMicrotasks();
+    assert.equal(settled, false);
+    context.emit('Waiting');
+    context.emit('TimeUpdate');
+    context.emit('Play');
+    await audioMicrotasks();
+    assert.equal(settled, false, 'even play does not substitute for canplay');
+    context.currentTime = 1.234567;
+    context.duration = 42.125;
+    context.buffered = 6.75;
+    context.emit('Canplay');
+    const result = await pending;
+    assert.deepEqual(result.status, {
+      isLoaded: true, uri: context.src, progressUpdateIntervalMillis: 500,
+      positionMillis: 1234.567, durationMillis: 42125, playableDurationMillis: 6750,
+      shouldPlay: true, isPlaying: true, isBuffering: false, rate: 1,
+      shouldCorrectPitch: false, volume: 1, isMuted: false, audioPan: 0, isLooping: false, didJustFinish: false,
+    });
+    assert.deepEqual(updates[0], { isLoaded: false });
+    assert.equal(updates.filter((status) => status.isLoaded).length, 1);
+    await assert.rejects(result.sound.loadAsync('other.mp3'), /already loaded/);
+    await result.sound.unloadAsync();
+  });
+});
+
+test('expo-av audio play pause stop and seek resolve only their matching native events', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    const context = native.contexts[0];
+    for (const [method, event, argument] of [['playAsync', 'Play'], ['pauseAsync', 'Pause'], ['stopAsync', 'Stop'], ['setPositionAsync', 'Seeked', 7250]] as const) {
+      let settled = false;
+      const pending = sound[method](argument).then((status) => { settled = true; return status; });
+      await audioMicrotasks();
+      assert.equal(settled, false, `${method} must not resolve on command return`);
+      const before = await sound.getStatusAsync();
+      if (method === 'playAsync') { assert.equal(before.shouldPlay, true); assert.equal(before.isPlaying, false); }
+      if (method === 'pauseAsync') { assert.equal(before.shouldPlay, false); assert.equal(before.isPlaying, true); }
+      for (const unrelated of ['Canplay', 'Waiting', 'Seeking', 'TimeUpdate']) context.emit(unrelated);
+      await audioMicrotasks();
+      assert.equal(settled, false);
+      if (method === 'setPositionAsync') {
+        assert.deepEqual(context.calls.at(-1), ['seek', 7.25]);
+        context.currentTime = 6.875; // Native achieved position, not requested position.
+      }
+      context.emit(event);
+      const status = await pending;
+      if (event === 'Seeked') assert.equal(status.positionMillis, 6875);
+      else assert.equal(status.isPlaying, event === 'Play');
+      if (event === 'Stop') assert.equal(status.positionMillis, 0);
+      assert.equal(status.didJustFinish, false);
+    }
+    assert.deepEqual(context.calls.filter(([method]) => ['play', 'pause', 'stop', 'seek'].includes(method)), [['play'], ['pause'], ['stop'], ['seek', 7.25]]);
+    await sound.unloadAsync();
+  });
+});
+
+test('expo-av audio status uses native waiting/time/ended state and finish is callback-only once', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    const context = native.contexts[0];
+    const updates: any[] = [];
+    sound.setOnPlaybackStatusUpdate((status) => updates.push(status));
+    const playing = sound.playAsync();
+    context.emit('Play');
+    await playing;
+    context.emit('Waiting');
+    assert.equal(updates.at(-1).isBuffering, true);
+    assert.equal((await sound.getStatusAsync()).shouldPlay, true);
+    context.emit('Canplay');
+    assert.equal(updates.at(-1).isBuffering, false);
+    context.duration = NaN;
+    context.buffered = undefined;
+    context.currentTime = 3.000001;
+    context.emit('TimeUpdate');
+    assert.equal(updates.at(-1).positionMillis, 3000.001);
+    assert.equal('durationMillis' in updates.at(-1), false);
+    assert.equal('playableDurationMillis' in updates.at(-1), false);
+    context.emit('Ended');
+    assert.equal(updates.at(-1).didJustFinish, true);
+    assert.equal(updates.at(-1).isPlaying, false);
+    assert.equal(updates.at(-1).shouldPlay, true, 'intent is not replaced with ended state');
+    assert.equal((await sound.getStatusAsync()).didJustFinish, false);
+    context.emit('Canplay');
+    assert.equal(updates.filter((status) => status.didJustFinish).length, 1);
+    sound.setOnPlaybackStatusUpdate(null);
+    assert.throws(() => sound.setOnPlaybackStatusUpdate(42), TypeError);
+    await sound.unloadAsync();
+  });
+});
+
+test('expo-av audio serializes multi-step status within one command and rejects overlaps', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    const context = native.contexts[0];
+    let settled = false;
+    const pending = sound.setStatusAsync({ positionMillis: 2400, shouldPlay: true, volume: 0.6 }).then((status) => { settled = true; return status; });
+    assert.deepEqual(context.calls.at(-1), ['seek', 2.4]);
+    const writes = context.writes.length;
+    for (const operation of [() => sound.playAsync(), () => sound.pauseAsync(), () => sound.setPositionAsync(100), () => sound.setVolumeAsync(0.2), () => sound.setStatusAsync({})]) {
+      await assert.rejects(operation(), (error: any) => error.code === 'ERR_AV_UNAVAILABLE' && /overlapping/.test(error.message));
+    }
+    assert.equal(context.writes.length, writes);
+    context.emit('Play');
+    await audioMicrotasks();
+    assert.equal(settled, false);
+    assert.equal(context.calls.some(([method]) => method === 'play'), false);
+    context.currentTime = 2.25;
+    context.emit('Seeked');
+    await audioMicrotasks();
+    assert.deepEqual(context.calls.at(-1), ['play']);
+    assert.equal(settled, false, 'the earlier play event cannot complete a later play command');
+    context.emit('Seeked');
+    await audioMicrotasks();
+    assert.equal(settled, false);
+    context.emit('Play');
+    const status = await pending;
+    assert.equal(status.positionMillis, 2250);
+    assert.equal(status.volume, 0.6);
+    await sound.unloadAsync();
+  });
+});
+
+test('expo-av audio replay and playFromPosition wait for seeked then play', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    const context = native.contexts[0];
+    await assert.rejects(sound.replayAsync({ positionMillis: 10 }), RangeError);
+    await assert.rejects(sound.replayAsync({ shouldPlay: 'wrong' }), TypeError);
+    assert.equal(context.calls.length, 0);
+    for (const [operation, seconds] of [[() => sound.replayAsync({ shouldPlay: false }), 0], [() => sound.playFromPositionAsync(1750), 1.75]] as const) {
+      const pending = operation();
+      assert.deepEqual(context.calls.at(-1), ['seek', seconds]);
+      context.currentTime = seconds;
+      context.emit('Seeked');
+      await audioMicrotasks();
+      assert.deepEqual(context.calls.at(-1), ['play']);
+      context.emit('Play');
+      assert.equal((await pending).shouldPlay, true);
+    }
+    await assert.rejects(sound.setPositionAsync(0, { toleranceMillisBefore: 0 }), { code: 'ERR_AV_UNAVAILABLE' });
+    await assert.rejects(sound.playFromPositionAsync(0, { toleranceMillisAfter: 0 }), { code: 'ERR_AV_UNAVAILABLE' });
+    await sound.unloadAsync();
+  });
+});
+
+test('expo-av audio muted volume is separate from the native zero and restores the latest volume', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native, 'assets/audio.mp3', { volume: 0.7 });
+    const context = native.contexts[0];
+    assert.equal((await sound.setIsMutedAsync(true)).volume, 0.7);
+    assert.equal(context.volume, 0);
+    const changed = await sound.setVolumeAsync(0.3);
+    assert.equal(changed.volume, 0.3);
+    assert.equal(changed.isMuted, true);
+    assert.equal(context.volume, 0);
+    assert.equal((await sound.setIsMutedAsync(false)).volume, 0.3);
+    assert.equal(context.volume, 0.3);
+    assert.equal((await sound.setStatusAsync({ volume: 0.8, isMuted: true })).volume, 0.8);
+    assert.equal(context.volume, 0);
+    assert.equal((await sound.setIsMutedAsync(false)).volume, 0.8);
+    assert.equal((await sound.setVolumeAsync(0)).isMuted, false, 'zero volume is not a mute request');
+    assert.equal((await sound.setIsLoopingAsync(true)).isLooping, true);
+    assert.equal(context.loop, true);
+    assert.equal(context.writes.some(([name]) => name === 'obeyMuteSwitch'), false);
+    await sound.unloadAsync();
+    const muted = await loadAudioSound(Sound, native, 'audio.mp3', { volume: 0.4, isMuted: true });
+    assert.equal((await muted.getStatusAsync()).volume, 0.4);
+    assert.equal(native.contexts[1].volume, 0);
+    assert.equal((await muted.setIsMutedAsync(false)).volume, 0.4);
+    await muted.unloadAsync();
+  });
+});
+
+test('expo-av audio validates full status and finite boundaries before any native side effects', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    const context = native.contexts[0];
+    const writes = context.writes.length;
+    for (const status of [null, [], 42, { volume: 0.2, positionMillis: NaN }, { volume: 0.2, shouldPlay: 'true' }, { isMuted: 1 }, { isLooping: 'false' }, { shouldCorrectPitch: 0 }]) {
+      await assert.rejects(sound.setStatusAsync(status), TypeError);
+    }
+    for (const key of ['positionMillis', 'progressUpdateIntervalMillis', 'volume', 'rate']) {
+      for (const value of [NaN, Infinity, -Infinity, '1', null]) await assert.rejects(sound.setStatusAsync({ [key]: value }), TypeError);
+      await assert.rejects(sound.setStatusAsync({ [key]: -1 }), RangeError);
+    }
+    for (const [key, value] of [['volume', 1.01], ['rate', 0], ['rate', 2.01], ['rate', 0.49]]) await assert.rejects(sound.setStatusAsync({ [key]: value }), RangeError);
+    for (const key of ['audioPan', 'pitchCorrectionQuality', 'androidImplementation', 'seekMillisToleranceBefore', 'seekMillisToleranceAfter', 'playsInSilentModeIOS', 'obeyMuteSwitch', 'drm', 'unknown']) {
+      await assert.rejects(sound.setStatusAsync({ volume: 0.2, [key]: undefined }), { code: 'ERR_AV_UNAVAILABLE' });
+    }
+    await assert.rejects(sound.setStatusAsync({ volume: 0.2, shouldCorrectPitch: true }), { code: 'ERR_AV_UNAVAILABLE' });
+    await assert.rejects(sound.setVolumeAsync(0.2, 0), { code: 'ERR_AV_UNAVAILABLE' });
+    await assert.rejects(sound.setRateAsync(1, false, 'medium'), { code: 'ERR_AV_UNAVAILABLE' });
+    assert.equal(context.writes.length, writes);
+    assert.equal(context.calls.length, 0);
+    assert.equal((await sound.getStatusAsync()).shouldPlay, false);
+    delete context.seek;
+    await assert.rejects(sound.setStatusAsync({ positionMillis: 100, volume: 0.2 }), { code: 'ERR_AV_UNAVAILABLE' });
+    assert.equal(context.writes.length, writes);
+    await sound.unloadAsync();
+  });
+  const untouched = fakeAudioWx();
+  await withWx(untouched.api, async () => {
+    await assert.rejects(new Sound().loadAsync('audio.mp3', { volume: Infinity }), TypeError);
+    await assert.rejects(new Sound().loadAsync('audio.mp3', { audioPan: 0 } as any), { code: 'ERR_AV_UNAVAILABLE' });
+    assert.equal(untouched.creates, 0);
+  });
+});
+
+test('expo-av audio rate requires actual SDK 2.11 and Android 6 or iOS capabilities', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  for (const options of [
+    { sdk: '2.10.99' }, { sdk: 'invalid' }, { sdk: 3 }, { system: 'Android 5.1' },
+    { system: 'Android unknown' }, { system: 'iOS 18' }, { platform: 'devtools' },
+    { platform: 'unknown' }, { setup(context) { delete context.playbackRate; } },
+  ]) {
+    const native = fakeAudioWx(options);
+    await withWx(native.api, async () => {
+      const sound = await loadAudioSound(Sound, native);
+      const context = native.contexts[0];
+      const writes = context.writes.length;
+      await assert.rejects(sound.setStatusAsync({ volume: 0.2, rate: 1.5 }), { code: 'ERR_AV_UNAVAILABLE' });
+      assert.equal(context.writes.length, writes);
+      await sound.unloadAsync();
+    });
+  }
+  for (const options of [{ sdk: '2.11.0', system: 'Android 6' }, { platform: 'ios', system: 'iOS 18' }]) {
+    const native = fakeAudioWx(options);
+    await withWx(native.api, async () => {
+      const sound = await loadAudioSound(Sound, native, 'audio.mp3', { rate: 0.5 });
+      assert.equal((await sound.getStatusAsync()).rate, 0.5);
+      assert.equal((await sound.setRateAsync(2, false)).rate, 2);
+      assert.equal(native.contexts[0].playbackRate, 2);
+      await sound.unloadAsync();
+    });
+  }
+  const absent = fakeAudioWx();
+  delete absent.api.getAppBaseInfo;
+  delete absent.api.getDeviceInfo;
+  await withWx(absent.api, async () => {
+    await assert.rejects(new Sound().loadAsync('audio.mp3', { rate: 1 }), { code: 'ERR_AV_UNAVAILABLE' });
+    assert.equal(absent.creates, 0);
+    absent.api.getSystemInfoSync = () => ({ SDKVersion: '2.11.0', platform: 'android', system: 'Android 6.0' });
+    const sound = await loadAudioSound(Sound, absent, 'audio.mp3', { rate: 1.5 });
+    assert.equal((await sound.getStatusAsync()).rate, 1.5);
+    await sound.unloadAsync();
+  });
+});
+
+test('expo-av audio sources require real validated URI assets and reject headers DRM and unresolved downloads', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const { Asset } = await import('../src/shims/expo-asset.js');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    for (const source of [42, NaN, { uri: 'audio.mp3', headers: {} }, { uri: 'audio.mp3', drm: false }, { uri: 'audio.mp3', overrideFileExtensionAndroid: 'mp3' }, { uri: 'https://example.test/audio.mp3', localUri: null }, { uri: 'audio.mp3', localUri: 'https://example.test/fake-local.mp3' }, 'data:audio/mp3;base64,eA==', 'blob:audio', 'javascript:alert(1)']) {
+      await assert.rejects(new Sound().loadAsync(source as any), { code: 'ERR_AV_UNAVAILABLE' });
+    }
+    for (const source of [null, undefined, [], {}, { uri: 42 }, '', '  audio.mp3', 'audio.mp3\n', 'https://', 'https:example.test/audio.mp3', 'https://user:password@example.test/a.mp3', { uri: 'audio.mp3', localUri: '' }, 'wxfile://']) {
+      await assert.rejects(new Sound().loadAsync(source as any), TypeError);
+    }
+    await assert.rejects(new Sound().loadAsync('audio.mp3', {}, 'true' as any), TypeError);
+    assert.equal(native.creates, 0);
+    const asset = Asset.fromURI('https://example.test/audio.mp3');
+    asset.localUri = 'wxfile://tmp/actual.mp3';
+    asset.downloaded = true;
+    for (const [source, expected, downloadFirst] of [
+      ['assets/audio.mp3', 'assets/audio.mp3', true],
+      [{ uri: '/audio.mp3' }, '/audio.mp3', true],
+      [{ uri: 'https://example.test/audio.mp3', localUri: 'http://tmp/actual.mp3' }, 'http://tmp/actual.mp3', true],
+      [asset, 'wxfile://tmp/actual.mp3', true],
+      [{ uri: 'https://example.test/audio.mp3', localUri: null }, 'https://example.test/audio.mp3', false],
+    ]) {
+      const sound = new Sound();
+      const pending = sound.loadAsync(source as any, {}, downloadFirst as boolean);
+      const context = native.contexts.at(-1);
+      assert.equal(context.src, expected);
+      context.emit('Canplay');
+      assert.equal((await pending as any).uri, expected);
+      await sound.unloadAsync();
+    }
+  });
+});
+
+test('expo-av audio unload cancels pending load and native commands, removes exact listeners and ignores stale generations', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const native = fakeAudioWx({
+    off(_context, event, callback) { callback(event === 'Error' ? { errMsg: 'stale off error' } : undefined); },
+    destroy(context) { for (const [event, callback] of context.registered) callback(event === 'Error' ? { errMsg: 'stale destroy error' } : undefined); },
+  });
+  await withWx(native.api, async () => {
+    const sound = new Sound();
+    const updates: any[] = [];
+    sound.setOnPlaybackStatusUpdate((status) => updates.push(status));
+    const loading = sound.loadAsync('first.mp3');
+    const canceledLoad = assert.rejects(loading, (error: any) => error.code === 'ERR_AV_UNAVAILABLE' && /canceled/.test(error.message));
+    const first = native.contexts[0];
+    const stale = [...first.registered];
+    await sound.unloadAsync();
+    await canceledLoad;
+    assert.equal(first.removed.length, first.registered.length);
+    assert.equal(first.calls.at(-1)[0], 'destroy');
+    assert.equal(updates.some((status) => status.error), false, 'cleanup callbacks are invalid before off is called');
+    assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false });
+    const reloading = sound.loadAsync('second.mp3');
+    const second = native.contexts[1];
+    for (const [event, callback] of stale) callback(event === 'Error' ? { errMsg: 'old generation' } : undefined);
+    assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false });
+    second.emit('Canplay');
+    await reloading;
+    for (const method of ['playAsync', 'pauseAsync', 'stopAsync', 'setPositionAsync']) {
+      if (method === 'pauseAsync') native.contexts.at(-1).emit('Play');
+      const pending = sound[method](1000);
+      const canceled = assert.rejects(pending, { code: 'ERR_AV_UNAVAILABLE' });
+      const context = native.contexts.at(-1);
+      await sound.unloadAsync();
+      await canceled;
+      assert.equal(context.destroyed, true);
+      const load = sound.loadAsync('replacement.mp3');
+      native.contexts.at(-1).emit('Canplay');
+      await load;
+      for (const [event, callback] of context.registered) callback(event === 'Error' ? { errMsg: 'late error' } : undefined);
+      const status = await sound.getStatusAsync();
+      assert.equal(status.isLoaded, true);
+      assert.equal(status.isPlaying, false);
+      assert.equal(status.didJustFinish, false);
+    }
+    await sound.unloadAsync();
+    await sound.unloadAsync();
+    assert.equal(native.contexts.at(-1).calls.filter(([method]) => method === 'destroy').length, 1);
+  });
+});
+
+test('expo-av audio unload after seeked cancels composite continuation before a later play', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    const context = native.contexts[0];
+    const pending = sound.setStatusAsync({ positionMillis: 0, shouldPlay: true });
+    const canceled = assert.rejects(pending, { code: 'ERR_AV_UNAVAILABLE' });
+    context.emit('Seeked');
+    await sound.unloadAsync();
+    await canceled;
+    assert.equal(context.calls.some(([method]) => method === 'play'), false);
+    const load = sound.loadAsync('new.mp3');
+    native.contexts[1].emit('Canplay');
+    assert.equal((await load as any).shouldPlay, false);
+    await sound.unloadAsync();
+  });
+});
+
+test('expo-av audio native source and playback errors preserve identity, report fatal status and destroy', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  for (const duringLoad of [true, false]) {
+    const native = fakeAudioWx();
+    await withWx(native.api, async () => {
+      const sound = new Sound();
+      const updates: any[] = [];
+      sound.setOnPlaybackStatusUpdate((status) => updates.push(status));
+      let pending = sound.loadAsync('audio.mp3');
+      const context = native.contexts[0];
+      if (!duringLoad) { context.emit('Canplay'); await pending; pending = sound.playAsync(); }
+      const failure = { errCode: 10003, errMsg: 'real native decode failure' };
+      const rejected = assert.rejects(pending, (error) => error === failure);
+      context.emit('Error', failure);
+      await rejected;
+      assert.equal(context.destroyed, true);
+      assert.equal(context.removed.length, 10);
+      assert.deepEqual(updates.at(-1), { isLoaded: false, error: failure.errMsg });
+      assert.equal(updates.filter((status) => status.error).length, 1);
+      assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false }, 'the legacy fatal error is delivered once, not replayed');
+      const reload = sound.loadAsync('retry.mp3');
+      native.contexts[1].emit('Canplay');
+      assert.equal((await reload).isLoaded, true);
+      await sound.unloadAsync();
+    });
+  }
+  const failure = new Error('fatal while idle');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    let errorStatus: any;
+    sound.setOnPlaybackStatusUpdate((status) => { if (!status.isLoaded && status.error) errorStatus = status; });
+    native.contexts[0].emit('Error', failure);
+    assert.deepEqual(errorStatus, { isLoaded: false, error: failure.message });
+    assert.equal(native.contexts[0].destroyed, true);
+  });
+});
+
+test('expo-av audio synchronous source command and registration throws retain identity and release the context', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const failure = new Error('native threw');
+  for (const options of [
+    { write(_context, property) { if (property === 'src') throw failure; } },
+    { write(context, property) { if (property === 'src') context.emit('Error', failure); } },
+    { on(_context, event) { if (event === 'Play') throw failure; } },
+    { setup(context) { context.destroy = () => { context.destroyed = true; throw new Error('secondary cleanup failure'); }; }, write(_context, property) { if (property === 'src') throw failure; } },
+  ]) {
+    const native = fakeAudioWx(options);
+    await withWx(native.api, async () => {
+      await assert.rejects(new Sound().loadAsync('audio.mp3'), (error) => error === failure);
+      assert.equal(native.contexts[0].destroyed, true);
+      assert.equal(native.contexts[0].removed.length, native.contexts[0].registered.length);
+    });
+  }
+  for (const method of ['playAsync', 'pauseAsync', 'stopAsync', 'setPositionAsync']) {
+    const native = fakeAudioWx({ command() { throw failure; } });
+    await withWx(native.api, async () => {
+      const sound = await loadAudioSound(Sound, native);
+      if (method === 'pauseAsync') native.contexts[0].emit('Play');
+      await assert.rejects(sound[method](1000), (error) => error === failure);
+      assert.equal(native.contexts[0].destroyed, true);
+      assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false });
+    });
+  }
+});
+
+test('expo-av audio unload continues off cleanup after throws and preserves the first cleanup failure', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const failure = { errMsg: 'offPlay failed' };
+  const native = fakeAudioWx({
+    off(_context, event, callback) { callback(); if (event === 'Play') throw failure; },
+    destroy() { throw new Error('destroy failed too'); },
+  });
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    const pending = sound.playAsync();
+    const canceled = assert.rejects(pending, { code: 'ERR_AV_UNAVAILABLE' });
+    await assert.rejects(sound.unloadAsync(), (error) => error === failure);
+    await canceled;
+    assert.equal(native.contexts[0].removed.length, 10);
+    assert.equal(native.contexts[0].destroyed, true);
+    assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false });
+    await sound.unloadAsync();
+  });
+});
+
+test('expo-av audio progress intervals only throttle native time events and never fabricate updates', async (t) => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  let now = 1000;
+  const previousNow = Date.now;
+  Date.now = () => now;
+  t.after(() => { Date.now = previousNow; });
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    const context = native.contexts[0];
+    const updates: any[] = [];
+    sound.setOnPlaybackStatusUpdate((status) => updates.push(status));
+    await sound.setProgressUpdateIntervalAsync(200);
+    updates.length = 0;
+    context.currentTime = 1;
+    context.emit('TimeUpdate');
+    now += 100;
+    context.currentTime = 2;
+    context.emit('TimeUpdate');
+    assert.equal(updates.length, 1);
+    assert.equal((await sound.getStatusAsync()).positionMillis, 2000, 'queries read fresh native state even when progress is throttled');
+    updates.length = 0;
+    now += 100;
+    context.emit('TimeUpdate');
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0].positionMillis, 2000);
+    now += 100000;
+    await audioMicrotasks();
+    assert.equal(updates.length, 1, 'elapsed wall time creates no event or synthesized position');
+    context.emit('Waiting');
+    context.emit('Canplay');
+    context.emit('Ended');
+    assert.equal(updates.filter((status) => status.didJustFinish).length, 1, 'finish is never throttled');
+    await sound.setProgressUpdateIntervalAsync(0);
+    updates.length = 0;
+    context.emit('TimeUpdate');
+    context.emit('TimeUpdate');
+    assert.equal(updates.length, 2);
+    await sound.unloadAsync();
+  });
+});
+
+test('expo-av audio missing native contexts properties and every event capability fail closed', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  for (const api of [undefined, {}, { createInnerAudioContext: true }, { createInnerAudioContext: () => undefined }, { createInnerAudioContext: () => 42 }]) {
+    await withWx(api, async () => { await assert.rejects(new Sound().loadAsync('audio.mp3'), { code: 'ERR_AV_UNAVAILABLE' }); });
+  }
+  for (const missing of ['play', 'pause', 'stop', 'seek', 'volume', 'loop', 'autoplay', 'startTime', ...['Canplay', 'Play', 'Pause', 'Stop', 'Ended', 'Waiting', 'Seeking', 'Seeked', 'TimeUpdate', 'Error'].flatMap((event) => [`on${event}`, `off${event}`])]) {
+    const native = fakeAudioWx({ setup(context) { delete context[missing]; } });
+    await withWx(native.api, async () => {
+      await assert.rejects(new Sound().loadAsync('audio.mp3'), { code: 'ERR_AV_UNAVAILABLE' });
+      assert.equal(native.contexts[0].destroyed, true, missing);
+      assert.equal(native.contexts[0].writes.length, 0, missing);
+    });
+  }
+  const malformed = fakeAudioWx();
+  await withWx(malformed.api, async () => {
+    const sound = new Sound();
+    const pending = sound.loadAsync('audio.mp3');
+    const rejected = assert.rejects(pending, { code: 'ERR_AV_UNAVAILABLE' });
+    malformed.contexts[0].currentTime = NaN;
+    malformed.contexts[0].emit('Canplay');
+    await rejected;
+    assert.equal(malformed.contexts[0].destroyed, true);
+  });
+});
+
+test('expo-av audio Web compile guard precedes injected wx even with a false runtime flag', async (t) => {
+  const { rolldown } = await import('rolldown');
+  const bundle = await rolldown({
+    input: new URL('../src/shims/expo-av-audio.ts', import.meta.url).pathname,
+    transform: { define: { __RN_WEAPP_WEB__: 'true' } },
+  });
+  let web: any;
+  try {
+    const { output } = await bundle.generate({ format: 'cjs', exports: 'named' });
+    const module = { exports: {} };
+    new Function('module', 'exports', output[0].code)(module, module.exports);
+    web = module.exports;
+  } finally { await bundle.close(); }
+  const previousWeb = Object.getOwnPropertyDescriptor(globalThis, '__RN_WEAPP_WEB__');
+  Object.defineProperty(globalThis, '__RN_WEAPP_WEB__', { configurable: true, writable: true, value: false });
+  t.after(() => {
+    if (previousWeb) Object.defineProperty(globalThis, '__RN_WEAPP_WEB__', previousWeb);
+    else delete (globalThis as any).__RN_WEAPP_WEB__;
+  });
+  let accesses = 0;
+  await withWx(new Proxy({}, { get() { accesses++; throw new Error('Web must never touch wx'); } }), async () => {
+    const sound = new web.Sound();
+    for (const operation of [() => sound.loadAsync('audio.mp3'), () => sound.playAsync(), () => sound.setStatusAsync({ volume: 0.5 }), () => web.Sound.createAsync('audio.mp3')]) {
+      await assert.rejects(operation(), (error: any) => error.code === 'ERR_AV_UNAVAILABLE' && /Web preview/.test(error.message));
+    }
+    assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false });
+    await sound.unloadAsync();
+    assert.equal(accesses, 0);
+  });
+});
+
+test('expo-av audio runtime Web guard and unsupported recording policy permissions samples fail closed without wx access', async (t) => {
+  const audio = await import('../src/shims/expo-av-audio.js');
+  assert.equal(audio.InterruptionModeIOS.MixWithOthers, 0);
+  assert.equal(audio.InterruptionModeIOS.DoNotMix, 1);
+  assert.equal(audio.InterruptionModeIOS.DuckOthers, 2);
+  assert.equal(audio.InterruptionModeAndroid.DoNotMix, 1);
+  assert.equal(audio.InterruptionModeAndroid.DuckOthers, 2);
+  assert.equal('PitchCorrectionQuality' in audio, false, 'native dynamic pitch constants are not invented');
+  const previousWeb = Object.getOwnPropertyDescriptor(globalThis, '__RN_WEAPP_WEB__');
+  t.after(() => {
+    if (previousWeb) Object.defineProperty(globalThis, '__RN_WEAPP_WEB__', previousWeb);
+    else delete (globalThis as any).__RN_WEAPP_WEB__;
+  });
+  let accesses = 0;
+  await withWx(new Proxy({}, { get() { accesses++; throw new Error('unsupported APIs must not read wx'); } }), async () => {
+    const sound = new audio.Sound();
+    assert.throws(() => new audio.Recording(), { code: 'ERR_AV_UNAVAILABLE' });
+    assert.throws(() => sound.setOnAudioSampleReceived(() => {}), { code: 'ERR_AV_UNAVAILABLE' });
+    assert.throws(() => sound.setOnMetadataUpdate(() => {}), { code: 'ERR_AV_UNAVAILABLE' });
+    assert.throws(() => audio.usePermissions(), { code: 'ERR_AV_UNAVAILABLE' });
+    for (const operation of [audio.getPermissionsAsync, audio.requestPermissionsAsync, () => audio.Recording.createAsync(), () => audio.setAudioModeAsync({}), () => audio.setAudioModeAsync({ playsInSilentModeIOS: true }), () => audio.setAudioModeAsync({ playThroughEarpieceAndroid: false }), () => audio.setIsEnabledAsync(true), () => audio.setIsEnabledAsync(false)]) {
+      await assert.rejects(operation(), { code: 'ERR_AV_UNAVAILABLE' });
+    }
+    Object.defineProperty(globalThis, '__RN_WEAPP_WEB__', { configurable: true, writable: true, value: true });
+    await assert.rejects(sound.loadAsync('audio.mp3'), /Web preview/);
+    assert.equal(accesses, 0);
+  });
+});
+
+test('expo-av audio native errors between acknowledgement and continuation retain identity', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const failure = { errCode: 10004, errMsg: 'native error after acknowledgement' };
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = await loadAudioSound(Sound, native);
+    const context = native.contexts[0];
+    const pending = sound.setStatusAsync({ positionMillis: 0, shouldPlay: true });
+    const rejected = assert.rejects(pending, (error) => error === failure);
+    context.emit('Seeked');
+    context.emit('Error', failure);
+    await rejected;
+    assert.equal(context.calls.some(([method]) => method === 'play'), false);
+    assert.equal(context.destroyed, true);
+  });
+  const synchronous = fakeAudioWx({
+    write(context, property) { if (property === 'src') context.emit('Canplay'); },
+    command(context, method) {
+      const event = { play: 'Play', pause: 'Pause', stop: 'Stop', seek: 'Seeked' }[method];
+      context.emit(event);
+      if (method === 'play') throw failure;
+    },
+  });
+  await withWx(synchronous.api, async () => {
+    const sound = new Sound();
+    assert.equal((await sound.loadAsync('audio.mp3')).isLoaded, true, 'a real synchronous event is still a valid load acknowledgement');
+    await assert.rejects(sound.playAsync(), (error) => error === failure);
+    assert.equal(synchronous.contexts[0].destroyed, true);
+  });
+});
+
+test('expo-av audio owns the creating wx capability checks even if global wx changes', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const old = fakeAudioWx({ sdk: '2.10.0' });
+  const modern = fakeAudioWx();
+  await withWx(old.api, async () => {
+    const sound = await loadAudioSound(Sound, old);
+    globalThis.wx = modern.api;
+    await assert.rejects(sound.setRateAsync(1.5), { code: 'ERR_AV_UNAVAILABLE' });
+    const playing = sound.playAsync();
+    old.contexts[0].emit('Play');
+    assert.equal((await playing).isPlaying, true);
+    assert.equal(modern.creates, 0);
+    await sound.unloadAsync();
+  });
+  await withWx(modern.api, async () => {
+    const sound = await loadAudioSound(Sound, modern);
+    globalThis.wx = old.api;
+    assert.equal((await sound.setRateAsync(1.5)).rate, 1.5);
+    await sound.unloadAsync();
+  });
+});
+
+test('expo-av audio ignored native property writes fail closed instead of reporting requested values', async () => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  for (const [property, operation] of [
+    ['volume', (sound) => sound.setVolumeAsync(0.5)],
+    ['volume', (sound) => sound.setIsMutedAsync(true)],
+    ['loop', (sound) => sound.setIsLoopingAsync(true)],
+    ['playbackRate', (sound) => sound.setRateAsync(1.5)],
+  ] as const) {
+    const native = fakeAudioWx();
+    await withWx(native.api, async () => {
+      const sound = await loadAudioSound(Sound, native);
+      const context = native.contexts[0];
+      const previous = context[property];
+      Object.defineProperty(context, property, { configurable: true, get: () => previous, set() {} });
+      await assert.rejects(operation(sound), { code: 'ERR_AV_UNAVAILABLE' });
+      assert.equal(context.destroyed, true);
+      assert.deepEqual(await sound.getStatusAsync(), { isLoaded: false });
+    });
+  }
+});
+
+test('expo-av audio throwing consumer callbacks cannot prevent acknowledgements or cleanup', async (t) => {
+  const { Sound } = await import('../src/shims/expo-av-audio.js');
+  const previousError = console.error;
+  const logged: any[] = [];
+  console.error = (...args) => { logged.push(args); };
+  t.after(() => { console.error = previousError; });
+  const failure = new Error('consumer callback threw');
+  const native = fakeAudioWx();
+  await withWx(native.api, async () => {
+    const sound = new Sound();
+    sound.setOnPlaybackStatusUpdate(() => { throw failure; });
+    const loading = sound.loadAsync('audio.mp3');
+    const context = native.contexts[0];
+    context.emit('Canplay');
+    assert.equal((await loading).isLoaded, true);
+    const playing = sound.playAsync();
+    context.emit('Play');
+    const status = await playing;
+    assert.ok(status.isLoaded);
+    assert.equal(status.isPlaying, true);
+    await sound.unloadAsync();
+    assert.equal(context.destroyed, true);
+    assert.ok(logged.length >= 3);
+    assert.ok(logged.every((args) => args[1] === failure));
+  });
+});

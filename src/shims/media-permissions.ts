@@ -4,7 +4,7 @@ export type MediaPermission = { status: 'granted' | 'denied' | 'undetermined'; g
 
 export function mediaUnavailable(pkg: string, method: string, reason: string): Error {
   const error = new Error(`[react-native-weapp] ${pkg}.${method} is unavailable: ${reason}`);
-  (error as any).code = pkg === 'expo-camera' ? 'ERR_CAMERA_UNAVAILABLE' : 'ERR_IMAGE_PICKER_UNAVAILABLE';
+  (error as any).code = ({ 'expo-camera': 'ERR_CAMERA_UNAVAILABLE', 'expo-image-picker': 'ERR_IMAGE_PICKER_UNAVAILABLE', 'expo-video': 'ERR_VIDEO_UNAVAILABLE', 'expo-av': 'ERR_AV_UNAVAILABLE' } as Record<string, string>)[pkg];
   return error;
 }
 

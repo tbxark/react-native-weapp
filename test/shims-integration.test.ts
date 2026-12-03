@@ -1081,3 +1081,171 @@ test('expo-file-system legacy subpath uses the WeChat file system shim', { timeo
   assert.equal(files.get('wxfile://usr/example.txt'), 'saved');
   assert.match(JSON.stringify(change), /saved/);
 });
+
+test('compiled AV and SDK Video surfaces preserve native event state and Web isolation', { timeout: 15000 }, async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `
+      import { useEffect, useRef, useState } from 'react';
+      import { View, Text, Button } from 'react-native';
+      import { useEvent } from 'expo';
+      import { Video, Audio, ResizeMode, VideoFullscreenUpdate } from 'expo-av';
+      import { VideoView, useVideoPlayer, isPictureInPictureSupported } from 'expo-video';
+      export default function App() {
+        const player = useVideoPlayer('https://example.test/video.mp4', player => { player.loop = true; player.play(); });
+        const playing = useEvent(player, 'playingChange', { isPlaying: player.playing });
+        const legacy = useRef(null);
+        const [count, setCount] = useState(0);
+        useEffect(() => {
+          const probe = typeof getApp === 'function' ? getApp() : globalThis.__VIDEO_TEST__;
+          Object.assign(probe, { player, legacy: legacy.current, Sound: Audio.Sound, ResizeMode, VideoFullscreenUpdate, isPictureInPictureSupported });
+          probe.onMounted?.();
+        }, []);
+        return <View>
+          <VideoView player={player} testID="sdk-video" style={{ width: 240, height: 140 }} />
+          <Text testID="playing">{String(playing.isPlaying)}</Text>
+          <Video ref={legacy} source={{ uri: 'https://example.test/legacy.mp4' }} testID="legacy-video" useNativeControls />
+          <Button testID="counter" title={'Count: ' + count} onPress={() => setCount(count + 1)} />
+        </View>;
+      }
+    `,
+    'Empty.tsx': 'export default function Empty() { return null; }',
+  }, 'export default { pages: { "pages/index/index": "./App.tsx", "pages/empty/index": "./Empty.tsx" }, web: true, define: { __RN_WEAPP_WEB__: false } };');
+  const result = await run(process.execPath, [cli, configFile]);
+  assert.match(result.stderr, /expo-av/);
+  assert.match(result.stderr, /expo-video/);
+  const wxml = await readFile(join(cwd, 'dist-weapp/templates/node.wxml'), 'utf8');
+  const videos = [...wxml.matchAll(/<video\s[^>]*>/g)];
+  assert.equal(videos.length, 16);
+  for (const [video] of videos) {
+    for (const event of ['loadedmetadata', 'play', 'pause', 'ended', 'timeupdate', 'waiting', 'error', 'fullscreenchange', 'seekcomplete']) assert.ok(video.includes(` bind${event}="onWeappEvent"`));
+    for (const attribute of ['src', 'controls', 'loop', 'muted', 'enable-system-pip', 'show-background-playback-button']) assert.ok(video.includes(` ${attribute}="{{node.attributes['${attribute}']}}"`));
+  }
+  const probe: any = {};
+  const commands: any[] = [];
+  const audioContexts: any[] = [];
+  const native = {
+    getAppBaseInfo: () => ({ SDKVersion: '3.0.0' }),
+    getDeviceInfo: () => ({ platform: 'android' }),
+    createInnerAudioContext(...args: any[]) {
+      assert.equal(args.length, 0);
+      const handlers = new Map<string, Function>();
+      const audio: any = { currentTime: 0, duration: 5, buffered: 2, paused: true, volume: 1, loop: false, autoplay: false, startTime: 0, destroyed: false };
+      for (const type of ['Canplay', 'Play', 'Pause', 'Stop', 'Ended', 'Waiting', 'Seeking', 'Seeked', 'TimeUpdate', 'Error']) {
+        audio[`on${type}`] = (listener: Function) => handlers.set(type, listener);
+        audio[`off${type}`] = (listener: Function) => { assert.equal(handlers.get(type), listener); handlers.delete(type); };
+      }
+      for (const method of ['play', 'pause', 'stop', 'seek']) audio[method] = (...values: any[]) => commands.push(['audio', method, ...values]);
+      audio.destroy = () => { assert.equal(handlers.size, 0); audio.destroyed = true; };
+      audio.emit = (type: string) => { if (type === 'Play') audio.paused = false; handlers.get(type)?.(); };
+      audioContexts.push(audio);
+      return audio;
+    },
+    createVideoContext(...args: any[]) {
+      assert.equal(args.length, 1);
+      assert.match(args[0], /^rnw-video-/);
+      return {
+        play: () => commands.push(['play', args[0]]), pause: () => commands.push(['pause', args[0]]),
+        seek: (position: any) => commands.push(['seek', position]),
+        requestFullScreen: () => commands.push(['fullscreen']), exitFullScreen: () => commands.push(['exit']),
+      };
+    },
+  };
+  const page = executePage(join(cwd, 'dist-weapp'), 'pages/index/index', native, probe);
+  t.after(() => page.onUnload());
+  const node = (id: string) => allNodes(page.data.tree).find(node => node.testID === id);
+  const event = (target: any, type: string, detail: any = {}) => page.onWeappEvent({ type, detail, currentTarget: { dataset: { nodeId: target.id } } });
+  const sdk = node('sdk-video');
+  const legacy = node('legacy-video');
+  assert.equal(sdk.type, 'video');
+  assert.equal(sdk.attributes['enable-system-pip'], false);
+  assert.equal(sdk.attributes['show-background-playback-button'], false);
+  assert.equal(commands.length, 0);
+  event(sdk, 'loadedmetadata', { width: 100, height: 50, duration: 9.5 });
+  assert.equal(commands[0][0], 'play');
+  assert.equal(probe.player.playing, false);
+  assert.equal(probe.player.status, 'loading');
+  event(sdk, 'play');
+  assert.equal(probe.player.playing, true);
+  assert.equal(probe.player.status, 'readyToPlay');
+  event(sdk, 'timeupdate', { currentTime: 1.25, duration: 9.5 });
+  assert.equal(probe.player.currentTime, 1.25);
+  assert.equal(probe.player.bufferedPosition, -1);
+  event(legacy, 'loadedmetadata', { width: 100, height: 50, duration: 4.5 });
+  let settled = false;
+  const play = probe.legacy.playAsync().then((status: any) => { settled = true; return status; });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  event(legacy, 'play');
+  const status = await play;
+  assert.equal(status.durationMillis, 4500);
+  assert.equal(status.isPlaying, true);
+  const seek = probe.legacy.setPositionAsync(2000);
+  assert.deepEqual(commands.at(-1), ['seek', 2]);
+  event(legacy, 'seekcomplete', { position: 1850 });
+  assert.equal((await seek).positionMillis, 1850);
+  assert.equal(probe.ResizeMode.STRETCH, 'stretch');
+  assert.equal(probe.VideoFullscreenUpdate.PLAYER_DID_DISMISS, 3);
+  assert.equal(probe.isPictureInPictureSupported(), false);
+  assert.equal(typeof probe.Sound.createAsync, 'function');
+  const sound = new probe.Sound();
+  let audioLoaded = false;
+  const loadingAudio = sound.loadAsync({ uri: 'https://example.test/audio.mp3' }).then((status: any) => { audioLoaded = true; return status; });
+  const audio = audioContexts[0];
+  await Promise.resolve();
+  assert.equal(audioLoaded, false);
+  assert.equal(audio.src, 'https://example.test/audio.mp3');
+  audio.emit('Canplay');
+  assert.equal((await loadingAudio).durationMillis, 5000);
+  const playingAudio = sound.playAsync();
+  assert.deepEqual(commands.at(-1), ['audio', 'play']);
+  audio.emit('Play');
+  assert.equal((await playingAudio).isPlaying, true);
+  const seekingAudio = sound.setPositionAsync(2000);
+  assert.deepEqual(commands.at(-1), ['audio', 'seek', 2]);
+  audio.currentTime = 1.875;
+  audio.emit('Seeked');
+  assert.equal((await seekingAudio).positionMillis, 1875);
+  await sound.unloadAsync();
+  assert.equal(audio.destroyed, true);
+  page.onUnload();
+
+  const web = join(cwd, 'dist-web');
+  const dom = new JSDOM(await readFile(join(web, 'index.html'), 'utf8'), { runScripts: 'outside-only', url: 'http://localhost/' });
+  const { window } = dom;
+  t.after(() => { window.__RN_WEAPP__?.navigate('pages/empty/index'); window.close(); });
+  const browser: any = {};
+  const mounted = new Promise<void>(resolve => { browser.onMounted = resolve; });
+  let nativeCalls = 0;
+  Object.assign(window, { __VIDEO_TEST__: browser, wx: {
+    createVideoContext() { nativeCalls++; throw new Error('Unexpected wx video access'); },
+    createInnerAudioContext() { nativeCalls++; throw new Error('Unexpected wx audio access'); },
+  } });
+  const plays: any[] = [];
+  window.HTMLMediaElement.prototype.play = function() { plays.push(this); return Promise.resolve(); };
+  window.HTMLMediaElement.prototype.pause = function() {};
+  window.eval(await readFile(join(web, 'app.js'), 'utf8'));
+  await mounted;
+  window.wx.getAppBaseInfo = () => { nativeCalls++; throw new Error('Unexpected wx version access'); };
+  const el = window.document.querySelector('[data-testid="sdk-video"]') as HTMLVideoElement;
+  assert.equal(el.tagName, 'VIDEO');
+  Object.defineProperties(el, { duration: { value: 8, configurable: true }, videoWidth: { value: 120 }, videoHeight: { value: 80 } });
+  el.dispatchEvent(new window.Event('loadedmetadata'));
+  assert.equal(plays.length, 1);
+  assert.equal(browser.player.playing, false);
+  el.dispatchEvent(new window.Event('play'));
+  assert.equal(browser.player.playing, true);
+  el.currentTime = 2.5;
+  el.dispatchEvent(new window.Event('timeupdate'));
+  assert.equal(browser.player.currentTime, 2.5);
+  const rendered = new Promise<void>(resolve => {
+    const observer = new window.MutationObserver(() => {
+      if (window.document.querySelector('[data-testid="counter"]').textContent === 'Count: 1') { observer.disconnect(); resolve(); }
+    });
+    observer.observe(window.document.body, { childList: true, subtree: true, characterData: true });
+    t.after(() => observer.disconnect());
+  });
+  (window.document.querySelector('[data-testid="counter"]') as HTMLButtonElement).click();
+  await rendered;
+  await assert.rejects(browser.Sound.createAsync({ uri: 'https://example.test/a.mp3' }, {}, null, false), (error: any) => error.code === 'ERR_AV_UNAVAILABLE' && /Web/.test(error.message));
+  assert.equal(nativeCalls, 0);
+});
