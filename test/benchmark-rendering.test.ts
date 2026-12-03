@@ -220,26 +220,39 @@ test('pair collection alternates warmups and samples without retaining warmups',
   ]);
 });
 
-test('benchmark arguments accept compare and 100 iterations and reject invalid options', async () => {
+test('benchmark arguments accept comparisons and 100 iterations and reject invalid options', async () => {
   const options = { mode: 'baseline', iterations: 20, warmup: 2, buildSamples: 3, buildWarmup: 1, instrumentation: 'both',
     ...parseArgs(['--mode', 'compare', '--iterations', '100', '--warmup', '0', '--build-samples', '1', '--build-warmup', '0', '--instrumentation', 'off']) };
   assert.equal(options.iterations, 100);
   assert.doesNotThrow(() => validateOptions(options));
+  for (const comparison of ['static-islands', 'react-compiler']) {
+    const parsed = parseArgs(['--comparison', comparison]);
+    assert.deepEqual(parsed, { comparison });
+    assert.doesNotThrow(() => validateOptions({ ...options, ...parsed }));
+  }
   assert.equal(parseArgs(['--help']), null);
   assert.throws(() => parseArgs(['--unknown']), /Unknown/);
   assert.throws(() => parseArgs(['--mode']), /incomplete/);
-  for (const [name, value] of [['mode', 'other'] as any, ['instrumentation', 'maybe'], ['iterations', 0], ['iterations', 1.5], ['iterations', 10001], ['warmup', -1], ['buildSamples', 0], ['buildWarmup', NaN]]) {
+  assert.throws(() => parseArgs(['--comparison']), /incomplete/);
+  assert.throws(() => validateOptions({ ...options, ...parseArgs(['--comparison', 'other']) }), /comparison/);
+  for (const [name, value] of [['mode', 'other'] as any, ['comparison', 'other'], ['comparison', null], ['comparison', ''], ['instrumentation', 'maybe'], ['iterations', 0], ['iterations', 1.5], ['iterations', 10001], ['warmup', -1], ['buildSamples', 0], ['buildWarmup', NaN]]) {
     assert.throws(() => validateOptions({ ...options, [name]: value }), new RegExp(name));
   }
   await assert.rejects(runBenchmark({ mode: 'other' }), /mode/);
+  await assert.rejects(runBenchmark({ comparison: 'other' }), /comparison/);
+  await assert.rejects(exec(process.execPath, ['--import', 'tsx', script, '--comparison', 'other']), (error: any) => error.code === 1 && /comparison/.test(error.stderr));
   const help = await exec(process.execPath, ['--import', 'tsx', script, '--help']);
   assert.match(help.stdout, /baseline\|optimized\|compare/);
+  assert.match(help.stdout, /--comparison static-islands\|react-compiler/);
+  assert.match(help.stdout, /defaults to static-islands.*Baseline disables both.*optimized enables only/s);
 });
 
 test('baseline measures real generated Page and nested segments without reporting values', async () => {
   const report: any = await runBenchmark({ iterations: 2, warmup: 0, buildSamples: 1, buildWarmup: 0, instrumentation: 'both' });
   assert.equal(report.status, 'ok');
   assert.equal(report.mode, 'baseline');
+  assert.equal(report.comparison, 'static-islands');
+  assert.deepEqual(report.methodology.optimizations, { baseline: { staticIslands: false, reactCompiler: false } });
   assert.match(report.environment.node, /^v\d+/);
   assert.match(report.environment.lockSha256, /^[a-f0-9]{64}$/);
   assert.match(report.environment.sourceSha256, /^[a-f0-9]{64}$/);
@@ -300,6 +313,8 @@ test('baseline measures real generated Page and nested segments without reportin
 test('optimized mode measures emitted and rendered islands without exposing values', async () => {
   const report: any = await runBenchmark({ mode: 'optimized', iterations: 2, warmup: 0, buildSamples: 1, buildWarmup: 0, instrumentation: 'on' });
   assert.equal(report.status, 'ok');
+  assert.equal(report.comparison, 'static-islands');
+  assert.deepEqual(report.methodology.optimizations, { optimized: { staticIslands: true, reactCompiler: false } });
   assert.ok(report.build.shapeDefinitions > 0);
   for (const name of ['static-text', 'dynamic-style', 'list', 'deep-before', 'deep-boundary', 'deep-after', 'deep-nested', 'deep-siblings']) {
     for (const [phase, result] of Object.entries<any>(report.scenarios.on[name])) {
@@ -327,6 +342,11 @@ test('compare pairs independent builds and reports per-sample differences withou
   const report: any = await runBenchmark({ mode: 'compare', iterations: 2, warmup: 1, buildSamples: 1, buildWarmup: 0, instrumentation: 'both' });
   assert.equal(report.status, 'ok');
   assert.equal(report.mode, 'compare');
+  assert.equal(report.comparison, 'static-islands');
+  assert.deepEqual(report.methodology.optimizations, {
+    baseline: { staticIslands: false, reactCompiler: false },
+    optimized: { staticIslands: true, reactCompiler: false },
+  });
   assert.match(report.methodology.environment, /Node VM.*not WeChat/);
   assert.match(report.methodology.privacy, /no patch values recorded or uploaded/);
   assert.match(report.methodology.pairing, /optimized minus baseline/);
@@ -424,6 +444,87 @@ test('compare pairs independent builds and reports per-sample differences withou
   const staticText = report.scenarios.on['static-text'];
   assert.ok(staticText.optimized.initial.page.bytesPerSample.p50 < staticText.baseline.initial.page.bytesPerSample.p50);
   assert.ok(staticText.pairedDifferences.initial.page.bytesPerSample.p95 < 0);
+  assertPrivateReport(report);
+});
+
+test('react compiler comparison runs paired generated workloads without static islands', async () => {
+  const report: any = await runBenchmark({ mode: 'compare', comparison: 'react-compiler', iterations: 2, warmup: 1, buildSamples: 1, buildWarmup: 0, instrumentation: 'both' });
+  assert.equal(report.status, 'ok');
+  assert.equal(report.mode, 'compare');
+  assert.equal(report.comparison, 'react-compiler');
+  assert.deepEqual(report.methodology.optimizations, {
+    baseline: { staticIslands: false, reactCompiler: false },
+    optimized: { staticIslands: false, reactCompiler: true },
+  });
+  assert.match(report.methodology.environment, /Node VM.*not WeChat/);
+  assert.match(report.methodology.pairing, /optimized minus baseline/);
+  assert.match(report.environment.sourceSha256, /^[a-f0-9]{64}$/);
+  assert.match(report.environment.lockSha256, /^[a-f0-9]{64}$/);
+  for (const mode of ['baseline', 'optimized']) {
+    const build = report.build[mode];
+    assert.equal(build.milliseconds.n, 1);
+    assert.equal(build.samplesMs.length, 1);
+    assert.deepEqual(build.bytes, build.artifacts.off.bytes);
+    assert.equal(build.shapeDefinitions, 0);
+    for (const instrumentation of ['on', 'off']) {
+      const artifact = build.artifacts[instrumentation];
+      assert.equal(artifact.shapeDefinitions, 0);
+      assert.ok(artifact.templateDefinitions > 0);
+      for (const name of ['js', 'wxml', 'wxss', 'total']) assert.ok(artifact.bytes[name] > 0);
+    }
+  }
+  for (const instrumentation of ['on', 'off']) {
+    assert.notEqual(report.build.baseline.artifacts[instrumentation].bytes.js, report.build.optimized.artifacts[instrumentation].bytes.js);
+    const scenarios = report.scenarios[instrumentation];
+    for (const [name, scenario] of Object.entries<any>(scenarios)) {
+      assert.equal(scenario.pairs.length, 2, `${instrumentation} ${name}`);
+      for (const [index, pair] of scenario.pairs.entries()) {
+        assert.equal(pair.index, index);
+        assert.deepEqual(pair.order, index % 2 ? ['optimized', 'baseline'] : ['baseline', 'optimized']);
+        for (const [phase, baseline] of Object.entries<any>(pair.baseline)) {
+          const optimized = pair.optimized[phase];
+          assert.ok(baseline.nodes > 0);
+          for (const key of ['nodes', 'segmentInstances', 'renderedCells']) assert.equal(optimized[key], baseline[key], `${name}/${phase} ${key}`);
+          for (const mode of ['baseline', 'optimized']) {
+            const raw = pair[mode][phase];
+            assert.equal(raw.islandInstances, 0);
+            assert.deepEqual(raw, scenario[mode][phase].samples[index]);
+          }
+        }
+      }
+      for (const [phase, delta] of Object.entries<any>(scenario.pairedDifferences)) {
+        const expected = (get) => distribution(scenario.pairs.map((pair) => get(pair.optimized[phase]) - get(pair.baseline[phase])));
+        assert.deepEqual(delta.endToEndMs, expected((raw) => raw.endToEndMs));
+        assert.deepEqual(delta.nodes, expected((raw) => raw.nodes));
+        if (instrumentation === 'on') {
+          assert.deepEqual(delta.reactRendersPerSample, expected((raw) => raw.stages.reactRenders.length));
+          for (const scope of ['page', 'segment']) {
+            assert.deepEqual(delta[scope].bytesPerSample, expected((raw) => raw[`${scope}PayloadBytes`].reduce((sum, bytes) => sum + bytes, 0)));
+          }
+        } else assert.ok(!('page' in delta));
+      }
+      for (const mode of ['baseline', 'optimized']) {
+        for (const phase of Object.values<any>(scenario[mode])) {
+          assert.equal(phase.endToEndMs.n, 2);
+          assert.equal(phase.islandInstances.p50, 0);
+          if (instrumentation === 'on') assertMeasuredPhase(phase);
+          else for (const sample of phase.samples) assert.ok(!('stages' in sample));
+        }
+      }
+    }
+    for (const mode of ['baseline', 'optimized']) {
+      assertWorkloads(Object.fromEntries(Object.entries<any>(scenarios).map(([name, scenario]) => [name, scenario[mode]])), instrumentation === 'on');
+      if (instrumentation === 'on') {
+        const text = scenarios['static-text'][mode];
+        assert.equal(text.update.page.callsPerSample.p50, 1);
+        assert.ok(text.update.page.bytesPerSample.p50 > 0);
+        assert.ok(text.update.page.pathsPerSample.p50 > 0);
+        assert.ok(text.update.reactRendersPerSample.p50 > 0);
+        assert.ok(text.update.serializationMsPerCommit.n > 0);
+        assert.ok(text.update.diffMsPerCall.n > 0);
+      }
+    }
+  }
   assertPrivateReport(report);
 });
 

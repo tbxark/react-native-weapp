@@ -616,14 +616,23 @@ function pairedDifferences(pairs, instrumented): any {
 
 export function validateOptions(options): any {
   if (!['baseline', 'optimized', 'compare'].includes(options.mode)) throw new Error('mode must be baseline, optimized, or compare');
+  if (options.comparison !== undefined && !['static-islands', 'react-compiler'].includes(options.comparison)) throw new Error('comparison must be static-islands or react-compiler');
   if (!['on', 'off', 'both'].includes(options.instrumentation)) throw new Error('instrumentation must be on, off, or both');
   for (const [name, min] of [['iterations', 1], ['warmup', 0], ['buildSamples', 1], ['buildWarmup', 0]]) {
     if (!Number.isSafeInteger(options[name]) || options[name] < min || options[name] > 10000) throw new Error(`${name} must be an integer between ${min} and 10000`);
   }
 }
 
+function optimizationOptions(comparison, mode): any {
+  return {
+    staticIslands: comparison === 'static-islands' && mode === 'optimized',
+    reactCompiler: comparison === 'react-compiler' && mode === 'optimized',
+  };
+}
+
 async function buildMode(cwd, options, mode, outDir): Promise<any> {
-  const config = { pages: { [route]: './Fixture.jsx' }, outDir, env: false, expoConfig: {}, unit: 'px', renderOptimization: { staticIslands: mode === 'optimized', metrics: options.instrumentation !== 'off' } };
+  const { staticIslands, reactCompiler } = optimizationOptions(options.comparison, mode);
+  const config = { pages: { [route]: './Fixture.jsx' }, outDir, env: false, expoConfig: {}, unit: 'px', reactCompiler, renderOptimization: { staticIslands, metrics: options.instrumentation !== 'off' } };
   const times: any[] = [];
   let output;
   for (let index = -options.buildWarmup; index < options.buildSamples; index += 1) {
@@ -637,7 +646,7 @@ async function buildMode(cwd, options, mode, outDir): Promise<any> {
     uninstrumentedOutput = await buildWeapp({ ...config, outDir: `${outDir}-uninstrumented`, renderOptimization: { ...config.renderOptimization, metrics: false } }, cwd);
   }
   const sizes = await artifactSizes(uninstrumentedOutput);
-  if (mode === 'optimized' && !sizes.shapeDefinitions) throw new Error('Optimized build produced no static island templates');
+  if (options.comparison === 'static-islands' && mode === 'optimized' && !sizes.shapeDefinitions) throw new Error('Optimized build produced no static island templates');
   const build = { milliseconds: distribution(times), samplesMs: times, ...sizes };
   if (options.mode === 'compare') {
     build.artifacts = options.instrumentation === 'both'
@@ -648,7 +657,8 @@ async function buildMode(cwd, options, mode, outDir): Promise<any> {
 }
 
 export async function runBenchmark(input = {}): Promise<any> {
-  const options = { mode: 'baseline', iterations: 20, warmup: 2, buildSamples: 3, buildWarmup: 1, instrumentation: 'both', ...input };
+  const options = { mode: 'baseline', comparison: 'static-islands', iterations: 20, warmup: 2, buildSamples: 3, buildWarmup: 1, instrumentation: 'both', ...input };
+  if (options.comparison === undefined) options.comparison = 'static-islands';
   validateOptions(options);
   const env = await environment();
   const cwd = await mkdtemp(join(tmpdir(), 'rnweapp-benchmark-'));
@@ -656,6 +666,7 @@ export async function runBenchmark(input = {}): Promise<any> {
     await copyFile(fixture, join(cwd, 'Fixture.jsx'));
     const comparing = options.mode === 'compare';
     const variants = comparing ? ['baseline', 'optimized'] : [options.mode];
+    const optimizations = Object.fromEntries(variants.map((mode) => [mode, optimizationOptions(options.comparison, mode)]));
     const builds = {};
     for (const mode of variants) builds[mode] = await buildMode(cwd, options, mode, comparing ? `output-${mode}` : 'output');
     const result: any = {};
@@ -685,7 +696,7 @@ export async function runBenchmark(input = {}): Promise<any> {
         }
       }
     }
-    if (variants.includes('optimized')) {
+    if (options.comparison === 'static-islands' && variants.includes('optimized')) {
       for (const instrumentation of modes) {
         const measured = result[instrumentation];
         const optimized = comparing ? measured['static-text'].optimized : measured['static-text'];
@@ -697,15 +708,16 @@ export async function runBenchmark(input = {}): Promise<any> {
       throw new Error('Sources or dependency lock changed during measurement; discard results and rerun');
     }
     return {
-      status: 'ok', mode: options.mode, environment: env,
+      status: 'ok', mode: options.mode, comparison: options.comparison, environment: env,
       methodology: {
         environment: 'Node VM with fake wx/Page/Component; not WeChat, DevTools, or a device',
         privacy: 'synthetic fixture only; no patch values recorded or uploaded',
         iterations: options.iterations, warmup: options.warmup, buildSamples: options.buildSamples, buildWarmup: options.buildWarmup,
+        optimizations,
         startup: comparing ? 'fresh page per sample in the respective reused built bundle/VM; no process or device cold start' : 'fresh page per sample in a reused built bundle/VM; no process or device cold start',
         build: comparing
-          ? `same temporary fixture and workspace; baseline and optimized rebuilt sequentially into independent outputs; first build of each may be affected by previous builds, buildWarmup=${options.buildWarmup}; build timings use metrics=${options.instrumentation !== 'off'}, main sizes use metrics=${options.instrumentation === 'on'}; artifacts show each available metrics build`
-          : `temporary fixture, same output rebuilt in one process; first build cold if buildWarmup=0, otherwise warm; staticIslands ${options.mode === 'optimized' ? 'on' : 'off'}; build timings use metrics=${options.instrumentation !== 'off'}, sizes use metrics=${options.instrumentation === 'on'}`,
+          ? `same temporary fixture and workspace; baseline and optimized rebuilt sequentially into independent outputs; optimization toggles are listed by mode; first build of each may be affected by previous builds, buildWarmup=${options.buildWarmup}; build timings use metrics=${options.instrumentation !== 'off'}, main sizes use metrics=${options.instrumentation === 'on'}; artifacts show each available metrics build`
+          : `temporary fixture, same output rebuilt in one process; first build cold if buildWarmup=0, otherwise warm; staticIslands ${optimizations[options.mode].staticIslands ? 'on' : 'off'}; reactCompiler ${optimizations[options.mode].reactCompiler ? 'on' : 'off'}; build timings use metrics=${options.instrumentation !== 'off'}, sizes use metrics=${options.instrumentation === 'on'}`,
         timing: 'real performance.now elapsed JS time from load/dispatch or explicit frame advance through six microtasks, including fake patch cloning/segment sync; repeated-update phases sum 60 individual elapsed intervals, excluding snapshot assertions and animation priming; VM Date.now/setTimeout/clearTimeout use a deterministic clock, not the CPU-duration clock; on also collects production-profiling React Profiler actualDuration (subtree render/reconciliation including render-phase host work), separate commit/serialization, diff and UTF-8 counts; Profiler excludes serialization, diff, event dispatch, commit effects and paint; profiling overhead means on/off timings are not interchangeable; neither represents screen paint',
         bytes: 'JSON.stringify(patch) UTF-8 estimate, not WeChat bridge bytes; calls/bytes/changed-path counts per sample and bytes/paths per individual setData call; path counts come from existing numeric setData stages',
         percentiles: 'nearest rank; exploratory, not a release or real-device result',
@@ -732,7 +744,7 @@ export async function runBenchmark(input = {}): Promise<any> {
 
 export function parseArgs(args): any {
   const result: any = {};
-  const names = { '--mode': 'mode', '--iterations': 'iterations', '--warmup': 'warmup', '--build-samples': 'buildSamples', '--build-warmup': 'buildWarmup', '--instrumentation': 'instrumentation' };
+  const names = { '--mode': 'mode', '--comparison': 'comparison', '--iterations': 'iterations', '--warmup': 'warmup', '--build-samples': 'buildSamples', '--build-warmup': 'buildWarmup', '--instrumentation': 'instrumentation' };
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--help') return null;
     const name = names[args[i]];
@@ -747,7 +759,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const options = parseArgs(process.argv.slice(2));
     if (!options) {
-      console.log('Usage: node --import tsx scripts/benchmark-rendering.ts [--mode baseline|optimized|compare] [--iterations N] [--warmup N] [--build-samples N] [--build-warmup N] [--instrumentation on|off|both]');
+      console.log('Usage: node --import tsx scripts/benchmark-rendering.ts [--mode baseline|optimized|compare] [--comparison static-islands|react-compiler] [--iterations N] [--warmup N] [--build-samples N] [--build-warmup N] [--instrumentation on|off|both]\nComparison defaults to static-islands. Baseline disables both staticIslands and reactCompiler; optimized enables only the selected optimization. Instrumentation controls metrics independently.');
     } else {
       const report = await runBenchmark(options);
       console.log(JSON.stringify(report, null, 2));

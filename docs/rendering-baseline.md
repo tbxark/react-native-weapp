@@ -211,7 +211,22 @@ node --import tsx scripts/benchmark-styles.ts --baseline-ref b6ef77e --iteration
 
 按用户选择新增 `reactCompiler: true`，默认关闭，编译小程序与 Web 的应用源文件；使用 Babel 7.29.17、React Compiler 1.0.0、React 19.3.0，静态岛预处理先执行。应用 Babel 配置、依赖、库自身、生成目录及指向目录外的符号链接不参与转换；Babel 不支持的语法交回 Rolldown 原路径，Flow 和普通 `.js` JSX 的既有边界不变。详见[配置说明](expo-integration.md#2-配置共享页面)。
 
-Node 集成测试比较默认/显式关闭、启用和启用静态岛：TS、TSX、JS 和 JSX 组件的稳定子树在启用后被缓存，依赖组件仍按原样重渲染；双端更新、静态岛的动态回退与恢复、Expo Constants、平台扩展顺序、包外 CLI 副本及 compiler-runtime 的固定映射均有回归。仓库外临时预览在真实浏览器中点击两次，状态从 0 到 2，React Native 顶层与深路径的 `Platform` 身份一致，未见控制台错误；截图 `/tmp/rnw-plan-compiler-preview.png` 只保存在本机。另在 Node 26 的隔离副本中用 `npm ci --install-links` 安装 Expo SDK 58 示例，确认实际解析 Babel 7.29.17，开启编译器与静态岛构建小程序/兼容层 Web，并完成原生 Expo Web 导出和示例类型检查；示例依赖审计仍报告原有 3 项中危告警。收益、其他完整 Expo 应用、微信开发者工具及 iOS/Android 真机行为仍 **未验证**，没有上传或发布。
+Node 集成测试比较默认/显式关闭、启用和启用静态岛：TS、TSX、JS 和 JSX 组件的稳定子树在启用后被缓存，依赖组件仍按原样重渲染；双端更新、静态岛的动态回退与恢复、Expo Constants、平台扩展顺序、包外 CLI 副本及 compiler-runtime 的固定映射均有回归。仓库外临时预览在真实浏览器中点击两次，状态从 0 到 2，React Native 顶层与深路径的 `Platform` 身份一致，未见控制台错误；截图 `/tmp/rnw-plan-compiler-preview.png` 只保存在本机。另在 Node 26 的隔离副本中用 `npm ci --install-links` 安装 Expo SDK 58 示例，确认实际解析 Babel 7.29.17，开启编译器与静态岛构建小程序/兼容层 Web，并完成原生 Expo Web 导出和示例类型检查；示例依赖审计仍报告原有 3 项中危告警。其他完整 Expo 应用、微信开发者工具及 iOS/Android 真机行为仍 **未验证**，没有上传或发布。
+
+#### Node VM 配对基准（编译器关→开）
+
+2026-12-03，Node 26.14.0，使用相同 fixture/工作区、`pnpm-lock.yaml` SHA-256 `e8d9adb423a637f9ed30f725e4e17c33a0deb75ac378b72f80a2f8c82d43ac4e`，`--mode compare --comparison react-compiler --iterations 100 --warmup 10 --build-samples 5 --build-warmup 2 --instrumentation both`；原始 JSON 为 `/tmp/rnw-react-compiler-paired.json`。基线关闭编译器与静态岛，实验组只开启编译器。每场景 100 对样本交错运行，下表为 p50（`large-tree/update` 同时给出 p95 于括号）。构建 5 次顺序执行、未随机交错，构建耗时不能作为编译器开销的统计结论；字节为 JSON UTF-8 估计，不是微信桥接字节。
+
+| 场景/阶段 | React ms 关→开 | serialize ms | diff ms | 端到端 ms | page 字节 | page 路径 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| large-tree/update | 7.217/9.454→0.042/0.129 | 1.347→0.450 | 1.063→0.011 | 11.709/13.930→1.248/1.552 | 56→56 | 1→1 |
+| frequent-text/updates（60 次） | 0.754→0.451 | 0.204→0.149 | 0.209→0.149 | 2.051→1.601 | 3231→3231 | 60→60 |
+| static-text/update | 0.041→0.024 | 0.008→0.005 | 0.008→0.005 | 0.093→0.068 | 87→87 | 1→1 |
+| keyed-list/insert | 7.087→7.215 | 1.358→1.339 | 0.690→0.690 | 16.038→16.205 | 289581→289581 | 501→501 |
+| animation-60/frames（60 次） | 1.103→1.103 | 0.137→0.138 | 0.121→0.121 | 2.544→2.540 | 10607→10607 | 60→60 |
+| deep-nested/update | 0.127→0.124 | 0.021→0.019 | 0.024→0.023 | 0.217→0.212 | 0/0 | 0/0（segment 1 次） |
+
+编译器把不依赖更新状态的千行子树缓存下来，`large-tree/update` 的 React 渲染、序列化、diff 和端到端均明显下降，高频文本也有收益；`keyed-list/insert` 每次列表内容变化，没有可复用的父级缓存，观测值基本不变。构建 JS 从 206651 增至 211519 字节（约 +2.4%），WXML/WXSS 不变；由于构建样本未交错，不能断言固定开销比例。初始挂载普遍略慢（如 large-tree 9.503→9.684 ms React）。上述是 Node VM + fake `wx`/`Page` 的模拟数据，不包含屏幕绘制，也不证明微信开发者工具或 iOS/Android 真机帧率、包体预算或复杂应用的收益。
 
 ## P1-5：原生动画评估与 JS 回退
 
