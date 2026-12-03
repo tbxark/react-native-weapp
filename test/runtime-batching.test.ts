@@ -5,6 +5,7 @@ import { createPage } from '../src/page.js';
 import { Image, ImageBackground, ScrollView, TextInput } from '../src/primitives.js';
 import { StyleSheet } from '../src/styles.js';
 import { mount, runDiscreteWork } from '../src/renderer.js';
+import { createSegmentComponent, publish, registry } from '../src/segments.js';
 
 function loadPage(Screen?): any {
   const calls: any[] = [];
@@ -28,6 +29,34 @@ const find = (tree, testID) => {
   }
   return undefined;
 };
+
+test('detached segment callbacks never access discarded properties or query wx', (t) => {
+  const previousWx = globalThis.wx;
+  let queries = 0;
+  globalThis.wx = { createSelectorQuery() { queries++; throw new Error('stale measurement'); } };
+  const id = -1001;
+  const owned = new Set();
+  const holder = { closed: false, layout: { all: () => [] } };
+  t.after(() => { registry.delete(id); globalThis.wx = previousWx; });
+  const writes: any[] = [];
+  const instance: any = {
+    properties: { segment: id },
+    setData(patch, callback) { writes.push({ patch, callback }); },
+    createSelectorQuery() { return globalThis.wx.createSelectorQuery(); },
+  };
+  const component = createSegmentComponent();
+  publish(holder, new Map([[id, [{ id: 1, type: '#text', text: 'before' }]]]), owned)();
+  component.lifetimes.attached.call(instance);
+  publish(holder, new Map([[id, [{ id: 1, type: '#text', text: 'after' }]]]), owned)();
+  assert.equal(writes.length, 2);
+  component.lifetimes.detached.call(instance);
+  assert.equal(registry.get(id).instance, null);
+  Object.defineProperty(instance, 'properties', { get() { throw new TypeError('properties discarded'); } });
+  for (const write of writes) assert.doesNotThrow(write.callback);
+  holder.closed = true;
+  for (const write of writes) assert.doesNotThrow(write.callback);
+  assert.equal(queries, 0);
+});
 
 test('separate synchronous commits of one turn reach the render layer in one setData', async () => {
   let bump;

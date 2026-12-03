@@ -53,7 +53,7 @@ RFC 中的性能论证主要针对通用模板的 `<template>`、`wx:if`、`wx:f
 - [`docs/wx-api-verification.md`](wx-api-verification.md)：已记录开发者工具 iOS 模拟器上的行为，包括 segment 包装、布局与长按限制；并非 Android 或真机验证。
 - 本地研究目录的 `expo-weapp-research/docs/performance-benchmark.md` 有原型基准和采集方法，但其 Reconciler 是旧的全树写入原型，Taro 对照和微信耗时尚未完成，不能将其中数字当成当前实现的性能数据；研究仓库与产物可能不随本项目发布。
 
-2026-12-02 在 Node v26.14.0 上执行 `npm test`：130 项中 129 项通过，`test/router-integration.test.ts:494` 的原生 tabBar 已挂载页面参数更新用例失败，单独重跑同样失败。另用 Node 隔离探针复现：segment 更新后先执行 `detached`，再执行这次 `setData` 的回调，会因读取已置空的 `entry.instance.properties` 抛出 `TypeError`（`src/segments.ts:93`、`src/segments.ts:113`）。这些是本次调研发现的现有基线问题，不证明前者的根因，也不应被渲染优化隐藏；后续以修复或明确隔离后的干净基线验收。
+2026-12-03 在提交 `57cac5a`、Node v26.14.0 上重新执行 `npm test`：339/339 通过，`npm run typecheck` 通过；原生 tabBar 已挂载页面参数更新用例已通过，此前的失败不是当前基线问题。segment 的 `detached` 会清空登记的 instance/attachment，迟到 `setData` 回调的有效性检查会先按实例身份短路，不再读取已卸载实例的 `properties`。新增 `test/runtime-batching.test.ts` 回归用例在 fake `wx` 下模拟 attach/update → detach → 丢弃 properties → 迟到回调及页面关闭，确认不会读取 properties、发起查询或抛出异常；此前的 segment `TypeError` 在当前实现已不复现。
 
 同环境下的轻量探针观察到：`jsx`、`createElement` 和 `cloneElement` 创建的元素，其 props 身份在组件接收时保留；host 的 `createInstance` 也收到相同 props 对象。`cloneElement` 会产生不同的 props 对象。这只是当前 React/renderer 路径的局部观察，不能推广为 React 的公开保证。
 
