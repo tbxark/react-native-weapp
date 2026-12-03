@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, Easing, FlatList, Pressable, Text, View, useAnimatedValue } from 'react-native';
+
+const thousandItems = Array.from({ length: 1000 }, (_, index) => index);
+const rowStyle = { padding: 4, height: 24, backgroundColor: '#eeeeee' };
+const textStyle = { fontSize: 12, color: '#222222' };
 
 const initialItems = Array.from({ length: 100 }, (_, index) => index);
 const listLayout = (_data, index) => ({ length: 100, offset: index * 100, index });
@@ -47,6 +51,46 @@ function List() {
   </View>;
 }
 
+function LargeTree() {
+  const [count, setCount] = useState(0);
+  return <View>
+    <Text testID="value">{`large label ${count}`}</Text>
+    <Pressable testID="advance" onPress={() => setCount((value) => value + 1)}><Text>advance</Text></Pressable>
+    {thousandItems.map((item) => <View key={item} testID={`cell-large-${item}`} style={rowStyle}><Text style={textStyle}>{`large row ${item}`}</Text></View>)}
+  </View>;
+}
+
+function KeyedList() {
+  const [items, setItems] = useState(thousandItems);
+  return <View>
+    <Pressable testID="insert" onPress={() => setItems((current) => [...current.slice(0, 500), -1, ...current.slice(500)])}><Text>insert</Text></Pressable>
+    <Pressable testID="remove" onPress={() => setItems((current) => current.filter((item) => item !== -1))}><Text>remove</Text></Pressable>
+    <Pressable testID="reorder" onPress={() => setItems((current) => {
+      const next = [...current];
+      [next[500], next[501]] = [next[501], next[500]];
+      return next;
+    })}><Text>reorder</Text></Pressable>
+    {items.map((item) => <View key={item} testID={`cell-keyed-${item}`} style={rowStyle}><Text style={textStyle}>{`keyed item ${item}`}</Text></View>)}
+  </View>;
+}
+
+function FrequentText() {
+  const [count, setCount] = useState(0);
+  return <View>
+    <Text testID="value">{`frequent ${count}`}</Text>
+    <Pressable testID="advance" onPress={() => setCount((value) => value + 1)}><Text>advance</Text></Pressable>
+  </View>;
+}
+
+function Animation60() {
+  const progress = useAnimatedValue(0);
+  useEffect(() => () => progress.stopAnimation(), [progress]);
+  return <View>
+    <Animated.View testID="animated" style={{ opacity: progress, transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [0, 120] }) }] }}><Text>animated fixture</Text></Animated.View>
+    <Pressable testID="animate" onPress={() => Animated.timing(progress, { toValue: 1, duration: 960, easing: Easing.linear, useNativeDriver: false }).start()}><Text>animate</Text></Pressable>
+  </View>;
+}
+
 function Deep({ depth }) {
   const [count, setCount] = useState(0);
   let child = <View testID="deep-leaf"><View><Text>{`sample ${count}`}</Text></View></View>;
@@ -62,5 +106,9 @@ export default function Benchmark({ query }) {
   if (query.scenario === 'fallback') return <Fallback />;
   if (query.scenario === 'dynamic-style') return <DynamicStyle />;
   if (query.scenario === 'list') return <List />;
+  if (query.scenario === 'large-tree') return <LargeTree />;
+  if (query.scenario === 'keyed-list') return <KeyedList />;
+  if (query.scenario === 'frequent-text') return <FrequentText />;
+  if (query.scenario === 'animation-60') return <Animation60 />;
   return <Deep depth={Number(query.depth)} />;
 }

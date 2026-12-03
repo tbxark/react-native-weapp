@@ -308,6 +308,16 @@ export function mount(element: any, write: any): any {
   const container: any = { children: [], closed: false, events: new Map(), segments: new Map(), layouts: new Map(), owners: new Map(), layoutPending: new Set(), write, isContainer: true };
   const report = (error: any) => { throw error; };
   const root = renderer.createContainer(container, ConcurrentRoot, null, false, null, '', report, report, report, null);
+  if (typeof __RN_WEAPP_METRICS__ !== 'undefined' && __RN_WEAPP_METRICS__) {
+    const { createElement, Profiler } = require('react');
+    element = createElement(Profiler, {
+      id: 'root',
+      onRender(_id: string, phase: string, actualDuration: number) {
+        const observer = metricObserver();
+        if (observer) emitMetric(observer, { kind: 'react-render', phase, durationMs: actualDuration });
+      },
+    }, element);
+  }
   renderer.updateContainerSync(element, root, null, null);
   renderer.flushSyncWork();
   const handledEvents = new Map();

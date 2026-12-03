@@ -30,6 +30,7 @@ export async function writeWebProject({ project, staging, cwd, pages, title, ali
     ...Object.fromEntries(Object.entries(define ?? {}).map(([key, value]: any) => [key, JSON.stringify(value) ?? 'undefined'])),
     __RN_WEAPP_UNIT__: '"px"',
     __RN_WEAPP_RPX_RATIO__: '2',
+    __RN_WEAPP_METRICS__: 'false',
   };
   const bundle = await rolldown(bundleConfig({ cwd, input: { app: entryFile }, project, platform: 'browser', assetPrefix: 'assets/', constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages }));
   await writeBundle(bundle, { dir: project, entryFileNames: '[name].js', format: 'iife', minify: true, codeSplitting: false });

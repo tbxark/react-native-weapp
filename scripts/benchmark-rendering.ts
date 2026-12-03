@@ -18,6 +18,10 @@ const scenarios = {
   fallback: [['empty', 'advance'], ['array', 'advance'], ['restore', 'advance']],
   'dynamic-style': [['theme', 'advance'], ['unit', 'advance'], ['restore', 'advance']],
   list: [['scroll-reuse', 'scroll', 500], ['scroll-far', 'scroll', 3000], ['insert', 'insert'], ['remove', 'remove'], ['scroll-back', 'scroll', 0]],
+  'large-tree': [['update', 'advance']],
+  'keyed-list': [['insert', 'insert'], ['remove', 'remove'], ['reorder', 'reorder']],
+  'frequent-text': [['updates', 'text-updates']],
+  'animation-60': [['frames', 'animation-frames']],
   'deep-before': [['update', 'advance']],
   'deep-boundary': [['update', 'advance']],
   'deep-after': [['update', 'advance']],
@@ -96,9 +100,56 @@ async function artifactSizes(output): Promise<any> {
   return { bytes, templateDefinitions: templates, shapeDefinitions: shapes };
 }
 
+// VM timers run only when explicitly drained/advanced. performance.now stays
+// real so deterministic animation time never becomes a CPU-duration measurement.
+export function createFrameClock(): any {
+  const epoch = 1000000;
+  let now = epoch;
+  let nextId = 0;
+  const timers = new Map<number, any>();
+  function advance(target): any {
+    let ticks = 0;
+    let callbacks = 0;
+    while (true) {
+      const due = [...timers.entries()].filter(([, timer]) => timer.at <= target).sort(([a, left], [b, right]) => left.at - right.at || a - b)[0];
+      if (!due) break;
+      if (++callbacks > 10000) throw new Error('VM timer did not yield');
+      const [id, timer] = due;
+      timers.delete(id);
+      now = timer.at;
+      if (timer.delay === 16) ticks += 1;
+      timer.callback(...timer.args);
+    }
+    now = target;
+    return ticks;
+  }
+  const ClockDate = new Proxy(Date, {
+    apply: () => new Date(now).toString(),
+    construct: (target, args) => Reflect.construct(target, args.length ? args : [now]),
+    get: (target, property) => property === 'now' ? () => now : Reflect.get(target, property),
+  });
+  return {
+    Date: ClockDate,
+    setTimeout(callback, delay = 0, ...args): any {
+      const id = ++nextId;
+      const milliseconds = Math.max(0, Number(delay) || 0);
+      timers.set(id, { callback, args, at: now + milliseconds, delay: milliseconds });
+      return id;
+    },
+    clearTimeout(id): any { timers.delete(id); },
+    elapsed(): any { return now - epoch; },
+    pendingFrames(): any { return [...timers.values()].filter((timer) => timer.delay === 16).length; },
+    pendingTimers(): any { return timers.size; },
+    reset(): any { timers.clear(); now = epoch; },
+    flushCurrentTimers(): any { return advance(now); },
+    advanceFrame(): any { return advance(now + 16); },
+  };
+}
+
 // Mirrors the package integration tests: load generated CJS modules together in
 // VM contexts and attach/detach segment components when their hosts appear.
 function loadProject(output): any {
+  const clock = createFrameClock();
   const modules = new Map<any, any>();
   let pageDefinition;
   let segmentDefinition;
@@ -111,7 +162,8 @@ function loadProject(output): any {
       module, exports: module.exports, require: (id) => load(resolve(dirname(path), id)),
       Page: (definition) => { pageDefinition = definition; },
       Component: (definition) => { segmentDefinition = definition; },
-      wx, console, performance, setTimeout, clearTimeout, queueMicrotask,
+      wx, console, performance, Date: clock.Date,
+      setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, queueMicrotask,
     }, { filename: path });
     return module.exports;
   }
@@ -119,13 +171,19 @@ function loadProject(output): any {
   load(join(output, `${route}.js`));
 
   return function create(instrumented): any {
+    clock.reset();
     const instances = new Map<any, any>();
+    let writes = 0;
     let measurements: any = null;
     let syncing = false;
     let syncAgain = false;
     let page;
     function record(kind, change): any {
-      if (instrumented && measurements) measurements[kind].push(payloadBytes(change));
+      writes += 1;
+      if (instrumented && measurements) {
+        measurements[kind].push(payloadBytes(change));
+        measurements[`${kind}Paths`].push(Object.keys(change).length);
+      }
     }
     function requestSync(): any {
       if (syncing) { syncAgain = true; return; }
@@ -175,9 +233,11 @@ function loadProject(output): any {
       },
     };
     return {
-      page, instances,
+      page, instances, clock,
+      writes(): any { return writes; },
+      advanceFrame(): any { return clock.advanceFrame(); },
       start(): any {
-        measurements = { page: [], segment: [], stages: [] };
+        measurements = { page: [], segment: [], pagePaths: [], segmentPaths: [], stages: [] };
         if (instrumented) (wx as any).__rnWeappMetrics = (record) => measurements?.stages.push(record);
       },
       finish(): any {
@@ -213,9 +273,15 @@ function visibleNodes(fake): any {
   return nodes;
 }
 
-async function settle(): Promise<any> {
-  // Flush fake setData callbacks and page microtask batching, not arbitrary timers.
-  for (let i = 0; i < 6; i += 1) await Promise.resolve();
+async function settle(fake?): Promise<any> {
+  // Animation updates can schedule React's zero-delay host callback after a
+  // microtask. Drain only currently due work, never advance to the next tick or
+  // a long list-window timer. Ordinary measured phases flush microtasks only;
+  // teardown also drains due callbacks so the reused scheduler is not stranded.
+  for (let i = 0; i < 6; i += 1) {
+    await Promise.resolve();
+    if (fake && fake.clock.flushCurrentTimers()) throw new Error('Microtask flushing ran an extra animation tick');
+  }
 }
 
 function dispatch(fake, action, value, timestamp): any {
@@ -253,7 +319,59 @@ function snapshot(fake): any {
     if (node.shape) return node.slots.map((slot) => slot.text ?? '').join('');
     return (node.text ?? '') + [...(node.children ?? []), ...(segment?.data.tree ?? [])].map(textUnder).join('');
   }
-  return { nodeCount: nodes.length, islandCount: nodes.filter((node) => node.shape).length, segmentInstances: fake.instances.size, cells, style: styled?.style, leafText: textUnder(leaf), staticText: textUnder(textNode), fallbackText: textUnder(fallbackNode) };
+  const animated = nodes.find((node) => node.testID === 'animated');
+  const cellSnapshots = new Map(nodes.filter((node) => /^cell-/.test(node.testID)).map((node) => [node.testID, JSON.stringify(node)]));
+  return { nodeCount: nodes.length, islandCount: nodes.filter((node) => node.shape).length, segmentInstances: fake.instances.size, cells, cellSnapshots, style: styled?.style, animationStyle: animated?.style, leafText: textUnder(leaf), staticText: textUnder(textNode), fallbackText: textUnder(fallbackNode) };
+}
+
+function assertCellOrder(current, expected, previous?): any {
+  if (current.cells.size !== expected.length || [...current.cells.keys()].some((key, index) => key !== expected[index])) {
+    throw new Error('Repeated rows did not preserve the expected keyed order');
+  }
+  if (previous && [...current.cells].some(([key, id]) => previous.cells.has(key) && (previous.cells.get(key) !== id || previous.cellSnapshots.get(key) !== current.cellSnapshots.get(key)))) {
+    throw new Error('Stable keyed rows lost their host IDs or fixed subtree snapshots');
+  }
+}
+
+function animationPosition(current): any {
+  const opacity = Number(current.animationStyle?.match(/(?:^|;)opacity:([-+\d.e]+)/)?.[1]);
+  const translateX = Number(current.animationStyle?.match(/translateX\(([-+\d.e]+)(?:px)?\)/)?.[1]);
+  if (!Number.isFinite(opacity) || !Number.isFinite(translateX)) throw new Error('Animated styles were not rendered');
+  return { opacity, translateX };
+}
+
+async function measureUpdates(fake, animated): Promise<any> {
+  const distinct = new Set<any>();
+  const updateEndToEndMs: number[] = [];
+  const frameStart = fake.clock.elapsed();
+  for (let step = 1; step <= 60; step += 1) {
+    const beforeWrites = fake.writes();
+    const start = performance.now();
+    if (animated) {
+      if (fake.advanceFrame() !== 1) throw new Error('Expected one actual animation tick per measured frame');
+    } else dispatch(fake, 'advance', undefined, step);
+    await settle(animated ? fake : undefined);
+    updateEndToEndMs.push(performance.now() - start);
+    const current = snapshot(fake);
+    if (fake.writes() <= beforeWrites) throw new Error(`${animated ? 'Animation frame' : 'Text update'} ${step} did not apply a patch`);
+    if (animated) {
+      const { opacity, translateX } = animationPosition(current);
+      if (Math.abs(opacity - step / 60) > 1e-9 || Math.abs(translateX - step * 2) > 1e-9) {
+        throw new Error('Animation frame did not reach its expected JS-driver position');
+      }
+      distinct.add(current.animationStyle);
+    } else {
+      if (current.staticText !== `frequent ${step}`) throw new Error('Frequent text update did not render its distinct value');
+      distinct.add(current.staticText);
+    }
+  }
+  if (distinct.size !== 60) throw new Error('Workload did not produce 60 distinct updates');
+  if (animated && (fake.clock.elapsed() - frameStart !== 960 || fake.clock.pendingFrames())) throw new Error('Animation did not finish after 60 measured frames');
+  return {
+    elapsedMs: updateEndToEndMs.reduce((sum, duration) => sum + duration, 0),
+    updates: 60, distinctUpdates: distinct.size, updateEndToEndMs,
+    ...(animated ? { frames: 60, frameClockMs: fake.clock.elapsed() - frameStart } : {}),
+  };
 }
 
 async function sample(create, scenario, instrumented): Promise<any> {
@@ -266,17 +384,33 @@ async function sample(create, scenario, instrumented): Promise<any> {
     const operations = [['initial', 'load'], ...scenarios[scenario]];
     for (let index = 0; index < operations.length; index += 1) {
       const [phase, action, value] = operations[index];
+      if (action === 'animation-frames') {
+        dispatch(fake, 'animate', undefined, index);
+        await settle();
+        // timing establishes startTime on its FIRST tick, not on start().
+        if (fake.advanceFrame() !== 1) throw new Error('Animation priming tick was missing');
+        await settle(fake);
+        const primed = animationPosition(snapshot(fake));
+        if (primed.opacity !== 0 || primed.translateX !== 0) throw new Error('Animation did not prime at its initial position');
+      }
       fake.start();
-      const start = performance.now();
-      if (action === 'load') fake.page.onLoad({ scenario, depth: depths[scenario] });
-      else dispatch(fake, action, value, index);
-      await settle();
-      const elapsedMs = performance.now() - start;
+      let workload: any;
+      let elapsedMs;
+      if (action === 'text-updates' || action === 'animation-frames') {
+        workload = await measureUpdates(fake, action === 'animation-frames');
+        elapsedMs = workload.elapsedMs;
+      } else {
+        const start = performance.now();
+        if (action === 'load') fake.page.onLoad({ scenario, depth: depths[scenario] });
+        else dispatch(fake, action, value, index);
+        await settle();
+        elapsedMs = performance.now() - start;
+      }
       const calls = fake.finish();
       if (instrumented) {
         for (const scope of ['page', 'segment']) {
-          const recorded = calls.stages.filter((item) => item.kind === 'setData' && item.scope === scope).map((item) => item.bytes);
-          if (recorded.length !== calls[scope].length || recorded.some((bytes, item) => bytes !== calls[scope][item])) {
+          const recorded = calls.stages.filter((item) => item.kind === 'setData' && item.scope === scope);
+          if (recorded.length !== calls[scope].length || recorded.some((record, item) => record.bytes !== calls[scope][item] || record.paths !== calls[`${scope}Paths`][item])) {
             throw new Error(`Instrumentation mismatch for ${scope} setData`);
           }
         }
@@ -284,7 +418,22 @@ async function sample(create, scenario, instrumented): Promise<any> {
       const current = snapshot(fake);
       if (!initial) initial = current;
       const reusedCells = previous ? [...current.cells].filter(([key, id]) => previous.cells.get(key) === id).length : 0;
-      phases[phase] = { elapsedMs, calls, nodeCount: current.nodeCount, islandCount: current.islandCount, segmentInstances: current.segmentInstances, renderedCells: current.cells.size, reusedCells };
+      phases[phase] = { ...workload, elapsedMs, calls, nodeCount: current.nodeCount, islandCount: current.islandCount, segmentInstances: current.segmentInstances, renderedCells: current.cells.size, reusedCells };
+      if (scenario !== 'animation-60' && fake.clock.elapsed() !== 0) throw new Error('Ordinary scenario advanced VM timers');
+      if (scenario === 'large-tree') {
+        assertCellOrder(current, Array.from({ length: 1000 }, (_, item) => `cell-large-${item}`), previous);
+        if (phase === 'update' && current.staticText === initial.staticText) {
+          throw new Error('Large tree must change only the top label, preserving all fixed rows');
+        }
+      }
+      if (scenario === 'keyed-list') {
+        const expected = Array.from({ length: 1000 }, (_, item) => `cell-keyed-${item}`);
+        if (phase === 'insert') expected.splice(500, 0, 'cell-keyed--1');
+        if (phase === 'reorder') [expected[500], expected[501]] = [expected[501], expected[500]];
+        assertCellOrder(current, expected, previous);
+        if (phase === 'remove') assertCellOrder(current, expected, initial);
+        if (phase === 'insert' && [...previous.cells.values()].includes(current.cells.get('cell-keyed--1'))) throw new Error('Inserted row reused an existing host ID');
+      }
       if (scenario === 'static-text' && phase === 'update' && current.staticText === initial.staticText) throw new Error('Text update did not change');
       if (scenario === 'fallback' && phase === 'empty' && current.fallbackText !== '') throw new Error('Empty fallback did not render');
       if (scenario === 'fallback' && phase === 'array' && current.fallbackText !== 'leftright') throw new Error('Array fallback did not render');
@@ -302,11 +451,25 @@ async function sample(create, scenario, instrumented): Promise<any> {
       if (scenario === 'list' && phase === 'remove' && ([...current.cells.keys()].some((key) => !listBeforeInsert.has(key)) || current.cells.size !== listBeforeInsert.size)) throw new Error('List deletion did not restore the window');
       previous = current;
     }
+    if (scenario === 'animation-60') {
+      // Start another unmeasured animation to verify that page unmount cancels
+      // the shared tick timer, rather than merely observing a completed run.
+      dispatch(fake, 'animate', undefined, 1000);
+      await settle();
+      if (fake.clock.pendingFrames() !== 1) throw new Error('Cancellation check did not start an animation');
+    }
     return phases;
   } finally {
-    await settle();
-    fake.close();
-    await settle();
+    try {
+      await settle();
+      fake.close();
+      await settle(fake);
+      if (fake.clock.pendingFrames()) throw new Error('Page unload did not cancel animation timers');
+      if (fake.clock.pendingTimers()) throw new Error('Page unload left pending VM timers');
+    } finally {
+      fake.finish();
+      fake.clock.reset();
+    }
   }
 }
 
@@ -321,28 +484,37 @@ function summarize(samples, instrumented): any {
       segmentInstances: distribution(values.map((value) => value.segmentInstances)),
       renderedCells: distribution(values.map((value) => value.renderedCells)),
       reusedCells: distribution(values.map((value) => value.reusedCells)),
-      samples: values.map((value) => ({
-        endToEndMs: value.elapsedMs, nodes: value.nodeCount, islandInstances: value.islandCount, segmentInstances: value.segmentInstances,
-        renderedCells: value.renderedCells, reusedCells: value.reusedCells,
-        ...(instrumented ? { pagePayloadBytes: value.calls.page, segmentPayloadBytes: value.calls.segment } : {}),
-      })),
+      samples: values.map((value) => publicSample(value, instrumented)),
     };
+    for (const key of ['updates', 'distinctUpdates', 'frames', 'frameClockMs']) {
+      if (values[0][key] !== undefined) metrics[key] = distribution(values.map((value) => value[key]));
+    }
+    if (values[0].updateEndToEndMs) metrics.updateEndToEndMs = distribution(values.flatMap((value) => value.updateEndToEndMs));
     if (instrumented) {
+      const renders = values.map((value) => value.calls.stages.filter((record) => record.kind === 'react-render'));
       const commits = values.map((value) => value.calls.stages.filter((record) => record.kind === 'commit'));
-      const diffs = values.flatMap((value) => value.calls.stages.filter((record) => record.kind === 'diff'));
+      const diffs = values.map((value) => value.calls.stages.filter((record) => record.kind === 'diff'));
+      metrics.reactRendersPerSample = distribution(renders.map((records) => records.length));
+      metrics.reactRenderMsPerCommit = distribution(renders.flat().map((record) => record.durationMs));
+      metrics.reactRenderMsPerSample = distribution(renders.map((records) => records.reduce((sum, record) => sum + record.durationMs, 0)));
       metrics.commitsPerSample = distribution(commits.map((records) => records.length));
       metrics.serializationMsPerCommit = distribution(commits.flat().map((record) => record.durationMs));
+      metrics.serializationMsPerSample = distribution(commits.map((records) => records.reduce((sum, record) => sum + record.durationMs, 0)));
+      metrics.diffMsPerSample = distribution(diffs.map((records) => records.reduce((sum, record) => sum + record.durationMs, 0)));
       metrics.hostNodesPerCommit = distribution(commits.flat().map((record) => record.nodes));
       metrics.islandCandidatesPerCommit = distribution(commits.flat().map((record) => record.candidates));
       metrics.islandChecksPerCommit = distribution(commits.flat().map((record) => record.islandChecks));
       metrics.islandVerificationMsPerCommit = distribution(commits.flat().map((record) => record.islandVerificationMs));
-      metrics.diffMsPerCall = distribution(diffs.map((record) => record.durationMs));
+      metrics.diffMsPerCall = distribution(diffs.flat().map((record) => record.durationMs));
       for (const kind of ['page', 'segment']) {
         const calls = values.map((value) => value.calls[kind]);
+        const paths = values.map((value) => value.calls.stages.filter((record) => record.kind === 'setData' && record.scope === kind).map((record) => record.paths));
         metrics[kind] = {
           callsPerSample: distribution(calls.map((items) => items.length)),
           bytesPerSample: distribution(calls.map((items) => items.reduce((sum, item) => sum + item, 0))),
           bytesPerCall: distribution(calls.flat()),
+          pathsPerSample: distribution(paths.map((items) => items.reduce((sum, item) => sum + item, 0))),
+          pathsPerCall: distribution(paths.flat()),
         };
       }
     }
@@ -363,24 +535,34 @@ export async function collectPairs(run, warmup, iterations): Promise<any> {
   return pairs;
 }
 
-// Whitelist numeric measurements rather than exposing renderer state or patches.
-function publicPhases(phases, instrumented): any {
-  return Object.fromEntries(Object.entries<any>(phases).map(([phase, value]) => {
-    const result: any = {
-      endToEndMs: value.elapsedMs, nodes: value.nodeCount, islandInstances: value.islandCount,
-      segmentInstances: value.segmentInstances, renderedCells: value.renderedCells, reusedCells: value.reusedCells,
-    };
-    if (instrumented) {
-      result.pagePayloadBytes = value.calls.page;
-      result.segmentPayloadBytes = value.calls.segment;
-      result.stages = {
-        commits: value.calls.stages.filter((record) => record.kind === 'commit').map(({ durationMs, nodes, candidates, islands, islandChecks, islandVerificationMs, fallbacks }) => ({ durationMs, nodes, candidates, islands, islandChecks, islandVerificationMs, fallbacks })),
-        diffs: value.calls.stages.filter((record) => record.kind === 'diff').map(({ scope, durationMs }) => ({ scope, durationMs })),
-        setData: value.calls.stages.filter((record) => record.kind === 'setData').map(({ scope, paths, bytes }) => ({ scope, paths, bytes })),
-      };
+// One numeric whitelist for compare pairs AND ordinary raw samples. Stage
+// summaries remain separate so additional measured stages can be added later.
+function publicSample(value, instrumented): any {
+  const result: any = {
+    endToEndMs: value.elapsedMs, nodes: value.nodeCount, islandInstances: value.islandCount,
+    segmentInstances: value.segmentInstances, renderedCells: value.renderedCells, reusedCells: value.reusedCells,
+  };
+  for (const key of ['updates', 'distinctUpdates', 'frames', 'frameClockMs', 'updateEndToEndMs']) {
+    if (value[key] !== undefined) result[key] = value[key];
+  }
+  if (instrumented) {
+    result.pagePayloadBytes = value.calls.page;
+    result.segmentPayloadBytes = value.calls.segment;
+    for (const scope of ['page', 'segment']) {
+      result[`${scope}PathCounts`] = value.calls.stages.filter((record) => record.kind === 'setData' && record.scope === scope).map((record) => record.paths);
     }
-    return [phase, result];
-  }));
+    result.stages = {
+      reactRenders: value.calls.stages.filter((record) => record.kind === 'react-render').map(({ phase, durationMs }) => ({ phase, durationMs })),
+      commits: value.calls.stages.filter((record) => record.kind === 'commit').map(({ durationMs, nodes, candidates, islands, islandChecks, islandVerificationMs, fallbacks }) => ({ durationMs, nodes, candidates, islands, islandChecks, islandVerificationMs, fallbacks })),
+      diffs: value.calls.stages.filter((record) => record.kind === 'diff').map(({ scope, durationMs }) => ({ scope, durationMs })),
+      setData: value.calls.stages.filter((record) => record.kind === 'setData').map(({ scope, paths, bytes }) => ({ scope, paths, bytes })),
+    };
+  }
+  return result;
+}
+
+function publicPhases(phases, instrumented): any {
+  return Object.fromEntries(Object.entries<any>(phases).map(([phase, value]) => [phase, publicSample(value, instrumented)]));
 }
 
 function pairedDifferences(pairs, instrumented): any {
@@ -392,7 +574,12 @@ function pairedDifferences(pairs, instrumented): any {
     for (const key of ['endToEndMs', 'nodes', 'islandInstances', 'segmentInstances', 'renderedCells', 'reusedCells']) {
       metrics[key] = delta((value) => value[key]);
     }
+    for (const key of ['updates', 'distinctUpdates', 'frames', 'frameClockMs']) {
+      if (values[0][0][key] !== undefined) metrics[key] = delta((value) => value[key]);
+    }
     if (instrumented) {
+      metrics.reactRendersPerSample = delta((value) => value.stages.reactRenders.length);
+      metrics.reactRenderMsPerSample = delta((value) => value.stages.reactRenders.reduce((sum, record) => sum + record.durationMs, 0));
       metrics.commitsPerSample = delta((value) => value.stages.commits.length);
       metrics.serializationMsPerSample = delta((value) => value.stages.commits.reduce((sum, record) => sum + record.durationMs, 0));
       metrics.islandVerificationMsPerSample = delta((value) => value.stages.commits.reduce((sum, record) => sum + record.islandVerificationMs, 0));
@@ -401,6 +588,7 @@ function pairedDifferences(pairs, instrumented): any {
         metrics[scope] = {
           callsPerSample: delta((value) => value[`${scope}PayloadBytes`].length),
           bytesPerSample: delta((value) => value[`${scope}PayloadBytes`].reduce((sum, bytes) => sum + bytes, 0)),
+          pathsPerSample: delta((value) => value[`${scope}PathCounts`].reduce((sum, paths) => sum + paths, 0)),
         };
       }
     }
@@ -501,13 +689,20 @@ export async function runBenchmark(input = {}): Promise<any> {
         build: comparing
           ? `same temporary fixture and workspace; baseline and optimized rebuilt sequentially into independent outputs; first build of each may be affected by previous builds, buildWarmup=${options.buildWarmup}; build timings use metrics=${options.instrumentation !== 'off'}, main sizes use metrics=${options.instrumentation === 'on'}; artifacts show each available metrics build`
           : `temporary fixture, same output rebuilt in one process; first build cold if buildWarmup=0, otherwise warm; staticIslands ${options.mode === 'optimized' ? 'on' : 'off'}; build timings use metrics=${options.instrumentation !== 'off'}, sizes use metrics=${options.instrumentation === 'on'}`,
-        timing: 'wall-clock JS from load/dispatch through six microtasks, including fake patch cloning/segment sync; on also collects commit/serialization, diff and UTF-8 counts; neither represents screen paint',
-        bytes: 'JSON.stringify(patch) UTF-8 estimate, not WeChat bridge bytes; calls/bytes per sample and bytes per individual call',
+        timing: 'real performance.now elapsed JS time from load/dispatch or explicit frame advance through six microtasks, including fake patch cloning/segment sync; repeated-update phases sum 60 individual elapsed intervals, excluding snapshot assertions and animation priming; VM Date.now/setTimeout/clearTimeout use a deterministic clock, not the CPU-duration clock; on also collects production-profiling React Profiler actualDuration (subtree render/reconciliation including render-phase host work), separate commit/serialization, diff and UTF-8 counts; Profiler excludes serialization, diff, event dispatch, commit effects and paint; profiling overhead means on/off timings are not interchangeable; neither represents screen paint',
+        bytes: 'JSON.stringify(patch) UTF-8 estimate, not WeChat bridge bytes; calls/bytes/changed-path counts per sample and bytes/paths per individual setData call; path counts come from existing numeric setData stages',
         percentiles: 'nearest rank; exploratory, not a release or real-device result',
         ...(comparing ? { pairing: 'per scenario and instrumentation: zero-based measured pairs alternate baseline-first on even indices and optimized-first on odd indices; warmups use preceding negative indices and are discarded; differences are optimized minus baseline per pair, with serialization and diff durations summed per sample before differencing' } : {}),
         list: { datasetSize: 100, initialNumToRender: 8, windowSize: 1, itemHeight: 100, viewportHeight: 667, maxToRenderPerBatch: 100, updateCellsBatchingPeriodMs: 100000, timers: 'not advanced; immediate visible-window changes only', layout: 'no fake selector measurements' },
+        workloads: {
+          'large-tree': { rows: 1000, hostsPerRow: 2, update: 'top-level state re-executes all View/Text rows with fixed styles; only the top label changes; no memoized rows' },
+          'keyed-list': { items: 1000, insertionIndex: 500, reorderIndices: [500, 501], windowed: false, update: 'stable-key middle insertion, removal, then adjacent middle swap; exact order and preserved host IDs asserted after every phase' },
+          'frequent-text': { updates: 60, microtasksPerUpdate: 6, update: '60 separate dispatched updates with patch flushing and distinct intermediate/final text assertions; not one batched event' },
+          'animation-60': { frames: 60, frameIntervalMs: 16, durationMs: 960, primingFrames: 1, microtasksPerFrame: 6, driver: 'actual Animated.timing/useAnimatedValue JS driver with linear easing, opacity and translateX; first tick primes startTime before measurement; then advance 60 * 16ms; every frame applies a distinct update and final styles are asserted; unload cancels a restarted unmeasured animation' },
+        },
+        frameClock: 'VM timers are reset/cleared for every fresh page in the reused VM; ordinary scenarios never advance timers, so long list-window timers cannot fire accidentally; animation and teardown drain currently due zero-delay React work without advancing time; no real sleeps',
         depth: { templateDepth, leafHostDepths: depths },
-        limitations: `Node counts describe serialized nodes, not actual WeChat render nodes. Commit timings cover serialization after React commit, not full React reconciliation; fallback counts cover only rechecked islands. No device rendering, mixed multi-page or real-app scenarios. Instrumentation groups run sequentially${comparing ? '; only baseline and optimized within each group are paired/interleaved' : ', not paired/interleaved'}.`,
+        limitations: `Node counts describe serialized nodes, not actual WeChat render nodes. Commit timings cover serialization after React commit; reactRenderMs uses Profiler actualDuration, not wall-clock time or just component functions; fallback counts cover only rechecked islands. No device rendering, mixed multi-page or real-app scenarios. Instrumentation groups run sequentially${comparing ? '; only baseline and optimized within each group are paired/interleaved' : ', not paired/interleaved'}.`,
       },
       build: comparing ? Object.fromEntries(variants.map((mode) => [mode, builds[mode].build])) : builds[options.mode].build,
       scenarios: result,

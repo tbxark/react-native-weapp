@@ -37,7 +37,7 @@ function executePage(output?, wx = {}): any {
     runInNewContext(readFileSync(path, 'utf8'), {
       module, exports: module.exports, require: (id) => load(resolve(dirname(path), id)),
       Page: (page) => { definition = page; }, Component() {}, console,
-      wx, setTimeout, clearTimeout, queueMicrotask,
+      wx, performance, setTimeout, clearTimeout, queueMicrotask,
     }, { filename: path });
     return module.exports;
   }
@@ -99,8 +99,12 @@ test('opt-in build emits WXML islands and preserves dynamic fallback and event f
 test('profiling is opt-in, data-free, and cannot break page rendering', async (t) => {
   const cwd = await project(t);
   const config = { pages: { 'pages/index/index': './App.tsx' } };
-  await buildWeapp({ ...config, outDir: 'plain' }, cwd);
-  await buildWeapp({ ...config, outDir: 'profiled', renderOptimization: { staticIslands: true, metrics: true } }, cwd);
+  await buildWeapp({ ...config, outDir: 'plain', web: { outDir: 'plain-web' } }, cwd);
+  await buildWeapp({ ...config, outDir: 'profiled', web: { outDir: 'profiled-web' }, renderOptimization: { staticIslands: true, metrics: true } }, cwd);
+  const plainBrowser = await readFile(join(cwd, 'plain-web/app.js'), 'utf8');
+  const profiledBrowser = await readFile(join(cwd, 'profiled-web/app.js'), 'utf8');
+  assert.equal(profiledBrowser, plainBrowser);
+  assert.doesNotMatch(profiledBrowser, /__RN_WEAPP_METRICS__/);
   const records: any[] = [];
   const wx = { __rnWeappMetrics: (record) => { records.push(record); throw new Error('observer failure'); } };
   const plain = executePage(join(cwd, 'plain'), wx);
@@ -109,11 +113,19 @@ test('profiling is opt-in, data-free, and cannot break page rendering', async (t
   t.after(() => { plain.onUnload(); profiled.onUnload(); });
   await Promise.resolve();
   assert.ok(records.some((item) => item.kind === 'commit' && item.nodes > 0));
+  const rendered = records.filter((item) => item.kind === 'react-render');
+  assert.equal(rendered.length, 1);
+  assert.equal(rendered[0].phase, 'mount');
+  assert.ok(Number.isFinite(rendered[0].durationMs) && rendered[0].durationMs >= 0);
   assert.ok(records.some((item) => item.kind === 'diff' && item.scope === 'page'));
   assert.ok(records.some((item) => item.kind === 'setData' && item.bytes > 0));
   assert.ok(!JSON.stringify(records).includes('Ada'));
   tap(profiled, 'toggle');
   assert.ok(profiled.updates.length > 1);
+  await Promise.resolve();
+  const updated = records.filter((item) => item.kind === 'react-render' && item.phase === 'update');
+  assert.equal(updated.length, 1);
+  assert.ok(Number.isFinite(updated[0].durationMs) && updated[0].durationMs >= 0);
 });
 
 test('profiling callbacks cannot reenter a commit or leak rejected promises', async (t) => {

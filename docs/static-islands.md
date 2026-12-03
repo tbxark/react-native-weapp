@@ -15,6 +15,6 @@ STATIC_ISLANDS=false RENDER_METRICS=true WEAPP_APPID=你的AppID node dist/cli.j
 
 在同一真机上交替测试两组，记录微信版本、基础库、设备、操作结果及性能工具的首屏和交互耗时；iOS 和 Android 分别记录。真机数据不可由模拟器或 Node 基准代替。
 
-在本仓库根目录可运行 `node --import tsx scripts/benchmark-rendering.ts --mode compare --iterations 100` 交错采集两组数据，也可选择 `--mode baseline` 或 `--mode optimized`。报告来自 Node 模拟环境，`setData` 字节为 JSON 估算，不代表微信实际渲染或真机性能。
+在本仓库根目录可运行 `node --import tsx scripts/benchmark-rendering.ts --mode compare --iterations 100` 交错采集两组数据，也可选择 `--mode baseline` 或 `--mode optimized`。报告来自 Node 模拟环境，`setData` 字节为 JSON 估算，不代表微信实际渲染或真机性能。场景、计时边界及已采集数据见[渲染性能基线](rendering-baseline.md)。
 
-调试构建可单独设置 `renderOptimization: { metrics: true }`，并在页面模块加载时设置 `wx.__rnWeappMetrics = (record) => { /* 本地记录 */ }`。记录包括 commit 序列化耗时和节点数、静态岛校验耗时与回退原因、diff 耗时，以及页面/分段 `setData` 次数和 JSON UTF-8 字节估算，不包含文本、样式或数据值；不会自动上传。埋点会增加开销，默认关闭，不能把回调时间当作屏幕绘制时间。
+调试构建可单独设置 `renderOptimization: { metrics: true }`，并在页面模块加载时设置 `wx.__rnWeappMetrics = (record) => { /* 本地记录 */ }`。记录包括 `react-render`（React Profiler 的子树 render/reconciliation 耗时和 mount/update 阶段）、commit 序列化耗时和节点数、静态岛校验耗时与回退原因、diff 耗时，以及页面/分段 `setData` 路径数和 JSON UTF-8 字节估算，不包含文本、样式或数据值；不会自动上传。开启 metrics 的微信构建使用固定版本 reconciler 的 profiling 变体，普通构建和 Web 不受影响。Profiler 时间包含 render 阶段宿主工作，不包含序列化、diff、事件处理、commit effect 或屏幕绘制；埋点与 profiling 都会增加开销，默认关闭。

@@ -35,6 +35,9 @@ export function bundleConfig({ cwd, input, project, platform, assetPrefix, const
       extensions: [...sourceExtensions, '.json'],
       alias: {
         'react-native': components,
+        ...(platform === 'neutral' && constants.__RN_WEAPP_METRICS__ === 'true'
+          ? { 'react-reconciler$': require.resolve('react-reconciler/cjs/react-reconciler.profiling.js') }
+          : {}),
         'react/jsx-dev-runtime': require.resolve('react/jsx-dev-runtime'),
         'react/jsx-runtime': require.resolve('react/jsx-runtime'),
         react: require.resolve('react'),
