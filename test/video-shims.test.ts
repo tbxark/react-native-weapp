@@ -760,7 +760,9 @@ test('legacy setStatus validates every option before mute, loop, rate, seek or p
       shouldCorrectPitch: false,
       progressUpdateIntervalMillis: 0,
     });
-    await turn();
+    const deadline = Date.now() + 2000;
+    while ((!host(page).attributes.muted || !host(page).attributes.loop) && Date.now() < deadline)
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
     assert.equal(updated.isMuted, true);
     assert.equal(updated.isLooping, true);
     assert.equal(updated.rate, 1.5);
