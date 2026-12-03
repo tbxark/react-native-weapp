@@ -32,6 +32,42 @@ test('timing reaches toValue and stop reports unfinished', (t) => {
   assert.ok(stopped.getValue() < 10);
 });
 
+test('native-driver requests retain the JS timing fallback and current-value semantics', (t) => {
+  const clock = timers(t);
+  const values = [new Animated.Value(0), new Animated.Value(0)];
+  const updates: number[][] = [[], []];
+  const results: any[][] = [[], []];
+  values.forEach((value, index) => {
+    value.setOffset(2);
+    value.addListener(({ value: current }) => updates[index].push(current));
+    Animated.timing(value, { toValue: 1, duration: 960, easing: Easing.linear, useNativeDriver: Boolean(index) })
+      .start((result) => results[index].push(result));
+  });
+  clock.tick(16);
+  for (let frame = 1; frame <= 60; frame++) {
+    clock.tick(16);
+    assert.equal(values[1].getValue(), values[0].getValue());
+  }
+  assert.deepEqual(updates[1], updates[0]);
+  assert.equal(updates[1].length, 61);
+  assert.deepEqual(results[1], [{ finished: true }]);
+  assert.deepEqual(results[1], results[0]);
+
+  values.forEach((value, index) => {
+    Animated.timing(value, { toValue: 5, duration: 960, easing: Easing.linear, useNativeDriver: Boolean(index) })
+      .start((result) => results[index].push(result));
+  });
+  advance(clock, 496);
+  const stopped: number[] = [];
+  values.forEach((value) => value.stopAnimation((current) => stopped.push(current)));
+  assert.deepEqual(stopped, [5, 5]);
+  const counts = updates.map((items) => items.length);
+  advance(clock, 1000);
+  assert.deepEqual(updates.map((items) => items.length), counts);
+  assert.deepEqual(results[1], [{ finished: true }, { finished: false }]);
+  assert.deepEqual(results[1], results[0]);
+});
+
 test('spring settles near its target', (t) => {
   const clock = timers(t);
   const value = new Animated.Value(0);
@@ -287,6 +323,50 @@ test('Animated.View commits animated styles and unmount removes subscriptions', 
   value.setValue(0);
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(writes.length, commitsBeforeUnmount);
+});
+
+test('native-driver fallback keeps shared and unsupported styles live through restart and unmount', async (t) => {
+  const clock = timers(t);
+  const value = new Animated.Value(0);
+  const writes: any[] = [];
+  const root = mount(createElement(Fragment, null,
+    createElement(Animated.View, { style: { opacity: value, transform: [{ translateX: value.interpolate({ inputRange: [0, 1], outputRange: [0, 100] }) }] } }),
+    createElement(Animated.Text, { style: { width: value.interpolate({ inputRange: [0, 1], outputRange: [10, 20] }) } }, 'shared'),
+  ), (tree) => writes.push(tree));
+  t.after(() => { value.stopAnimation(); root.unmount(); });
+  const settle = async () => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+  await settle();
+  const results: any[] = [];
+  Animated.timing(value, { toValue: 1, duration: 64, easing: (t) => t * t, useNativeDriver: true })
+    .start((result) => results.push(result));
+  advance(clock, 48);
+  await settle();
+  assert.equal(value.getValue(), 0.25);
+  assert.match(writes.at(-1)[0].style, /opacity:0\.25/);
+  assert.match(writes.at(-1)[0].style, /translateX\(25px\)/);
+  assert.match(writes.at(-1)[1].style, /width:12\.5px/);
+
+  Animated.timing(value, { toValue: 0, duration: 16, easing: Easing.linear, useNativeDriver: false })
+    .start((result) => results.push(result));
+  assert.deepEqual(results, [{ finished: false }]);
+  advance(clock, 32);
+  await settle();
+  assert.equal(value.getValue(), 0);
+  assert.match(writes.at(-1)[0].style, /opacity:0/);
+  assert.match(writes.at(-1)[1].style, /width:10px/);
+  assert.deepEqual(results, [{ finished: false }, { finished: true }]);
+
+  Animated.timing(value, { toValue: 1, duration: 64, useNativeDriver: true }).start();
+  root.unmount();
+  await settle();
+  const commits = writes.length;
+  advance(clock, 100);
+  await settle();
+  assert.equal(value.listeners.size, 0);
+  assert.equal(writes.length, commits);
 });
 
 test('composition reports a result on each start, including empty groups', (t) => {

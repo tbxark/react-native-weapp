@@ -206,3 +206,34 @@ node --import tsx scripts/benchmark-styles.ts --baseline-ref b6ef77e --iteration
 - 如后续用户同意接入，需默认关闭、保护 compiler-runtime 固定映射、按真实路径过滤应用源文件、lazy-load Babel 7 桥接并补完整集成/差分测试。Babel 7 避免提高当前 Node 最低版本；编译器收益、广泛 Expo 应用和真机行为均未验证。
 
 是否实际接入仍待用户决策；本阶段不替用户选择，也不将可行性实验称作功能交付。参考 [React 安装](https://react.dev/learn/react-compiler/installation)、[target](https://react.dev/reference/react-compiler/target)、[Rolldown 插件 API](https://rolldown.rs/apis/plugin-api)、[Babel API](https://babeljs.io/docs/babel-core)、[Expo 指引](https://docs.expo.dev/guides/react-compiler/)。
+
+## P1-5：原生动画评估与 JS 回退
+
+结论：transform/opacity 的单次 timing 可以描述为平台动画，但尚未证明停止读值、重启及样式所有权与现有 Animated 等价。本阶段交付可行性评估和回退回归测试，**未接入原生驱动**。`useNativeDriver: true` 当前与 false 使用同一 JS 路径；Web 预览也不切换驱动，60 帧场景仍为 60 次 `setData` / 10607 B，不能声称桥接次数或真机帧率改善。
+
+### 平台能力与语义缺口
+
+2026-12-03 核对官方文档：
+
+- [wx.createAnimation](https://developers.weixin.qq.com/miniprogram/dev/api/ui/animation/wx.createAnimation.html) 支持 duration/delay，timingFunction 文档列出 linear、ease、ease-in、ease-in-out、ease-out、step-start、step-end 七种字符串；不能直接传入当前 JS easing 函数。
+- [Animation](https://developers.weixin.qq.com/miniprogram/dev/api/ui/animation/Animation.html) 提供 opacity、transform、step/export 等描述接口，未列出 stop、当前播放值或完成/取消回调。export 清理的是描述队列，不是已交给视图的播放；不能将再 export 或逻辑层计时器视作停止/完成证明。
+- [NodesRef.fields](https://developers.weixin.qq.com/miniprogram/dev/api/wxml/NodesRef.fields.html) 从基础库 2.1.0 支持 computedStyle 当前样式查询。不能说微信完全无法读样式，但经 selector query 回调读取、冻结并转交 JS 并非现有同步 `stopAnimation(callback)` 的等价接口；查询期间的继续播放、transform 反解与实际开始时间仍需验证。
+- CSS transition 可提交起点和终点，keyframes 可预声明，浏览器 Web Animations 还能读 currentTime/暂停。它们不自动解决样式覆盖：动画移除后会恢复底层样式，完成后也需持久化终值；浏览器能力不能直接作为微信保证。参考 [CSS Transitions](https://www.w3.org/TR/css-transitions-1/)、[CSS Animations](https://www.w3.org/TR/css-animations-1/)、[Web Animations](https://www.w3.org/TR/web-animations-1/)。
+
+如果继续实现，首个候选仅限已挂载普通 View、单消费者/单写入者、有限数值端点、单次 linear timing、正 duration、非负 delay，以及 opacity 或单个二维 transform。CSS transition 需先确认起点已渲染再提交终点；wx animation 则需白名单属性和新描述对象。两者均需 Page/segment 写入确认、真实结束事件与运行代号，防止旧回调结束新动画；普通模板、静态岛、segment、Web 样式同步都要覆盖。不能只在 `Animated.timing` 加一个 wx 调用。
+
+自定义 easing、spring/decay、tracking/组合/循环、布局样式、共享值、监听者及未验证宿主必须在启动前选择 JS 回退。正在运行的平台动画不能用逻辑层 elapsed-time 的估计值交接 JS；停止、setValue、替换动画和组件卸载必须先证明视觉值连续、只保留一个写入者、完成回调恰好一次（取消为 false），否则不应启用该路径。原生层级/同层渲染限制须按具体宿主验证，不推广普通 View 的结论。
+
+### 已验证证据与未验证门槛
+
+本机 macOS / Node 26.14.0，沿用前述锁定依赖；实验仅在 `/tmp/rnw-plan-native-animation-xRw1qp`，未改变生产动画代码或增加依赖。
+
+| 证据 | 实际结果 | 不覆盖的范围 |
+| --- | --- | --- |
+| 隔离浏览器平台动画，960 ms linear，opacity 0.2→1 / translateX 0→120 | 暂停在 480 ms 为 0.6 / 60 px；直接 cancel 回到 0.2 / 0；读取计算样式、写入底层再 cancel 保留 0.6 / 60；自然结束为 1 / 120 | 非 RN 集成、非微信、非性能测量；暂停后的冻结不证明运动中无缝交接 |
+| 真实公开 RN 入口编译的 Web fixture，`useNativeDriver: true` | 中途停止返回 0.403333…，视觉 opacity 同值，translateX 30.5 px、width 135.25 px；改用 JS 重启恢复 0.2 / 0 / 120，再次自然结束为 1 / 120 / 180；浏览器异常 0 | 证明现有 JS 回退可用，不证明原生驱动已实现 |
+| `test/animated.test.ts` 两个新增回归 | true/false 的 61 次 timing 采样、offset、停止值、完成/取消一致；共享 opacity/transform/width、自定义 easing、替换动画及卸载订阅清理通过 | Node 调度和序列化，不是平台动画播放 |
+
+截图在 `/tmp/rnw-plan-p1-5-css-animation.png`、`/tmp/rnw-plan-p1-5-rn-fallback.png`，均已查看。`npm test` 380 项、`npm run typecheck` 通过。
+
+微信开发者工具及 iOS/Android 上的原生动画、实际中途停止/重启、setValue、延迟/零时长/重复终点、transform 顺序、页面隐藏、segment 回收、最终样式保持及回调时序均 **未验证**。后续必须用相同应用、同设备交错采集 JS/平台驱动的桥接调用/字节和 metrics off 帧表现；平台性能数据留给用户，不能用 Node 60 帧累计 CPU 或浏览器原型代替。没有上传或发布。
