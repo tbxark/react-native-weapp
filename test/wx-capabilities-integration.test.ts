@@ -409,6 +409,58 @@ test('compiled wx capabilities preserve native contracts and fail closed in the 
     assert.deepEqual(forbiddenCalls, []);
   });
 
+  await t.test('concurrent Pages keep share registrations and state isolated through unload', async (t) => {
+    const compiled = project(t, output, {});
+    const first = compiled.open();
+    const second = compiled.open();
+    assert.strictEqual(first.definition, second.definition, 'both Pages use the same loaded definition');
+    assertShareDefinition(first.definition, true, true);
+    const share = first.definition.onShareAppMessage;
+    assert.strictEqual(first.page.onShareAppMessage, share);
+    assert.strictEqual(second.page.onShareAppMessage, share);
+    const firstEvent = { from: 'button', target: { id: 'first' } };
+    const secondEvent = { from: 'button', target: { id: 'second' } };
+    assertEmptyShareResult(share.call(first.page, firstEvent));
+    assertEmptyShareResult(share.call(second.page, secondEvent));
+
+    await first.mount();
+    await second.mount();
+    const firstHandlers = first.page.weappShareHandlers;
+    const secondHandlers = second.page.weappShareHandlers;
+    assert.notStrictEqual(firstHandlers.message, secondHandlers.message);
+    assert.equal(firstHandlers.message.size, 1);
+    assert.equal(secondHandlers.message.size, 1);
+    assert.notStrictEqual([...firstHandlers.message.keys()][0], [...secondHandlers.message.keys()][0]);
+    const firstInitial = share.call(first.page, firstEvent);
+    assert.equal(firstInitial.title, 'base-message-0');
+    assert.strictEqual(compiled.probe.events.at(-1), firstEvent);
+    const secondInitial = share.call(second.page, secondEvent);
+    assert.equal(secondInitial.title, 'base-message-0');
+    assert.strictEqual(compiled.probe.events.at(-1), secondEvent);
+    assert.notStrictEqual(firstInitial, secondInitial);
+
+    await first.clickAndWait('toggle-a', '0:true:true:false');
+    await first.clickAndWait('counter', '1:true:true:false');
+    assert.equal(share.call(first.page, firstEvent).title, 'a-message-1');
+    assert.equal(firstHandlers.message.size, 2);
+    assert.equal(secondHandlers.message.size, 1);
+    assert.equal(textOf(nodeFor(second.page, 'state')), '0:true:false:false');
+    assert.strictEqual(share.call(second.page, secondEvent), secondInitial);
+
+    first.unload();
+    assert.equal(first.page.weappHolder.closed, true);
+    assert.equal(firstHandlers.message.size, 0);
+    assert.equal(firstHandlers.timeline.size, 0);
+    const eventCount = compiled.probe.events.length;
+    assertEmptyShareResult(share.call(first.page, firstEvent));
+    assert.equal(compiled.probe.events.length, eventCount, 'unloaded handlers are not called');
+    assert.equal(secondHandlers.message.size, 1);
+    assert.strictEqual(share.call(second.page, secondEvent), secondInitial);
+    await second.clickAndWait('counter', '1:true:false:false');
+    assert.equal(share.call(second.page, secondEvent).title, 'base-message-1');
+    assertEmptyShareResult(share.call(first.page, firstEvent));
+  });
+
   await t.test('subscription and payment promises settle from original native callbacks without invented parameters', async (t) => {
     const subscriptions: any[] = [];
     const payments: any[] = [];

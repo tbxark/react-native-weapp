@@ -37,6 +37,18 @@ test('login rejects empty or invalid native codes and preserves native failures'
   await assert.rejects(login(), (error) => error === failure);
 });
 
+test('login rejects null or undefined results delivered after the promise is created', async (t) => {
+  let success!: (result: null | undefined) => void;
+  provideWx(t, { login(options) { success = options.success; } });
+  for (const result of [null, undefined]) {
+    const request = login();
+    const rejected = assert.rejects(request, { name: 'Error', message: 'wx.login returned no login code.' });
+    await Promise.resolve();
+    assert.doesNotThrow(() => success(result));
+    await rejected;
+  }
+});
+
 test('checkSession resolves only native success and preserves expired-session failure', async (t) => {
   let failure: any;
   let received: any;

@@ -97,8 +97,8 @@ export function login({ timeout }: LoginOptions = {}): Promise<string> {
     }
     api.login({
       ...(timeout !== undefined && { timeout }),
-      success(result: { code?: string }) {
-        if (typeof result.code !== 'string' || !result.code) reject(new Error('wx.login returned no login code.'));
+      success(result: { code?: string } | null | undefined) {
+        if (typeof result?.code !== 'string' || !result.code) reject(new Error('wx.login returned no login code.'));
         else resolve(result.code);
       },
       fail: reject,
