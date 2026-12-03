@@ -1,0 +1,73 @@
+import { createRequire } from 'node:module';
+import { sourceExtensions } from '../source-extensions.js';
+import { imagesPlugin } from './assets.js';
+import { modulePolicyPlugin } from './module-policy.js';
+import { components, routerRuntime } from './paths.js';
+
+const require = createRequire(new URL('../build.js', import.meta.url));
+const routerManifestSpecifier = 'react-native-weapp:router-manifest';
+const emptyManifest = { routes: [], notFound: null, tabs: [] };
+
+function routerManifestPlugin(manifest: any) {
+  const jsonText = JSON.stringify(manifest ?? emptyManifest);
+  return {
+    name: 'react-native-weapp-router-manifest',
+    resolveId(source: any) {
+      if (source === routerManifestSpecifier) return { id: '\0react-native-weapp:router-manifest' };
+      return null;
+    },
+    load(id: any) {
+      if (id === '\0react-native-weapp:router-manifest') {
+        return { code: `import { setManifest } from ${JSON.stringify(routerRuntime)};\nconst manifest = ${jsonText};\nsetManifest(manifest);\nexport default manifest;\n`, moduleType: 'js' };
+      }
+    },
+  };
+}
+
+export function bundleConfig({ cwd, input, project, platform, assetPrefix, constants, alias, exclude, unknownDeep, missingExports, shimAliases, usedShims, stubbedModules, manifest, optimizeImages, staticIslandsPlugin }: any): any {
+  return {
+    cwd,
+    input,
+    platform,
+    transform: { jsx: 'react-jsx', target: 'es2018', define: { 'process.env.NODE_ENV': '"production"', ...constants } },
+    resolve: {
+      mainFields: ['module', 'main'],
+      extensions: [...sourceExtensions, '.json'],
+      alias: {
+        'react-native': components,
+        'react/jsx-dev-runtime': require.resolve('react/jsx-dev-runtime'),
+        'react/jsx-runtime': require.resolve('react/jsx-runtime'),
+        react: require.resolve('react'),
+      },
+    },
+    shimMissingExports: true,
+    plugins: [modulePolicyPlugin({ cwd, alias, exclude, unknownDeep, shimAliases, usedShims, stubbedModules }), ...(staticIslandsPlugin ? [staticIslandsPlugin] : []), imagesPlugin(project, assetPrefix, optimizeImages, cwd), routerManifestPlugin(manifest)],
+    onwarn(warning: any, warn: any) {
+      if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(`${warning.message} (add it to \`alias\` or \`exclude\` if it is native-only)`);
+      if ((warning.code === 'IMPORT_IS_UNDEFINED' || warning.code === 'MISSING_EXPORT' || warning.code === 'SHIMMED_EXPORT') && /react-native|(?:src|dist)\/index\.js/.test(warning.message)) {
+        const matches = [...warning.message.matchAll(/["']([A-Za-z_$][\w$]*)["']/g)].map((match: any) => match[1]);
+        for (const name of matches) if (name !== 'react-native' && !name.includes('/')) missingExports.add(name);
+        return;
+      }
+      if (warning.code === 'PARSE_ERROR' && /Flow is not supported/.test(warning.message)) {
+        throw new Error(`${warning.message}\nThis package ships Flow-typed source. Add it to \`alias\` (with a shim) or \`exclude\` in your weapp config.`);
+      }
+      warn(warning);
+    },
+  };
+}
+
+export async function writeBundle(bundle: any, options: any, inspect?: any) {
+  try {
+    const result = await bundle.write(options);
+    if (inspect) inspect(result);
+  } catch (error: any) {
+    const text = [error?.message, ...(error?.errors ?? []).map((item: any) => item?.message)].filter(Boolean).join('\n');
+    if (text.includes('Flow is not supported')) {
+      throw new Error(`${error.message}\nThis package ships Flow-typed source. Add it to \`alias\` (with a shim) or \`exclude\` in your weapp config.`);
+    }
+    throw error;
+  } finally {
+    await bundle.close();
+  }
+}
