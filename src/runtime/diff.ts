@@ -37,23 +37,26 @@ function diffNode(before: any, after: any, nodePath: any, patch: any) {
 
 function diffChildren(previous: any, next: any, path: any, patch: any) {
   if (previous === next) return;
-  const equalLength = previous.length === next.length;
-  const appended = previous.length < next.length && previous.every((node: any, index: any) => node.id === next[index].id);
-  if (!equalLength && !appended) {
+  // WeChat treats an array .length patch as an object, so shortening needs replacement.
+  if (next.length < previous.length || (previous.length === 0 && path === 'tree' && next.length)) {
     patch[path] = next;
     return;
   }
-  if (!equalLength && previous.length === 0 && path === 'tree') {
-    patch[path] = next;
-    return;
-  }
+  let changedItems = 0;
   for (let index = 0; index < next.length; index++) {
     const before = previous[index];
     const after = next[index];
+    if (before === after) continue;
     const nodePath = `${path}[${index}]`;
-    if (index >= previous.length) {
-      patch[nodePath] = after;
-    } else if (before.id !== after.id) {
+    if (!before || before.id !== after.id) {
+      changedItems++;
+      if (next.length >= 16 && changedItems > next.length * 0.75) {
+        for (const key of Object.keys(patch)) {
+          if (key.startsWith(`${path}[`)) delete patch[key];
+        }
+        patch[path] = next;
+        return;
+      }
       patch[nodePath] = after;
     } else {
       diffNode(before, after, nodePath, patch);

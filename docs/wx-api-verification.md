@@ -5,6 +5,27 @@ iOS iPhone 12/13 simulator) using the hand-written probe project `.probe-wx/` (g
 Method: `automation_evaluate` executing probe functions in the real runtime, results read
 back via `wx.getStorageSync`. **Not verified on real devices or Android.**
 
+## Array `setData` paths (2026-12-03)
+
+A disposable native Page on the same DevTools/base-library versions ran each
+`this.setData` inside the previous call's native callback, cloning `this.data`
+after completion and storing the results with `wx.setStorageSync`. This is a
+Page-local probe, not the automator's `getCurrentPages().setData` proxy.
+
+- Initial `probe`: `[{id:'a'}, {id:'b'}, {id:'c'}]`.
+- `{'probe[1]': {id:'inserted'}, 'probe[3]': {id:'d'}}` produced
+  `[a, inserted, c, d]`: indexed updates preserve untouched items and grow arrays.
+- `{'probe.length': 2}` produced the **object** `{length: 2}`, not a shortened
+  array. It must not be used to remove trailing children.
+- `{probe: [{id:'a'}]}` correctly replaced and shortened the array.
+- An earlier automator-proxy probe returned null-filled entries; that tooling
+  result was rejected and is not evidence of native `setData` behavior.
+- Runtime optimization therefore uses complete changed/new items at affected
+  indices for growth/reorder, and whole-array replacement for every shrink.
+  Native array order, rendering and performance on iOS/Android devices remain
+  **unverified**. The local test used an approved test AppID only in disposable
+  output, with no upload or publication.
+
 ## Host CSS defaults
 
 - A bare `<text>` computes to `font-size: 16px` and `font-family: Times`; a bare

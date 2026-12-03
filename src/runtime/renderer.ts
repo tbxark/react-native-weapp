@@ -10,7 +10,7 @@ let priority = NoEventPriority;
 let nextId = 1;
 
 function createNode(container: any, type: any, props: any, text: any = '') {
-  return { id: nextId++, type, props, text, hidden: false, children: [], parent: null, root: container, dirty: true, cache: null, cacheDepth: -1, segmentChildren: undefined };
+  return { id: nextId++, type, props, text, hidden: false, children: [], layoutChildren: 0, cls: '', classDirty: true, parent: null, root: container, dirty: true, cache: null, cacheDepth: -1, segmentChildren: undefined };
 }
 
 function markDirty(node: any) {
@@ -114,6 +114,12 @@ function serialize(node: any, events: any, depth: any, segments: any, owner: any
   } else {
     children = node.children.map((child: any) => serialize(child, events, depth + 1, segments, owner, insideText || node.type === 'text'));
   }
+  if (node.classDirty) {
+    const layout = node.props.onLayout || node.layoutChildren ? `rn-l${node.id}` : '';
+    const pointer = pointerClass(node.props.pointerEvents);
+    node.cls = layout && pointer ? `${layout} ${pointer}` : layout || pointer;
+    node.classDirty = false;
+  }
   const cache = {
     id: node.id,
     type: node.type,
@@ -121,10 +127,7 @@ function serialize(node: any, events: any, depth: any, segments: any, owner: any
     text: node.text,
     style: node.props.style ?? '',
     hidden: node.hidden,
-    cls: [
-      node.props.onLayout || node.children.some((child: any) => child.props.onLayout) ? `rn-l${node.id}` : '',
-      pointerClass(node.props.pointerEvents),
-    ].filter(Boolean).join(' '),
+    cls: node.cls,
     ...(node.props.attributes && { attributes: node.props.attributes }),
     ...(segment && { segment: true }),
     children,
@@ -160,6 +163,10 @@ function remove(parent: any, child: any) {
   if (index === -1) return;
   const { events } = child.root;
   parent.children.splice(index, 1);
+  if (!parent.isContainer && child.props.onLayout) {
+    parent.layoutChildren--;
+    parent.classDirty = true;
+  }
   child.parent = null;
   walk(child, (node: any) => {
     events.delete(node.id);
@@ -175,6 +182,10 @@ function attach(parent: any, child: any, index: any) {
   if (child.parent) remove(child.parent, child);
   child.parent = parent;
   parent.children.splice(index, 0, child);
+  if (!parent.isContainer && child.props.onLayout) {
+    parent.layoutChildren++;
+    parent.classDirty = true;
+  }
   const { events } = child.root;
   walk(child, (node: any) => {
     updateEvent(node, events);
@@ -276,7 +287,16 @@ const renderer = Reconciler({
   },
   finalizeInitialChildren: () => false,
   shouldSetTextContent: () => false,
-  commitUpdate(instance: any, _type: any, _old: any, props: any) { instance.props = props; markDirty(instance); },
+  commitUpdate(instance: any, _type: any, _old: any, props: any) {
+    const layoutChanged = Boolean(instance.props.onLayout) !== Boolean(props.onLayout);
+    if (layoutChanged || instance.props.pointerEvents !== props.pointerEvents) instance.classDirty = true;
+    if (layoutChanged && instance.parent && !instance.parent.isContainer) {
+      instance.parent.layoutChildren += props.onLayout ? 1 : -1;
+      instance.parent.classDirty = true;
+    }
+    instance.props = props;
+    markDirty(instance);
+  },
   commitTextUpdate(instance: any, _old: any, text: any) { instance.text = text; markDirty(instance); },
   hideInstance: (node: any) => setHidden(node, true),
   hideTextInstance: (node: any) => setHidden(node, true),

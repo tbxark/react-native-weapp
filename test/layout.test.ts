@@ -61,6 +61,59 @@ test('renderer exposes layout pending all cls ownership reporting and cleanup', 
   assert.equal(api.layout.pending().length, 0);
 });
 
+test('cached layout and pointer classes follow child props, reorder, removal and restoration', () => {
+  let update;
+  let parentInstance;
+  const onLayout = () => {};
+  const initial = { items: ['a', 'b'], measured: [] as string[], pointer: 'box-none', self: false, value: 0 };
+  function Screen(): any {
+    const [state, setState] = useState(initial);
+    update = (next) => setState((current) => ({ ...current, ...next }));
+    return (createElement as any)('view', {
+      testID: 'parent', pointerEvents: state.pointer, onLayout: state.self ? onLayout : undefined,
+      ref: (instance) => { parentInstance = instance; },
+    }, state.items.map((id) => (createElement as any)('view', {
+      key: id, testID: id, onLayout: state.measured.includes(id) ? onLayout : undefined,
+    }, (createElement as any)('text', null, String(state.value)))));
+  }
+  const { api, tree } = mountTree((createElement as any)(Screen));
+  const parentID = tree()[0].id;
+  const old = tree()[0];
+  const check = (count, layout, pointer) => {
+    assert.equal(parentInstance.layoutChildren, count);
+    assert.equal(tree()[0].cls, [layout ? `rn-l${parentID}` : '', pointer].filter(Boolean).join(' '));
+    assert.equal(parentInstance.classDirty, false);
+  };
+  try {
+    check(0, false, 'rnw-box-none');
+    runDiscreteWork(() => update({ measured: ['a'] }));
+    check(1, true, 'rnw-box-none');
+    const rowID = find(tree()[0], 'a').id;
+    assert.equal(find(tree()[0], 'a').cls, `rn-l${rowID}`);
+    runDiscreteWork(() => update({ self: true, measured: [], pointer: 'none', value: 1 }));
+    check(0, true, 'rnw-pe-none');
+    assert.equal(find(tree()[0], 'a').cls, '');
+    runDiscreteWork(() => update({ self: false, pointer: 'box-only' }));
+    check(0, false, 'rnw-box-only');
+    runDiscreteWork(() => update({ measured: ['a', 'b'] }));
+    check(2, true, 'rnw-box-only');
+    runDiscreteWork(() => update({ items: ['b', 'a'], value: 2 }));
+    check(2, true, 'rnw-box-only');
+    assert.equal(find(tree()[0], 'a').id, rowID);
+    runDiscreteWork(() => update({ items: ['b'] }));
+    check(1, true, 'rnw-box-only');
+    runDiscreteWork(() => update({ items: [] }));
+    check(0, false, 'rnw-box-only');
+    runDiscreteWork(() => update({ items: ['a'], pointer: 'auto' }));
+    check(1, true, '');
+    runDiscreteWork(() => update({ measured: [], value: 3 }));
+    check(0, false, '');
+    assert.equal(old.cls, 'rnw-box-none', 'old snapshots must stay immutable');
+  } finally {
+    api.unmount();
+  }
+});
+
 test('reordering cached segment children preserves descendant ownership and events', () => {
   const shape = { version: 1, id: 's123', nodes: [
     { path: [], type: 'view', slot: 0 },
