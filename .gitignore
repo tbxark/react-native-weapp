@@ -160,7 +160,7 @@ dist
 /packages/web/types/
 
 # Nested clones of upstream repositories in the research sandbox
-/expo-weapp-research/repos/
+/docs/expo-weapp-research/repos/
 
 ### AI tooling ###
 /.agents/

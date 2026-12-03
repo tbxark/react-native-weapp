@@ -4,7 +4,7 @@
 
 - `src/` contains the `react-native-weapp` facade. `packages/host-spec`, `runtime`, `components`, `shims`, `cli`, and `web` own their corresponding TypeScript sources; `pnpm run build` compiles their `dist/` outputs and the facade. Router runtime lives in `packages/runtime/src/router/`, with scanning in `packages/cli/src/router/`. The facade CLI entry point remains `dist/cli.js`.
 - `examples/` holds the dashboard, component showcase, and standalone Expo integration. Example assets live alongside the demos, such as `examples/swatch.png`. Tests and fixtures live in `test/` and `test/fixtures/`.
-- `docs/` contains compatibility and verification notes. Research prototypes live in `expo-weapp-research/`. Keep generated `dist-*` directories out of commits.
+- `docs/` contains compatibility and verification notes. Research prototypes live in `docs/expo-weapp-research/`. Keep generated `dist-*` directories out of commits.
 
 ## Build and Development
 

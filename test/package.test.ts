@@ -210,7 +210,7 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
   for (const path of ['package.json', 'dist/index.js', 'dist/web.js', 'dist/wx.js', 'dist/cli.js', 'types/index.d.ts', 'types/web.d.ts', 'types/wx.d.ts']) {
     assert.ok(files.has(path), `Missing packed entry: ${path}`);
   }
-  assert.deepEqual([...files].filter(path => /^(?:src|test|examples|expo-weapp-research)\//.test(path) || path === 'plan.md'), []);
+  assert.deepEqual([...files].filter(path => /^(?:src|test|examples|docs)\//.test(path) || path === 'plan.md'), []);
 
   const modules = join(cwd, 'node_modules');
   await mkdir(modules);

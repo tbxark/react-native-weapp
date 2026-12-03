@@ -44,7 +44,7 @@
 
 列表窗口化先按 `initialNumToRender` 渲染，再根据 viewport 和 `windowSize` 扩展；不可视区域用估算尺寸占位，测量到单元格后修正。尺寸估算只使用当前数据中的行。滚动时复用布局结果并通过二分查找定位窗口。切换滚动轴时使用该轴的视口和滚动坐标，并重新测量行。估算尺寸被实测尺寸纠正时可能出现滚动锚定抖动，固定尺寸列表可用 `getItemLayout` 提供每行的 `length` 与 `offset`。偏移量从数据区起点算起，列表头单独测量。多列与分组列表会分别记录每一行的尺寸，支持包含分隔符的自定义键。相邻偏移量之间的空间计入行占用尺寸，可包含分隔线或留白。`onEndReached` 在 JS 中按估算内容长度计算，不再依赖原生 `scrolltolower`；`scrollEventThrottle` 目前忽略，`minimumViewTime` 和 `waitForInteraction` 可见性配置也忽略。
 
-组件接口、事件及样式采用已测试的兼容子集。`Animated` 使用共享的 JS 帧调度器。动画样式更新会触发 React 渲染，微信端通过 `setData` 发送实际变化。动画组件通过 `AnimatedStyleProp` 接受 `style` 和 `transform` 中的动画节点。每个数值同时由一个动画驱动。启动新动画或调用 `setValue` 会结束旧动画。偏移量独立于动画更新。插值和派生值仅在有监听器时订阅上游值，动画组件卸载时会释放它的监听器。组合动画可以重复启动。再次启动会结束仍在运行的上一轮，并回调 `{ finished: false }`。`parallel` 只在所有子动画完成时返回 `{ finished: true }`。`resetAnimation` 恢复构造时的数值并保留偏移量。`loop` 默认在每轮开始前重置子动画，可用 `resetBeforeIteration: false` 关闭。Expo 原生模块和第三方原生组件属于独立的适配范围。[原型调研](../expo-weapp-research/README.md)
+组件接口、事件及样式采用已测试的兼容子集。`Animated` 使用共享的 JS 帧调度器。动画样式更新会触发 React 渲染，微信端通过 `setData` 发送实际变化。动画组件通过 `AnimatedStyleProp` 接受 `style` 和 `transform` 中的动画节点。每个数值同时由一个动画驱动。启动新动画或调用 `setValue` 会结束旧动画。偏移量独立于动画更新。插值和派生值仅在有监听器时订阅上游值，动画组件卸载时会释放它的监听器。组合动画可以重复启动。再次启动会结束仍在运行的上一轮，并回调 `{ finished: false }`。`parallel` 只在所有子动画完成时返回 `{ finished: true }`。`resetAnimation` 恢复构造时的数值并保留偏移量。`loop` 默认在每轮开始前重置子动画，可用 `resetBeforeIteration: false` 关闭。Expo 原生模块和第三方原生组件属于独立的适配范围。[原型调研](expo-weapp-research/README.md)
 
 
 `useNativeDriver: true` 当前仍走同一 JS 驱动，包括 transform/opacity；不是 `wx.createAnimation` 或浏览器原生驱动，也不会减少每帧 `setData`。自定义 easing、共享值、非 transform/opacity 样式、监听、停止读值及重启动画保持现有行为。原生/CSS 路径的评估与未满足的语义门槛见[渲染性能基线](rendering-baseline.md#p1-5原生动画评估与-js-回退)。

@@ -51,7 +51,7 @@ RFC 中的性能论证主要针对通用模板的 `<template>`、`wx:if`、`wx:f
 - [`packages/components/src/components/lists.ts`](../packages/components/src/components/lists.ts)：列表已有窗口化；优化应测可见窗口及滚动更新，不应假设整个数据集同时渲染。
 - [`packages/web/src/web/web.ts`](../packages/web/src/web/web.ts)：Web 使用同一 reconciler 生成宿主树，再由独立 DOM 适配层渲染；不能因微信专用转换破坏 Web。
 - [`docs/wx-api-verification.md`](wx-api-verification.md)：已记录开发者工具 iOS 模拟器上的行为，包括 segment 包装、布局与长按限制；并非 Android 或真机验证。
-- 本地研究目录的 `expo-weapp-research/docs/performance-benchmark.md` 有原型基准和采集方法，但其 Reconciler 是旧的全树写入原型，Taro 对照和微信耗时尚未完成，不能将其中数字当成当前实现的性能数据；研究仓库与产物可能不随本项目发布。
+- 本地研究目录的 `docs/expo-weapp-research/docs/performance-benchmark.md` 有原型基准和采集方法，但其 Reconciler 是旧的全树写入原型，Taro 对照和微信耗时尚未完成，不能将其中数字当成当前实现的性能数据；研究仓库与产物可能不随本项目发布。
 
 2026-12-03 在提交 `57cac5a`、Node v26.14.0 上重新执行 `npm test`：339/339 通过，`npm run typecheck` 通过；原生 tabBar 已挂载页面参数更新用例已通过，此前的失败不是当前基线问题。segment 的 `detached` 会清空登记的 instance/attachment，迟到 `setData` 回调的有效性检查会先按实例身份短路，不再读取已卸载实例的 `properties`。新增 `test/runtime-batching.test.ts` 回归用例在 fake `wx` 下模拟 attach/update → detach → 丢弃 properties → 迟到回调及页面关闭，确认不会读取 properties、发起查询或抛出异常；此前的 segment `TypeError` 在当前实现已不复现。
 

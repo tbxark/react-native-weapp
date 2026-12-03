@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`react-native-weapp` compiles React Native (0.88 API surface) / Expo apps into real WeChat Mini Program projects (not a WebView wrapper), plus an optional browser preview build. User code keeps `import { View } from 'react-native'`; the CLI rewrites that import at bundle time. Docs are in Chinese (README.md); `SPEC.md` and `expo-weapp-research/` are the original research/prototypes, not shipping code.
+`react-native-weapp` compiles React Native (0.88 API surface) / Expo apps into real WeChat Mini Program projects (not a WebView wrapper), plus an optional browser preview build. User code keeps `import { View } from 'react-native'`; the CLI rewrites that import at bundle time. Docs are in Chinese (README.md); `SPEC.md` and `docs/expo-weapp-research/` are the original research/prototypes, not shipping code.
 
 ## Commands
 
@@ -24,7 +24,7 @@ pnpm run pack:facade <existing-directory>          # packs normalized bundled in
 node dist/cli.js <config.mjs>                      # build any config
 ```
 
-`weapp.verify.config.mjs` (outputs `dist-weapp-verify/`, `dist-web-verify/`) builds `examples/Verify.tsx` for manual DevTools verification. Generated `dist-*` dirs, `.probe-wx/`, `.pnpm-store/`, `expo-weapp-research/repos/` and AI tool dirs are gitignored. `types/index.d.ts` is the hand-written public type surface — update it when adding exports.
+`weapp.verify.config.mjs` (outputs `dist-weapp-verify/`, `dist-web-verify/`) builds `examples/Verify.tsx` for manual DevTools verification. Generated `dist-*` dirs, `.probe-wx/`, `.pnpm-store/`, `docs/expo-weapp-research/repos/` and AI tool dirs are gitignored. `types/index.d.ts` is the hand-written public type surface — update it when adding exports.
 
 ## Architecture
 
