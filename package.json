@@ -19,21 +19,20 @@
     }
   },
   "bin": {
-    "react-native-weapp": "./bin/react-native-weapp.mjs"
+    "react-native-weapp": "./dist/cli.js"
   },
   "files": [
-    "bin",
     "dist",
     "types"
   ],
   "scripts": {
-    "build:example": "node bin/react-native-weapp.mjs weapp.config.mjs",
-    "build:components": "node bin/react-native-weapp.mjs weapp.components.config.mjs",
-    "build:showcase": "node bin/react-native-weapp.mjs weapp.showcase.config.mjs",
+    "build:example": "node dist/cli.js weapp.config.mjs",
+    "build:components": "node dist/cli.js weapp.components.config.mjs",
+    "build:showcase": "node dist/cli.js weapp.showcase.config.mjs",
     "test": "npm run build && node --import tsx --test test/*.test.ts",
     "test:types": "tsc --noEmit --strict --module NodeNext --lib ES2022,DOM --jsx react-jsx --ignoreConfig test/types.test.tsx",
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json",
     "prepare": "npm run build"
   },
   "peerDependencies": {

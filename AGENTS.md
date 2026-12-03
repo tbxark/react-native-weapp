@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-- `src/` contains the TypeScript sources of the build pipeline (`build.ts`), Mini Program runtime and WXML generation, and browser renderer (`web.ts`); `npm run build` compiles them to `dist/` with tsc. Expo routing lives in `src/router/` and compatibility shims in `src/shims/`. The CLI entry point is `bin/react-native-weapp.mjs`.
+- `src/` contains the TypeScript sources of the build pipeline (`build.ts`), Mini Program runtime and WXML generation, and browser renderer (`web.ts`); `npm run build` compiles them to `dist/` with tsc. Expo routing lives in `src/router/` and compatibility shims in `src/shims/`. The CLI entry point is `dist/cli.js`.
 - `examples/` holds the dashboard, component showcase, and standalone Expo integration. Example assets live alongside the demos, such as `examples/swatch.png`. Tests and fixtures live in `test/` and `test/fixtures/`.
 - `docs/` contains compatibility and verification notes. Research prototypes live in `expo-weapp-research/`. Keep generated `dist-*` directories out of commits.
 

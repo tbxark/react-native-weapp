@@ -6,7 +6,7 @@ import { Platform, ScrollView, Text } from 'react-native';
 import { Action, Section, styles } from '../components';
 
 // The weapp web preview also uses the weapp Platform shim, but has no wx API.
-const fileSystemAvailable = Platform.OS !== 'web' && (Platform.OS !== 'weapp' || typeof wx !== 'undefined');
+const fileSystemAvailable = (Platform.OS as string) !== 'web' && ((Platform.OS as string) !== 'weapp' || typeof wx !== 'undefined');
 
 export default function Home() {
   const [count, setCount] = useState(0);
@@ -19,7 +19,7 @@ export default function Home() {
       return;
     }
     setBusy(true);
-    let uri;
+    let uri: any;
     let created = false;
     try {
       if (!FileSystem.documentDirectory) throw new Error('没有可用的应用文档目录');

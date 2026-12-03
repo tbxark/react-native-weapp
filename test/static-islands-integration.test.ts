@@ -197,7 +197,7 @@ test('tree-shaken shapes are reported conservatively and retained in WXML', asyn
   `);
   const config = join(cwd, 'weapp.config.mjs');
   await writeFile(config, `export default { pages: { 'pages/index/index': './App.tsx' }, renderOptimization: { staticIslands: true } };`);
-  const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
+  const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
   const { stderr } = await promisify(execFile)(process.execPath, [cli, config]);
   assert.match(stderr, /2 candidates, 2 templates/);
   assert.match(stderr, /1 templates absent from emitted JS literals \(estimate; retained\)/);
@@ -254,7 +254,7 @@ test('verification example supports opt-in, data-free profiling in both builds',
   }
   const config = join(cwd, 'weapp.static-islands.config.mjs');
   await copyFile(fileURLToPath(new URL('../weapp.static-islands.config.mjs', import.meta.url)), config);
-  const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
+  const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
   const run = promisify(execFile);
   const build = (staticIslands, metrics) => run(process.execPath, [cli, config], {
     env: { ...process.env, STATIC_ISLANDS: String(staticIslands), RENDER_METRICS: String(metrics), WEAPP_APPID: 'touristappid' },

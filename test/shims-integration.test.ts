@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 
-const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
+const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const run = promisify(execFile);
 
 async function fixture(t?, files?, configSource?): Promise<any> {

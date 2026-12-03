@@ -41,7 +41,12 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: examples/expo-integration/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            examples/expo-integration/package-lock.json
+      - name: Install and build the root package
+        working-directory: .
+        run: npm ci
       - name: Clean install with local package copied
         run: npm ci --install-links
       - name: Verify installed dependencies and package copy

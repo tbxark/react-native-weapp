@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { applyPatch, collectPairs, distribution, parseArgs, payloadBytes, runBenchmark, validateOptions } from '../scripts/benchmark-rendering.mjs';
+import { applyPatch, collectPairs, distribution, parseArgs, payloadBytes, runBenchmark, validateOptions } from '../scripts/benchmark-rendering.js';
 import { metricBytes } from '../src/metrics.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const script = fileURLToPath(new URL('../scripts/benchmark-rendering.mjs', import.meta.url));
+const script = fileURLToPath(new URL('../scripts/benchmark-rendering.ts', import.meta.url));
 const exec = promisify(execFile);
 
 async function fingerprints(): Promise<any> {
@@ -25,7 +25,7 @@ async function fingerprints(): Promise<any> {
     }
   }
   await addDirectory(join(root, 'src'));
-  for (const file of [script, fileURLToPath(new URL('../scripts/benchmark-rendering-fixture.jsx', import.meta.url)), fileURLToPath(import.meta.url)]) {
+  for (const file of [script, fileURLToPath(new URL('../scripts/benchmark-rendering-fixture.tsx', import.meta.url)), fileURLToPath(import.meta.url)]) {
     source.update(file).update('\0').update(await readFile(file));
   }
   return {
@@ -85,7 +85,7 @@ test('benchmark arguments accept compare and 100 iterations and reject invalid o
     assert.throws(() => validateOptions({ ...options, [name]: value }), new RegExp(name));
   }
   await assert.rejects(runBenchmark({ mode: 'other' }), /mode/);
-  const help = await exec(process.execPath, [script, '--help']);
+  const help = await exec(process.execPath, ['--import', 'tsx', script, '--help']);
   assert.match(help.stdout, /baseline\|optimized\|compare/);
 });
 
@@ -161,7 +161,7 @@ test('optimized mode measures emitted and rendered islands without exposing valu
   assert.ok(report.scenarios.on['static-text'].update.page.bytesPerSample.p50 > 0);
   assert.ok(!JSON.stringify(report).includes('sample 0'));
   await assert.rejects(runBenchmark({ iterations: 0 }), /iterations/);
-  await assert.rejects(exec(process.execPath, [script, '--iterations', 'NaN']), (error: any) => error.code === 1);
+  await assert.rejects(exec(process.execPath, ['--import', 'tsx', script, '--iterations', 'NaN']), (error: any) => error.code === 1);
 });
 
 test('compare pairs independent builds and reports per-sample differences without state', async () => {
@@ -266,7 +266,7 @@ test('compare with instrumentation on uses only instrumented artifacts', async (
 
 test('original CLI modes keep their report layout', async () => {
   for (const mode of ['baseline', 'optimized']) {
-    const { stdout } = await exec(process.execPath, [script, '--mode', mode, '--iterations', '1', '--warmup', '0', '--build-samples', '1', '--build-warmup', '0', '--instrumentation', 'off'], { maxBuffer: 4 * 1024 * 1024 });
+    const { stdout } = await exec(process.execPath, ['--import', 'tsx', script, '--mode', mode, '--iterations', '1', '--warmup', '0', '--build-samples', '1', '--build-warmup', '0', '--instrumentation', 'off'], { maxBuffer: 4 * 1024 * 1024 });
     const report = JSON.parse(stdout);
     assert.equal(report.mode, mode);
     assert.equal(report.build.milliseconds.n, 1);
@@ -274,11 +274,11 @@ test('original CLI modes keep their report layout', async () => {
     assert.ok(!('baseline' in report.scenarios.off['static-text']));
     assert.equal(report.scenarios.off['static-text'].initial.islandInstances.p50 > 0, mode === 'optimized');
   }
-  await assert.rejects(exec(process.execPath, [script, '--mode', 'invalid']), (error: any) => error.code === 1 && /mode/.test(error.stderr));
+  await assert.rejects(exec(process.execPath, ['--import', 'tsx', script, '--mode', 'invalid']), (error: any) => error.code === 1 && /mode/.test(error.stderr));
 });
 
 test('compare CLI accepts 100 paired samples', async () => {
-  const { stdout } = await exec(process.execPath, [script, '--mode', 'compare', '--iterations', '100', '--warmup', '0', '--build-samples', '1', '--build-warmup', '0', '--instrumentation', 'off'], { maxBuffer: 32 * 1024 * 1024 });
+  const { stdout } = await exec(process.execPath, ['--import', 'tsx', script, '--mode', 'compare', '--iterations', '100', '--warmup', '0', '--build-samples', '1', '--build-warmup', '0', '--instrumentation', 'off'], { maxBuffer: 32 * 1024 * 1024 });
   const report = JSON.parse(stdout);
   const scenario = report.scenarios.off['static-text'];
   assert.equal(scenario.pairs.length, 100);

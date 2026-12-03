@@ -11,7 +11,7 @@ import { buildWeapp } from '../dist/build.js';
 import { templateDepth } from '../dist/host.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const fixture = fileURLToPath(new URL('./benchmark-rendering-fixture.jsx', import.meta.url));
+const fixture = fileURLToPath(new URL('./benchmark-rendering-fixture.tsx', import.meta.url));
 const route = 'pages/benchmark/index';
 const scenarios = {
   'static-text': [['update', 'advance']],
@@ -28,7 +28,7 @@ const depths = { 'deep-before': templateDepth - 4, 'deep-boundary': templateDept
 export const payloadBytes = (patch) => Buffer.byteLength(JSON.stringify(patch), 'utf8');
 
 // Nearest-rank percentiles; empty samples are not reported as zero.
-export function distribution(values) {
+export function distribution(values): any {
   if (!values.length) return { n: 0, p50: null, p95: null };
   const sorted = [...values].sort((a, b) => a - b);
   const pick = (p) => sorted[Math.ceil(p * sorted.length) - 1];
@@ -36,18 +36,18 @@ export function distribution(values) {
 }
 
 // The fake state must not share references with renderer snapshots or later diffs.
-export function applyPatch(data, patch) {
-  for (const [path, value] of Object.entries(patch)) {
-    const parts = path.match(/[\w]+/g);
+export function applyPatch(data, patch): any {
+  for (const [path, value] of Object.entries<any>(patch)) {
+    const parts = path.match(/[\w]+/g)!;
     if (!parts?.length) throw new Error('Invalid setData path');
-    const property = parts.pop();
+    const property = parts.pop()!;
     const parent = parts.reduce((current, key) => current[key], data);
     parent[property] = structuredClone(value);
   }
 }
 
-async function filesUnder(directory, prefix = '') {
-  const files = [];
+async function filesUnder(directory, prefix = ''): Promise<any> {
+  const files: any[] = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const relative = join(prefix, entry.name);
     if (entry.isDirectory()) files.push(...await filesUnder(join(directory, entry.name), relative));
@@ -56,7 +56,7 @@ async function filesUnder(directory, prefix = '') {
   return files.sort();
 }
 
-async function sourceHash() {
+async function sourceHash(): Promise<any> {
   const hash = createHash('sha256');
   for (const name of await filesUnder(join(root, 'src'))) {
     hash.update(name.replaceAll('\\', '/')).update('\0').update(await readFile(join(root, 'src', name)));
@@ -66,7 +66,7 @@ async function sourceHash() {
   return hash.digest('hex');
 }
 
-async function environment() {
+async function environment(): Promise<any> {
   const version = async (name) => JSON.parse(await readFile(join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
   return {
     node: process.version, v8: process.versions.v8, platform: process.platform, arch: process.arch,
@@ -77,7 +77,7 @@ async function environment() {
   };
 }
 
-async function artifactSizes(output) {
+async function artifactSizes(output): Promise<any> {
   const bytes = { js: 0, wxml: 0, wxss: 0, total: 0 };
   let templates = 0;
   let shapes = 0;
@@ -98,12 +98,12 @@ async function artifactSizes(output) {
 
 // Mirrors the package integration tests: load generated CJS modules together in
 // VM contexts and attach/detach segment components when their hosts appear.
-function loadProject(output) {
-  const modules = new Map();
+function loadProject(output): any {
+  const modules = new Map<any, any>();
   let pageDefinition;
   let segmentDefinition;
   const wx = { getWindowInfo: () => ({ windowWidth: 375, windowHeight: 667, screenWidth: 375, screenHeight: 667, pixelRatio: 2 }) };
-  function load(path) {
+  function load(path): any {
     if (modules.has(path)) return modules.get(path).exports;
     const module = { exports: {} };
     modules.set(path, module);
@@ -118,24 +118,24 @@ function loadProject(output) {
   load(join(output, 'components/rn-segment/index.js'));
   load(join(output, `${route}.js`));
 
-  return function create(instrumented) {
-    const instances = new Map();
-    let measurements = null;
+  return function create(instrumented): any {
+    const instances = new Map<any, any>();
+    let measurements: any = null;
     let syncing = false;
     let syncAgain = false;
     let page;
-    function record(kind, change) {
+    function record(kind, change): any {
       if (instrumented && measurements) measurements[kind].push(payloadBytes(change));
     }
-    function requestSync() {
+    function requestSync(): any {
       if (syncing) { syncAgain = true; return; }
       syncing = true;
       try {
         do {
           syncAgain = false;
-          const reachable = new Set();
-          const entered = new Set();
-          function walk(tree) {
+          const reachable = new Set<any>();
+          const entered = new Set<any>();
+          function walk(tree): any {
             for (const node of tree) {
               walk(node.children ?? []);
               if (!node.segment) continue;
@@ -145,7 +145,7 @@ function loadProject(output) {
                 instance = {
                   ...segmentDefinition.methods,
                   properties: { segment: node.id }, data: { tree: [] },
-                  setData(change, callback) {
+                  setData(change, callback): any {
                     record('segment', change);
                     applyPatch(this.data, change);
                     requestSync();
@@ -167,7 +167,7 @@ function loadProject(output) {
     }
     page = {
       ...pageDefinition, data: { tree: [] },
-      setData(change, callback) {
+      setData(change, callback): any {
         record('page', change);
         applyPatch(this.data, change);
         requestSync();
@@ -176,17 +176,17 @@ function loadProject(output) {
     };
     return {
       page, instances,
-      start() {
+      start(): any {
         measurements = { page: [], segment: [], stages: [] };
-        if (instrumented) wx.__rnWeappMetrics = (record) => measurements?.stages.push(record);
+        if (instrumented) (wx as any).__rnWeappMetrics = (record) => measurements?.stages.push(record);
       },
-      finish() {
+      finish(): any {
         const result = measurements;
         measurements = null;
-        delete wx.__rnWeappMetrics;
+        delete (wx as any).__rnWeappMetrics;
         return result;
       },
-      close() {
+      close(): any {
         page.onUnload();
         for (const instance of instances.values()) segmentDefinition.lifetimes.detached.call(instance);
         instances.clear();
@@ -195,10 +195,10 @@ function loadProject(output) {
   };
 }
 
-function visibleNodes(fake) {
-  const nodes = [];
-  const entered = new Set();
-  function walk(tree) {
+function visibleNodes(fake): any {
+  const nodes: any[] = [];
+  const entered = new Set<any>();
+  function walk(tree): any {
     for (const node of tree) {
       nodes.push(node);
       walk(node.children ?? []);
@@ -213,12 +213,12 @@ function visibleNodes(fake) {
   return nodes;
 }
 
-async function settle() {
+async function settle(): Promise<any> {
   // Flush fake setData callbacks and page microtask batching, not arbitrary timers.
   for (let i = 0; i < 6; i += 1) await Promise.resolve();
 }
 
-function dispatch(fake, action, value, timestamp) {
+function dispatch(fake, action, value, timestamp): any {
   const nodes = visibleNodes(fake);
   const id = action === 'scroll' ? 'list' : action;
   const node = nodes.find((item) => item.testID === id);
@@ -240,14 +240,14 @@ function dispatch(fake, action, value, timestamp) {
   });
 }
 
-function snapshot(fake) {
+function snapshot(fake): any {
   const nodes = visibleNodes(fake);
   const cells = new Map(nodes.filter((node) => /^cell-/.test(node.testID)).map((node) => [node.testID, node.id]));
   const styled = nodes.find((node) => node.testID === 'styled');
   const leaf = nodes.find((node) => node.testID === 'deep-leaf');
   const textNode = nodes.find((node) => node.testID === 'value');
   const fallbackNode = nodes.find((node) => node.testID === 'fallback-value');
-  function textUnder(node) {
+  function textUnder(node): any {
     if (!node) return '';
     const segment = node.segment && fake.instances.get(node.id);
     if (node.shape) return node.slots.map((slot) => slot.text ?? '').join('');
@@ -256,7 +256,7 @@ function snapshot(fake) {
   return { nodeCount: nodes.length, islandCount: nodes.filter((node) => node.shape).length, segmentInstances: fake.instances.size, cells, style: styled?.style, leafText: textUnder(leaf), staticText: textUnder(textNode), fallbackText: textUnder(fallbackNode) };
 }
 
-async function sample(create, scenario, instrumented) {
+async function sample(create, scenario, instrumented): Promise<any> {
   const fake = create(instrumented);
   const phases = {};
   let previous;
@@ -310,11 +310,11 @@ async function sample(create, scenario, instrumented) {
   }
 }
 
-function summarize(samples, instrumented) {
-  const result = {};
+function summarize(samples, instrumented): any {
+  const result: any = {};
   for (const phase of Object.keys(samples[0])) {
     const values = samples.map((sample) => sample[phase]);
-    const metrics = {
+    const metrics: any = {
       endToEndMs: distribution(values.map((value) => value.elapsedMs)),
       nodes: distribution(values.map((value) => value.nodeCount)),
       islandInstances: distribution(values.map((value) => value.islandCount)),
@@ -352,11 +352,11 @@ function summarize(samples, instrumented) {
 }
 
 // Warmups use negative indices so alternation continues into measured pair 0.
-export async function collectPairs(run, warmup, iterations) {
-  const pairs = [];
+export async function collectPairs(run, warmup, iterations): Promise<any> {
+  const pairs: any[] = [];
   for (let index = -warmup; index < iterations; index += 1) {
     const order = index % 2 === 0 ? ['baseline', 'optimized'] : ['optimized', 'baseline'];
-    const values = {};
+    const values: any = {};
     for (const mode of order) values[mode] = await run(mode);
     if (index >= 0) pairs.push({ index, order, baseline: values.baseline, optimized: values.optimized });
   }
@@ -364,9 +364,9 @@ export async function collectPairs(run, warmup, iterations) {
 }
 
 // Whitelist numeric measurements rather than exposing renderer state or patches.
-function publicPhases(phases, instrumented) {
-  return Object.fromEntries(Object.entries(phases).map(([phase, value]) => {
-    const result = {
+function publicPhases(phases, instrumented): any {
+  return Object.fromEntries(Object.entries<any>(phases).map(([phase, value]) => {
+    const result: any = {
       endToEndMs: value.elapsedMs, nodes: value.nodeCount, islandInstances: value.islandCount,
       segmentInstances: value.segmentInstances, renderedCells: value.renderedCells, reusedCells: value.reusedCells,
     };
@@ -383,12 +383,12 @@ function publicPhases(phases, instrumented) {
   }));
 }
 
-function pairedDifferences(pairs, instrumented) {
-  const result = {};
+function pairedDifferences(pairs, instrumented): any {
+  const result: any = {};
   for (const phase of Object.keys(pairs[0].baseline)) {
     const values = pairs.map(({ baseline, optimized }) => [baseline[phase], optimized[phase]]);
     const delta = (get) => distribution(values.map(([baseline, optimized]) => get(optimized) - get(baseline)));
-    const metrics = {};
+    const metrics: any = {};
     for (const key of ['endToEndMs', 'nodes', 'islandInstances', 'segmentInstances', 'renderedCells', 'reusedCells']) {
       metrics[key] = delta((value) => value[key]);
     }
@@ -409,7 +409,7 @@ function pairedDifferences(pairs, instrumented) {
   return result;
 }
 
-export function validateOptions(options) {
+export function validateOptions(options): any {
   if (!['baseline', 'optimized', 'compare'].includes(options.mode)) throw new Error('mode must be baseline, optimized, or compare');
   if (!['on', 'off', 'both'].includes(options.instrumentation)) throw new Error('instrumentation must be on, off, or both');
   for (const [name, min] of [['iterations', 1], ['warmup', 0], ['buildSamples', 1], ['buildWarmup', 0]]) {
@@ -417,9 +417,9 @@ export function validateOptions(options) {
   }
 }
 
-async function buildMode(cwd, options, mode, outDir) {
+async function buildMode(cwd, options, mode, outDir): Promise<any> {
   const config = { pages: { [route]: './Fixture.jsx' }, outDir, env: false, expoConfig: {}, unit: 'px', renderOptimization: { staticIslands: mode === 'optimized', metrics: options.instrumentation !== 'off' } };
-  const times = [];
+  const times: any[] = [];
   let output;
   for (let index = -options.buildWarmup; index < options.buildSamples; index += 1) {
     const start = performance.now();
@@ -442,7 +442,7 @@ async function buildMode(cwd, options, mode, outDir) {
   return { build, outputs: { on: output, off: uninstrumentedOutput } };
 }
 
-export async function runBenchmark(input = {}) {
+export async function runBenchmark(input = {}): Promise<any> {
   const options = { mode: 'baseline', iterations: 20, warmup: 2, buildSamples: 3, buildWarmup: 1, instrumentation: 'both', ...input };
   validateOptions(options);
   const env = await environment();
@@ -453,7 +453,7 @@ export async function runBenchmark(input = {}) {
     const variants = comparing ? ['baseline', 'optimized'] : [options.mode];
     const builds = {};
     for (const mode of variants) builds[mode] = await buildMode(cwd, options, mode, comparing ? `output-${mode}` : 'output');
-    const result = {};
+    const result: any = {};
     const modes = options.instrumentation === 'both' ? ['on', 'off'] : [options.instrumentation];
     for (const instrumentation of modes) {
       const instrumented = instrumentation === 'on';
@@ -474,7 +474,7 @@ export async function runBenchmark(input = {}) {
         } else {
           const create = creates[options.mode];
           for (let index = 0; index < options.warmup; index += 1) await sample(create, scenario, instrumented);
-          const samples = [];
+          const samples: any[] = [];
           for (let index = 0; index < options.iterations; index += 1) samples.push(await sample(create, scenario, instrumented));
           result[instrumentation][scenario] = summarize(samples, instrumented);
         }
@@ -517,8 +517,8 @@ export async function runBenchmark(input = {}) {
   }
 }
 
-export function parseArgs(args) {
-  const result = {};
+export function parseArgs(args): any {
+  const result: any = {};
   const names = { '--mode': 'mode', '--iterations': 'iterations', '--warmup': 'warmup', '--build-samples': 'buildSamples', '--build-warmup': 'buildWarmup', '--instrumentation': 'instrumentation' };
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--help') return null;
@@ -534,13 +534,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const options = parseArgs(process.argv.slice(2));
     if (!options) {
-      console.log('Usage: node scripts/benchmark-rendering.mjs [--mode baseline|optimized|compare] [--iterations N] [--warmup N] [--build-samples N] [--build-warmup N] [--instrumentation on|off|both]');
+      console.log('Usage: node --import tsx scripts/benchmark-rendering.ts [--mode baseline|optimized|compare] [--iterations N] [--warmup N] [--build-samples N] [--build-warmup N] [--instrumentation on|off|both]');
     } else {
       const report = await runBenchmark(options);
       console.log(JSON.stringify(report, null, 2));
       if (report.status !== 'ok') process.exitCode = 2;
     }
-  } catch (error) {
+  } catch (error: any) {
     console.error(`Benchmark failed: ${error.message}`);
     process.exitCode = 1;
   }

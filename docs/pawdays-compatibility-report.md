@@ -22,7 +22,7 @@
 
 | 测试 | 方法 | 产物 |
 |---|---|---|
-| 原始 CLI 构建 | 每个路由单独生成 `weapp.config.mjs`，直接调用 `bin/react-native-weapp.mjs` | `routes/*.log` |
+| 原始 CLI 构建 | 每个路由单独生成 `weapp.config.mjs`，直接调用 `dist/cli.js` | `routes/*.log` |
 | 模块矩阵 | 为每个依赖/业务模块生成最小页面，强制把导入用于渲染，构建后挂载 | `matrix2/*.log`、`matrix2/*.runtime.log` |
 | 真实组件 | 用 shim 适配器构建 PawDays 的真实 UI 组件 | `dist-demo` |
 | 真实页面 | 用 shim 适配器构建 `Home`、`Pets`，并在模拟 `Page` 中执行 | `dist-home`、`dist-pets` |
@@ -473,7 +473,7 @@ PawDays 的路由使用量：
 ```bash
 # 1. 原始构建（任意路由）
 cd /Users/tbxark/Repos/jiuchongyuan/pawdays
-node /Users/tbxark/Repos/tbxark/react-native-weapp/bin/react-native-weapp.mjs \
+node /Users/tbxark/Repos/tbxark/react-native-weapp/dist/cli.js \
   .weapp-compat/weapp.config.mjs
 
 # 2. 模块矩阵

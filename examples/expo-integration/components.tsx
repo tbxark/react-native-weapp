@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-export function Action({ label, onPress, disabled, testID }) {
+export function Action({ label, onPress, disabled, testID }: any) {
   return (
     <Pressable accessibilityRole="button" testID={testID} disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}>
       <Text style={styles.buttonText}>{label}</Text>
@@ -8,7 +8,7 @@ export function Action({ label, onPress, disabled, testID }) {
   );
 }
 
-export function Section({ title, children }) {
+export function Section({ title, children }: any) {
   return <View style={styles.section}><Text style={styles.heading}>{title}</Text>{children}</View>;
 }
 

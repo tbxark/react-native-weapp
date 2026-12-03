@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { buildWeapp } from '../dist/build.js';
+import { buildWeapp } from './build.js';
 
 const [configFile = 'weapp.config.mjs', ...extra] = process.argv.slice(2);
 if (configFile === '--help' || configFile === '-h') {

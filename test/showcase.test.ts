@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { Script } from 'node:vm';
 import { JSDOM, VirtualConsole } from 'jsdom';
 
-const cli = fileURLToPath(new URL('../bin/react-native-weapp.mjs', import.meta.url));
+const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const appDir = fileURLToPath(new URL('../examples/showcase/routes', import.meta.url));
 const swatch = fileURLToPath(new URL('../examples/swatch.png', import.meta.url));
 const run = promisify(execFile);

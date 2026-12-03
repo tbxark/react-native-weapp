@@ -10,7 +10,7 @@ import { createStaticIslandsPlugin } from '../dist/static-islands-compiler.js';
 
 const cwd = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tsx = resolve(cwd, 'examples/Components.tsx');
-const jsx = resolve(cwd, 'examples/expo-integration/components.jsx');
+const jsx = resolve(cwd, 'examples/expo-integration/components.tsx');
 const js = resolve(cwd, 'dist/index.js');
 const helperPath = resolve(cwd, 'dist/stub.js');
 const compatibilityEntry = resolve(cwd, 'dist/index.js');
