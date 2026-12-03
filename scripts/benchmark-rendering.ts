@@ -15,20 +15,49 @@ const fixture = fileURLToPath(new URL('./benchmark-rendering-fixture.tsx', impor
 const route = 'pages/benchmark/index';
 const scenarios = {
   'static-text': [['update', 'advance']],
-  fallback: [['empty', 'advance'], ['array', 'advance'], ['restore', 'advance']],
-  'dynamic-style': [['theme', 'advance'], ['unit', 'advance'], ['restore', 'advance']],
-  list: [['scroll-reuse', 'scroll', 500], ['scroll-stable', 'scroll', 510], ['scroll-far', 'scroll', 3000], ['insert', 'insert'], ['remove', 'remove'], ['scroll-back', 'scroll', 0]],
+  fallback: [
+    ['empty', 'advance'],
+    ['array', 'advance'],
+    ['restore', 'advance'],
+  ],
+  'dynamic-style': [
+    ['theme', 'advance'],
+    ['unit', 'advance'],
+    ['restore', 'advance'],
+  ],
+  list: [
+    ['scroll-reuse', 'scroll', 500],
+    ['scroll-stable', 'scroll', 510],
+    ['scroll-far', 'scroll', 3000],
+    ['insert', 'insert'],
+    ['remove', 'remove'],
+    ['scroll-back', 'scroll', 0],
+  ],
   'large-tree': [['update', 'advance']],
-  'keyed-list': [['insert', 'insert'], ['remove', 'remove'], ['reorder', 'reorder']],
+  'keyed-list': [
+    ['insert', 'insert'],
+    ['remove', 'remove'],
+    ['reorder', 'reorder'],
+  ],
   'frequent-text': [['updates', 'text-updates']],
   'animation-60': [['frames', 'animation-frames']],
   'deep-before': [['update', 'advance']],
   'deep-boundary': [['update', 'advance']],
   'deep-after': [['update', 'advance']],
   'deep-nested': [['update', 'advance']],
-  'deep-siblings': [['single', 'advance-left'], ['both', 'advance-both'], ['batch', 'advance-batch']],
+  'deep-siblings': [
+    ['single', 'advance-left'],
+    ['both', 'advance-both'],
+    ['batch', 'advance-batch'],
+  ],
 };
-const depths = { 'deep-before': templateDepth - 4, 'deep-boundary': templateDepth - 1, 'deep-after': templateDepth, 'deep-nested': templateDepth * 2 + 2, 'deep-siblings': templateDepth * 2 + 2 };
+const depths = {
+  'deep-before': templateDepth - 4,
+  'deep-boundary': templateDepth - 1,
+  'deep-after': templateDepth,
+  'deep-nested': templateDepth * 2 + 2,
+  'deep-siblings': templateDepth * 2 + 2,
+};
 
 export const payloadBytes = (patch) => Buffer.byteLength(JSON.stringify(patch), 'utf8');
 
@@ -55,7 +84,7 @@ async function filesUnder(directory, prefix = ''): Promise<any> {
   const files: any[] = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const relative = join(prefix, entry.name);
-    if (entry.isDirectory()) files.push(...await filesUnder(join(directory, entry.name), relative));
+    if (entry.isDirectory()) files.push(...(await filesUnder(join(directory, entry.name), relative)));
     else if (entry.isFile()) files.push(relative);
   }
   return files.sort();
@@ -64,13 +93,23 @@ async function filesUnder(directory, prefix = ''): Promise<any> {
 async function sourceHash(): Promise<any> {
   const hash = createHash('sha256');
   const packages = ['host-spec', 'runtime', 'components', 'shims', 'cli', 'web'];
-  for (const directory of ['src', 'types', ...packages.map(name => `packages/${name}/src`)]) {
+  for (const directory of ['src', 'types', ...packages.map((name) => `packages/${name}/src`)]) {
     for (const name of await filesUnder(join(root, directory))) {
-      hash.update(`${directory}/${name}`.replaceAll('\\', '/')).update('\0').update(await readFile(join(root, directory, name)));
+      hash
+        .update(`${directory}/${name}`.replaceAll('\\', '/'))
+        .update('\0')
+        .update(await readFile(join(root, directory, name)));
     }
   }
-  for (const file of ['package.json', 'pnpm-workspace.yaml', ...packages.map(name => `packages/${name}/package.json`)]) {
-    hash.update(file).update('\0').update(await readFile(join(root, file)));
+  for (const file of [
+    'package.json',
+    'pnpm-workspace.yaml',
+    ...packages.map((name) => `packages/${name}/package.json`),
+  ]) {
+    hash
+      .update(file)
+      .update('\0')
+      .update(await readFile(join(root, file)));
   }
   hash.update('fixture\0').update(await readFile(fixture));
   hash.update('benchmark\0').update(await readFile(fileURLToPath(import.meta.url)));
@@ -78,12 +117,22 @@ async function sourceHash(): Promise<any> {
 }
 
 async function environment(): Promise<any> {
-  const version = async (name) => JSON.parse(await readFile(join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
+  const version = async (name) =>
+    JSON.parse(await readFile(join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
   return {
-    node: process.version, v8: process.versions.v8, platform: process.platform, arch: process.arch,
+    node: process.version,
+    v8: process.versions.v8,
+    platform: process.platform,
+    arch: process.arch,
     osRelease: release(),
-    dependencies: { react: await version('react'), 'react-reconciler': await version('react-reconciler'), rolldown: await version('rolldown') },
-    lockSha256: createHash('sha256').update(await readFile(join(root, 'pnpm-lock.yaml'))).digest('hex'),
+    dependencies: {
+      react: await version('react'),
+      'react-reconciler': await version('react-reconciler'),
+      rolldown: await version('rolldown'),
+    },
+    lockSha256: createHash('sha256')
+      .update(await readFile(join(root, 'pnpm-lock.yaml')))
+      .digest('hex'),
     sourceSha256: await sourceHash(),
   };
 }
@@ -118,7 +167,9 @@ export function createFrameClock(): any {
     let ticks = 0;
     let callbacks = 0;
     while (true) {
-      const due = [...timers.entries()].filter(([, timer]) => timer.at <= target).sort(([a, left], [b, right]) => left.at - right.at || a - b)[0];
+      const due = [...timers.entries()]
+        .filter(([, timer]) => timer.at <= target)
+        .sort(([a, left], [b, right]) => left.at - right.at || a - b)[0];
       if (!due) break;
       if (++callbacks > 10000) throw new Error('VM timer did not yield');
       const [id, timer] = due;
@@ -133,7 +184,7 @@ export function createFrameClock(): any {
   const ClockDate = new Proxy(Date, {
     apply: () => new Date(now).toString(),
     construct: (target, args) => Reflect.construct(target, args.length ? args : [now]),
-    get: (target, property) => property === 'now' ? () => now : Reflect.get(target, property),
+    get: (target, property) => (property === 'now' ? () => now : Reflect.get(target, property)),
   });
   return {
     Date: ClockDate,
@@ -143,13 +194,28 @@ export function createFrameClock(): any {
       timers.set(id, { callback, args, at: now + milliseconds, delay: milliseconds });
       return id;
     },
-    clearTimeout(id): any { timers.delete(id); },
-    elapsed(): any { return now - epoch; },
-    pendingFrames(): any { return [...timers.values()].filter((timer) => timer.delay === 16).length; },
-    pendingTimers(): any { return timers.size; },
-    reset(): any { timers.clear(); now = epoch; },
-    flushCurrentTimers(): any { return advance(now); },
-    advanceFrame(): any { return advance(now + 16); },
+    clearTimeout(id): any {
+      timers.delete(id);
+    },
+    elapsed(): any {
+      return now - epoch;
+    },
+    pendingFrames(): any {
+      return [...timers.values()].filter((timer) => timer.delay === 16).length;
+    },
+    pendingTimers(): any {
+      return timers.size;
+    },
+    reset(): any {
+      timers.clear();
+      now = epoch;
+    },
+    flushCurrentTimers(): any {
+      return advance(now);
+    },
+    advanceFrame(): any {
+      return advance(now + 16);
+    },
   };
 }
 
@@ -160,18 +226,35 @@ function loadProject(output): any {
   const modules = new Map<any, any>();
   let pageDefinition;
   let segmentDefinition;
-  const wx = { getWindowInfo: () => ({ windowWidth: 375, windowHeight: 667, screenWidth: 375, screenHeight: 667, pixelRatio: 2 }) };
+  const wx = {
+    getWindowInfo: () => ({ windowWidth: 375, windowHeight: 667, screenWidth: 375, screenHeight: 667, pixelRatio: 2 }),
+  };
   function load(path): any {
     if (modules.has(path)) return modules.get(path).exports;
     const module = { exports: {} };
     modules.set(path, module);
-    runInNewContext(readFileSync(path, 'utf8'), {
-      module, exports: module.exports, require: (id) => load(resolve(dirname(path), id)),
-      Page: (definition) => { pageDefinition = definition; },
-      Component: (definition) => { segmentDefinition = definition; },
-      wx, console, performance, Date: clock.Date,
-      setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, queueMicrotask,
-    }, { filename: path });
+    runInNewContext(
+      readFileSync(path, 'utf8'),
+      {
+        module,
+        exports: module.exports,
+        require: (id) => load(resolve(dirname(path), id)),
+        Page: (definition) => {
+          pageDefinition = definition;
+        },
+        Component: (definition) => {
+          segmentDefinition = definition;
+        },
+        wx,
+        console,
+        performance,
+        Date: clock.Date,
+        setTimeout: clock.setTimeout,
+        clearTimeout: clock.clearTimeout,
+        queueMicrotask,
+      },
+      { filename: path },
+    );
     return module.exports;
   }
   load(join(output, 'components/rn-segment/index.js'));
@@ -193,7 +276,10 @@ function loadProject(output): any {
       }
     }
     function requestSync(): any {
-      if (syncing) { syncAgain = true; return; }
+      if (syncing) {
+        syncAgain = true;
+        return;
+      }
       syncing = true;
       try {
         do {
@@ -209,7 +295,8 @@ function loadProject(output): any {
               if (!instance) {
                 instance = {
                   ...segmentDefinition.methods,
-                  properties: { segment: node.id }, data: { tree: [] },
+                  properties: { segment: node.id },
+                  data: { tree: [] },
                   setData(change, callback): any {
                     record('segment', change);
                     applyPatch(this.data, change);
@@ -220,18 +307,27 @@ function loadProject(output): any {
                 instances.set(node.id, instance);
                 segmentDefinition.lifetimes.attached.call(instance);
               }
-              if (!entered.has(node.id)) { entered.add(node.id); walk(instance.data.tree); }
+              if (!entered.has(node.id)) {
+                entered.add(node.id);
+                walk(instance.data.tree);
+              }
             }
           }
           walk(page.data.tree);
           for (const [id, instance] of instances) {
-            if (!reachable.has(id)) { segmentDefinition.lifetimes.detached.call(instance); instances.delete(id); }
+            if (!reachable.has(id)) {
+              segmentDefinition.lifetimes.detached.call(instance);
+              instances.delete(id);
+            }
           }
         } while (syncAgain);
-      } finally { syncing = false; }
+      } finally {
+        syncing = false;
+      }
     }
     page = {
-      ...pageDefinition, data: { tree: [] },
+      ...pageDefinition,
+      data: { tree: [] },
       setData(change, callback): any {
         record('page', change);
         applyPatch(this.data, change);
@@ -240,9 +336,15 @@ function loadProject(output): any {
       },
     };
     return {
-      page, instances, clock,
-      writes(): any { return writes; },
-      advanceFrame(): any { return clock.advanceFrame(); },
+      page,
+      instances,
+      clock,
+      writes(): any {
+        return writes;
+      },
+      advanceFrame(): any {
+        return clock.advanceFrame();
+      },
       start(): any {
         measurements = { page: [], segment: [], pagePaths: [], segmentPaths: [], stages: [] };
         if (instrumented) (wx as any).__rnWeappMetrics = (record) => measurements?.stages.push(record);
@@ -296,15 +398,16 @@ function dispatch(fake, action, value, timestamp): any {
   const id = action === 'scroll' ? 'list' : action;
   const node = nodes.find((item) => item.testID === id);
   if (!node) throw new Error(`Fixture control missing: ${id}`);
-  const instance = [...fake.instances.values()].find((item) => {
-    const pending = [...item.data.tree];
-    while (pending.length) {
-      const child = pending.pop();
-      if (child.id === node.id) return true;
-      pending.push(...(child.children ?? []));
-    }
-    return false;
-  }) ?? fake.page;
+  const instance =
+    [...fake.instances.values()].find((item) => {
+      const pending = [...item.data.tree];
+      while (pending.length) {
+        const child = pending.pop();
+        if (child.id === node.id) return true;
+        pending.push(...(child.children ?? []));
+      }
+      return false;
+    }) ?? fake.page;
   instance.onWeappEvent({
     type: action === 'scroll' ? 'scroll' : 'tap',
     currentTarget: { dataset: { nodeId: String(node.id) } },
@@ -327,15 +430,39 @@ function snapshot(fake): any {
     return (node.text ?? '') + [...(node.children ?? []), ...(segment?.data.tree ?? [])].map(textUnder).join('');
   }
   const animated = nodes.find((node) => node.testID === 'animated');
-  const cellSnapshots = new Map(nodes.filter((node) => /^cell-/.test(node.testID)).map((node) => [node.testID, JSON.stringify(node)]));
-  return { nodeCount: nodes.length, islandCount: nodes.filter((node) => node.shape).length, segmentInstances: fake.instances.size, cells, cellSnapshots, style: styled?.style, animationStyle: animated?.style, leafText: textUnder(leaf), staticText: textUnder(textNode), fallbackText: textUnder(fallbackNode), branchTexts: [0, 1].map((branch) => textUnder(nodes.find((node) => node.testID === `branch-${branch}`))) };
+  const cellSnapshots = new Map(
+    nodes.filter((node) => /^cell-/.test(node.testID)).map((node) => [node.testID, JSON.stringify(node)]),
+  );
+  return {
+    nodeCount: nodes.length,
+    islandCount: nodes.filter((node) => node.shape).length,
+    segmentInstances: fake.instances.size,
+    cells,
+    cellSnapshots,
+    style: styled?.style,
+    animationStyle: animated?.style,
+    leafText: textUnder(leaf),
+    staticText: textUnder(textNode),
+    fallbackText: textUnder(fallbackNode),
+    branchTexts: [0, 1].map((branch) => textUnder(nodes.find((node) => node.testID === `branch-${branch}`))),
+  };
 }
 
 function assertCellOrder(current, expected, previous?): any {
-  if (current.cells.size !== expected.length || [...current.cells.keys()].some((key, index) => key !== expected[index])) {
+  if (
+    current.cells.size !== expected.length ||
+    [...current.cells.keys()].some((key, index) => key !== expected[index])
+  ) {
     throw new Error('Repeated rows did not preserve the expected keyed order');
   }
-  if (previous && [...current.cells].some(([key, id]) => previous.cells.has(key) && (previous.cells.get(key) !== id || previous.cellSnapshots.get(key) !== current.cellSnapshots.get(key)))) {
+  if (
+    previous &&
+    [...current.cells].some(
+      ([key, id]) =>
+        previous.cells.has(key) &&
+        (previous.cells.get(key) !== id || previous.cellSnapshots.get(key) !== current.cellSnapshots.get(key)),
+    )
+  ) {
     throw new Error('Stable keyed rows lost their host IDs or fixed subtree snapshots');
   }
 }
@@ -360,7 +487,8 @@ async function measureUpdates(fake, animated): Promise<any> {
     await settle(animated ? fake : undefined);
     updateEndToEndMs.push(performance.now() - start);
     const current = snapshot(fake);
-    if (fake.writes() <= beforeWrites) throw new Error(`${animated ? 'Animation frame' : 'Text update'} ${step} did not apply a patch`);
+    if (fake.writes() <= beforeWrites)
+      throw new Error(`${animated ? 'Animation frame' : 'Text update'} ${step} did not apply a patch`);
     if (animated) {
       const { opacity, translateX } = animationPosition(current);
       if (Math.abs(opacity - step / 60) > 1e-9 || Math.abs(translateX - step * 2) > 1e-9) {
@@ -368,15 +496,19 @@ async function measureUpdates(fake, animated): Promise<any> {
       }
       distinct.add(current.animationStyle);
     } else {
-      if (current.staticText !== `frequent ${step}`) throw new Error('Frequent text update did not render its distinct value');
+      if (current.staticText !== `frequent ${step}`)
+        throw new Error('Frequent text update did not render its distinct value');
       distinct.add(current.staticText);
     }
   }
   if (distinct.size !== 60) throw new Error('Workload did not produce 60 distinct updates');
-  if (animated && (fake.clock.elapsed() - frameStart !== 960 || fake.clock.pendingFrames())) throw new Error('Animation did not finish after 60 measured frames');
+  if (animated && (fake.clock.elapsed() - frameStart !== 960 || fake.clock.pendingFrames()))
+    throw new Error('Animation did not finish after 60 measured frames');
   return {
     elapsedMs: updateEndToEndMs.reduce((sum, duration) => sum + duration, 0),
-    updates: 60, distinctUpdates: distinct.size, updateEndToEndMs,
+    updates: 60,
+    distinctUpdates: distinct.size,
+    updateEndToEndMs,
     ...(animated ? { frames: 60, frameClockMs: fake.clock.elapsed() - frameStart } : {}),
   };
 }
@@ -398,7 +530,8 @@ async function sample(create, scenario, instrumented): Promise<any> {
         if (fake.advanceFrame() !== 1) throw new Error('Animation priming tick was missing');
         await settle(fake);
         const primed = animationPosition(snapshot(fake));
-        if (primed.opacity !== 0 || primed.translateX !== 0) throw new Error('Animation did not prime at its initial position');
+        if (primed.opacity !== 0 || primed.translateX !== 0)
+          throw new Error('Animation did not prime at its initial position');
       }
       fake.start();
       let workload: any;
@@ -417,18 +550,39 @@ async function sample(create, scenario, instrumented): Promise<any> {
       if (instrumented) {
         for (const scope of ['page', 'segment']) {
           const recorded = calls.stages.filter((item) => item.kind === 'setData' && item.scope === scope);
-          if (recorded.length !== calls[scope].length || recorded.some((record, item) => record.bytes !== calls[scope][item] || record.paths !== calls[`${scope}Paths`][item])) {
+          if (
+            recorded.length !== calls[scope].length ||
+            recorded.some(
+              (record, item) => record.bytes !== calls[scope][item] || record.paths !== calls[`${scope}Paths`][item],
+            )
+          ) {
             throw new Error(`Instrumentation mismatch for ${scope} setData`);
           }
         }
       }
       const current = snapshot(fake);
       if (!initial) initial = current;
-      const reusedCells = previous ? [...current.cells].filter(([key, id]) => previous.cells.get(key) === id).length : 0;
-      phases[phase] = { ...workload, elapsedMs, calls, nodeCount: current.nodeCount, islandCount: current.islandCount, segmentInstances: current.segmentInstances, renderedCells: current.cells.size, reusedCells };
-      if (scenario !== 'animation-60' && fake.clock.elapsed() !== 0) throw new Error('Ordinary scenario advanced VM timers');
+      const reusedCells = previous
+        ? [...current.cells].filter(([key, id]) => previous.cells.get(key) === id).length
+        : 0;
+      phases[phase] = {
+        ...workload,
+        elapsedMs,
+        calls,
+        nodeCount: current.nodeCount,
+        islandCount: current.islandCount,
+        segmentInstances: current.segmentInstances,
+        renderedCells: current.cells.size,
+        reusedCells,
+      };
+      if (scenario !== 'animation-60' && fake.clock.elapsed() !== 0)
+        throw new Error('Ordinary scenario advanced VM timers');
       if (scenario === 'large-tree') {
-        assertCellOrder(current, Array.from({ length: 1000 }, (_, item) => `cell-large-${item}`), previous);
+        assertCellOrder(
+          current,
+          Array.from({ length: 1000 }, (_, item) => `cell-large-${item}`),
+          previous,
+        );
         if (phase === 'update' && current.staticText === initial.staticText) {
           throw new Error('Large tree must change only the top label, preserving all fixed rows');
         }
@@ -439,33 +593,67 @@ async function sample(create, scenario, instrumented): Promise<any> {
         if (phase === 'reorder') [expected[500], expected[501]] = [expected[501], expected[500]];
         assertCellOrder(current, expected, previous);
         if (phase === 'remove') assertCellOrder(current, expected, initial);
-        if (phase === 'insert' && [...previous.cells.values()].includes(current.cells.get('cell-keyed--1'))) throw new Error('Inserted row reused an existing host ID');
+        if (phase === 'insert' && [...previous.cells.values()].includes(current.cells.get('cell-keyed--1')))
+          throw new Error('Inserted row reused an existing host ID');
       }
-      if (scenario === 'static-text' && phase === 'update' && current.staticText === initial.staticText) throw new Error('Text update did not change');
-      if (scenario === 'fallback' && phase === 'empty' && current.fallbackText !== '') throw new Error('Empty fallback did not render');
-      if (scenario === 'fallback' && phase === 'array' && current.fallbackText !== 'leftright') throw new Error('Array fallback did not render');
-      if (scenario === 'fallback' && phase === 'restore' && current.fallbackText !== 'restored') throw new Error('Island did not restore');
-      if (scenario.startsWith('deep-') && phase === 'update' && current.leafText === initial.leafText) throw new Error('Deep update did not change the leaf');
-      if (scenario === 'dynamic-style' && phase === 'theme' && current.style === initial.style) throw new Error('Style did not change');
-      if (scenario === 'dynamic-style' && phase === 'unit' && current.style === previous.style) throw new Error('Style unit did not change');
-      if (scenario === 'dynamic-style' && phase === 'restore' && current.style !== initial.style) throw new Error('Style did not restore');
+      if (scenario === 'static-text' && phase === 'update' && current.staticText === initial.staticText)
+        throw new Error('Text update did not change');
+      if (scenario === 'fallback' && phase === 'empty' && current.fallbackText !== '')
+        throw new Error('Empty fallback did not render');
+      if (scenario === 'fallback' && phase === 'array' && current.fallbackText !== 'leftright')
+        throw new Error('Array fallback did not render');
+      if (scenario === 'fallback' && phase === 'restore' && current.fallbackText !== 'restored')
+        throw new Error('Island did not restore');
+      if (scenario.startsWith('deep-') && phase === 'update' && current.leafText === initial.leafText)
+        throw new Error('Deep update did not change the leaf');
+      if (scenario === 'dynamic-style' && phase === 'theme' && current.style === initial.style)
+        throw new Error('Style did not change');
+      if (scenario === 'dynamic-style' && phase === 'unit' && current.style === previous.style)
+        throw new Error('Style unit did not change');
+      if (scenario === 'dynamic-style' && phase === 'restore' && current.style !== initial.style)
+        throw new Error('Style did not restore');
       if (scenario === 'deep-siblings') {
         const expected = { initial: [0, 0], single: [1, 0], both: [2, 1], batch: [5, 4] }[phase];
-        if (current.segmentInstances !== 4 || current.branchTexts.some((text, branch) => text !== `branch ${branch}: ${expected[branch]}`)) throw new Error('Sibling segments did not render their final independent values');
-        if (instrumented && phase !== 'initial' && (calls.page.length !== 0 || calls.segment.length !== (phase === 'single' ? 1 : 2) || calls.segmentPaths.some((paths) => paths !== 1))) throw new Error('Leaf updates cascaded or repeated segment writes');
-        if (instrumented && phase === 'batch' && calls.stages.filter((record) => record.kind === 'commit').length !== 1) throw new Error('One event did not batch its three state updates');
+        if (
+          current.segmentInstances !== 4 ||
+          current.branchTexts.some((text, branch) => text !== `branch ${branch}: ${expected[branch]}`)
+        )
+          throw new Error('Sibling segments did not render their final independent values');
+        if (
+          instrumented &&
+          phase !== 'initial' &&
+          (calls.page.length !== 0 ||
+            calls.segment.length !== (phase === 'single' ? 1 : 2) ||
+            calls.segmentPaths.some((paths) => paths !== 1))
+        )
+          throw new Error('Leaf updates cascaded or repeated segment writes');
+        if (instrumented && phase === 'batch' && calls.stages.filter((record) => record.kind === 'commit').length !== 1)
+          throw new Error('One event did not batch its three state updates');
       }
       if (scenario === 'list' && phase === 'scroll-stable') {
         assertCellOrder(current, [...previous.cells.keys()], previous);
-        if (instrumented && (calls.page.length || calls.segment.length)) throw new Error('Scrolling inside the same window crossed the setData bridge');
+        if (instrumented && (calls.page.length || calls.segment.length))
+          throw new Error('Scrolling inside the same window crossed the setData bridge');
       }
-      if (scenario === 'list' && phase === 'scroll-reuse' && !reusedCells) throw new Error('List did not reuse any visible cells');
+      if (scenario === 'list' && phase === 'scroll-reuse' && !reusedCells)
+        throw new Error('List did not reuse any visible cells');
       if (scenario === 'list' && phase === 'scroll-far') {
         if (reusedCells) throw new Error('List did not move its window');
         listBeforeInsert = current.cells;
       }
-      if (scenario === 'list' && phase === 'insert' && [...current.cells.keys()].every((key) => listBeforeInsert.has(key))) throw new Error('List insertion did not change the window');
-      if (scenario === 'list' && phase === 'remove' && ([...current.cells.keys()].some((key) => !listBeforeInsert.has(key)) || current.cells.size !== listBeforeInsert.size)) throw new Error('List deletion did not restore the window');
+      if (
+        scenario === 'list' &&
+        phase === 'insert' &&
+        [...current.cells.keys()].every((key) => listBeforeInsert.has(key))
+      )
+        throw new Error('List insertion did not change the window');
+      if (
+        scenario === 'list' &&
+        phase === 'remove' &&
+        ([...current.cells.keys()].some((key) => !listBeforeInsert.has(key)) ||
+          current.cells.size !== listBeforeInsert.size)
+      )
+        throw new Error('List deletion did not restore the window');
       previous = current;
     }
     if (scenario === 'animation-60') {
@@ -481,7 +669,9 @@ async function sample(create, scenario, instrumented): Promise<any> {
       await settle();
       fake.close();
       await settle(fake);
+      // oxlint-disable-next-line no-unsafe-finally -- cleanup must surface a failed unload check
       if (fake.clock.pendingFrames()) throw new Error('Page unload did not cancel animation timers');
+      // oxlint-disable-next-line no-unsafe-finally -- cleanup must surface leaked VM timers
       if (fake.clock.pendingTimers()) throw new Error('Page unload left pending VM timers');
     } finally {
       fake.finish();
@@ -506,18 +696,25 @@ function summarize(samples, instrumented): any {
     for (const key of ['updates', 'distinctUpdates', 'frames', 'frameClockMs']) {
       if (values[0][key] !== undefined) metrics[key] = distribution(values.map((value) => value[key]));
     }
-    if (values[0].updateEndToEndMs) metrics.updateEndToEndMs = distribution(values.flatMap((value) => value.updateEndToEndMs));
+    if (values[0].updateEndToEndMs)
+      metrics.updateEndToEndMs = distribution(values.flatMap((value) => value.updateEndToEndMs));
     if (instrumented) {
       const renders = values.map((value) => value.calls.stages.filter((record) => record.kind === 'react-render'));
       const commits = values.map((value) => value.calls.stages.filter((record) => record.kind === 'commit'));
       const diffs = values.map((value) => value.calls.stages.filter((record) => record.kind === 'diff'));
       metrics.reactRendersPerSample = distribution(renders.map((records) => records.length));
       metrics.reactRenderMsPerCommit = distribution(renders.flat().map((record) => record.durationMs));
-      metrics.reactRenderMsPerSample = distribution(renders.map((records) => records.reduce((sum, record) => sum + record.durationMs, 0)));
+      metrics.reactRenderMsPerSample = distribution(
+        renders.map((records) => records.reduce((sum, record) => sum + record.durationMs, 0)),
+      );
       metrics.commitsPerSample = distribution(commits.map((records) => records.length));
       metrics.serializationMsPerCommit = distribution(commits.flat().map((record) => record.durationMs));
-      metrics.serializationMsPerSample = distribution(commits.map((records) => records.reduce((sum, record) => sum + record.durationMs, 0)));
-      metrics.diffMsPerSample = distribution(diffs.map((records) => records.reduce((sum, record) => sum + record.durationMs, 0)));
+      metrics.serializationMsPerSample = distribution(
+        commits.map((records) => records.reduce((sum, record) => sum + record.durationMs, 0)),
+      );
+      metrics.diffMsPerSample = distribution(
+        diffs.map((records) => records.reduce((sum, record) => sum + record.durationMs, 0)),
+      );
       metrics.hostNodesPerCommit = distribution(commits.flat().map((record) => record.nodes));
       metrics.islandCandidatesPerCommit = distribution(commits.flat().map((record) => record.candidates));
       metrics.islandChecksPerCommit = distribution(commits.flat().map((record) => record.islandChecks));
@@ -525,7 +722,11 @@ function summarize(samples, instrumented): any {
       metrics.diffMsPerCall = distribution(diffs.flat().map((record) => record.durationMs));
       for (const kind of ['page', 'segment']) {
         const calls = values.map((value) => value.calls[kind]);
-        const paths = values.map((value) => value.calls.stages.filter((record) => record.kind === 'setData' && record.scope === kind).map((record) => record.paths));
+        const paths = values.map((value) =>
+          value.calls.stages
+            .filter((record) => record.kind === 'setData' && record.scope === kind)
+            .map((record) => record.paths),
+        );
         metrics[kind] = {
           callsPerSample: distribution(calls.map((items) => items.length)),
           bytesPerSample: distribution(calls.map((items) => items.reduce((sum, item) => sum + item, 0))),
@@ -556,8 +757,12 @@ export async function collectPairs(run, warmup, iterations): Promise<any> {
 // summaries remain separate so additional measured stages can be added later.
 function publicSample(value, instrumented): any {
   const result: any = {
-    endToEndMs: value.elapsedMs, nodes: value.nodeCount, islandInstances: value.islandCount,
-    segmentInstances: value.segmentInstances, renderedCells: value.renderedCells, reusedCells: value.reusedCells,
+    endToEndMs: value.elapsedMs,
+    nodes: value.nodeCount,
+    islandInstances: value.islandCount,
+    segmentInstances: value.segmentInstances,
+    renderedCells: value.renderedCells,
+    reusedCells: value.reusedCells,
   };
   for (const key of ['updates', 'distinctUpdates', 'frames', 'frameClockMs', 'updateEndToEndMs']) {
     if (value[key] !== undefined) result[key] = value[key];
@@ -566,20 +771,40 @@ function publicSample(value, instrumented): any {
     result.pagePayloadBytes = value.calls.page;
     result.segmentPayloadBytes = value.calls.segment;
     for (const scope of ['page', 'segment']) {
-      result[`${scope}PathCounts`] = value.calls.stages.filter((record) => record.kind === 'setData' && record.scope === scope).map((record) => record.paths);
+      result[`${scope}PathCounts`] = value.calls.stages
+        .filter((record) => record.kind === 'setData' && record.scope === scope)
+        .map((record) => record.paths);
     }
     result.stages = {
-      reactRenders: value.calls.stages.filter((record) => record.kind === 'react-render').map(({ phase, durationMs }) => ({ phase, durationMs })),
-      commits: value.calls.stages.filter((record) => record.kind === 'commit').map(({ durationMs, nodes, candidates, islands, islandChecks, islandVerificationMs, fallbacks }) => ({ durationMs, nodes, candidates, islands, islandChecks, islandVerificationMs, fallbacks })),
-      diffs: value.calls.stages.filter((record) => record.kind === 'diff').map(({ scope, durationMs }) => ({ scope, durationMs })),
-      setData: value.calls.stages.filter((record) => record.kind === 'setData').map(({ scope, paths, bytes }) => ({ scope, paths, bytes })),
+      reactRenders: value.calls.stages
+        .filter((record) => record.kind === 'react-render')
+        .map(({ phase, durationMs }) => ({ phase, durationMs })),
+      commits: value.calls.stages
+        .filter((record) => record.kind === 'commit')
+        .map(({ durationMs, nodes, candidates, islands, islandChecks, islandVerificationMs, fallbacks }) => ({
+          durationMs,
+          nodes,
+          candidates,
+          islands,
+          islandChecks,
+          islandVerificationMs,
+          fallbacks,
+        })),
+      diffs: value.calls.stages
+        .filter((record) => record.kind === 'diff')
+        .map(({ scope, durationMs }) => ({ scope, durationMs })),
+      setData: value.calls.stages
+        .filter((record) => record.kind === 'setData')
+        .map(({ scope, paths, bytes }) => ({ scope, paths, bytes })),
     };
   }
   return result;
 }
 
 function publicPhases(phases, instrumented): any {
-  return Object.fromEntries(Object.entries<any>(phases).map(([phase, value]) => [phase, publicSample(value, instrumented)]));
+  return Object.fromEntries(
+    Object.entries<any>(phases).map(([phase, value]) => [phase, publicSample(value, instrumented)]),
+  );
 }
 
 function pairedDifferences(pairs, instrumented): any {
@@ -596,11 +821,19 @@ function pairedDifferences(pairs, instrumented): any {
     }
     if (instrumented) {
       metrics.reactRendersPerSample = delta((value) => value.stages.reactRenders.length);
-      metrics.reactRenderMsPerSample = delta((value) => value.stages.reactRenders.reduce((sum, record) => sum + record.durationMs, 0));
+      metrics.reactRenderMsPerSample = delta((value) =>
+        value.stages.reactRenders.reduce((sum, record) => sum + record.durationMs, 0),
+      );
       metrics.commitsPerSample = delta((value) => value.stages.commits.length);
-      metrics.serializationMsPerSample = delta((value) => value.stages.commits.reduce((sum, record) => sum + record.durationMs, 0));
-      metrics.islandVerificationMsPerSample = delta((value) => value.stages.commits.reduce((sum, record) => sum + record.islandVerificationMs, 0));
-      metrics.diffMsPerSample = delta((value) => value.stages.diffs.reduce((sum, record) => sum + record.durationMs, 0));
+      metrics.serializationMsPerSample = delta((value) =>
+        value.stages.commits.reduce((sum, record) => sum + record.durationMs, 0),
+      );
+      metrics.islandVerificationMsPerSample = delta((value) =>
+        value.stages.commits.reduce((sum, record) => sum + record.islandVerificationMs, 0),
+      );
+      metrics.diffMsPerSample = delta((value) =>
+        value.stages.diffs.reduce((sum, record) => sum + record.durationMs, 0),
+      );
       for (const scope of ['page', 'segment']) {
         metrics[scope] = {
           callsPerSample: delta((value) => value[`${scope}PayloadBytes`].length),
@@ -615,11 +848,20 @@ function pairedDifferences(pairs, instrumented): any {
 }
 
 export function validateOptions(options): any {
-  if (!['baseline', 'optimized', 'compare'].includes(options.mode)) throw new Error('mode must be baseline, optimized, or compare');
-  if (options.comparison !== undefined && !['static-islands', 'react-compiler'].includes(options.comparison)) throw new Error('comparison must be static-islands or react-compiler');
-  if (!['on', 'off', 'both'].includes(options.instrumentation)) throw new Error('instrumentation must be on, off, or both');
-  for (const [name, min] of [['iterations', 1], ['warmup', 0], ['buildSamples', 1], ['buildWarmup', 0]]) {
-    if (!Number.isSafeInteger(options[name]) || options[name] < min || options[name] > 10000) throw new Error(`${name} must be an integer between ${min} and 10000`);
+  if (!['baseline', 'optimized', 'compare'].includes(options.mode))
+    throw new Error('mode must be baseline, optimized, or compare');
+  if (options.comparison !== undefined && !['static-islands', 'react-compiler'].includes(options.comparison))
+    throw new Error('comparison must be static-islands or react-compiler');
+  if (!['on', 'off', 'both'].includes(options.instrumentation))
+    throw new Error('instrumentation must be on, off, or both');
+  for (const [name, min] of [
+    ['iterations', 1],
+    ['warmup', 0],
+    ['buildSamples', 1],
+    ['buildWarmup', 0],
+  ]) {
+    if (!Number.isSafeInteger(options[name]) || options[name] < min || options[name] > 10000)
+      throw new Error(`${name} must be an integer between ${min} and 10000`);
   }
 }
 
@@ -632,7 +874,15 @@ function optimizationOptions(comparison, mode): any {
 
 async function buildMode(cwd, options, mode, outDir): Promise<any> {
   const { staticIslands, reactCompiler } = optimizationOptions(options.comparison, mode);
-  const config = { pages: { [route]: './Fixture.jsx' }, outDir, env: false, expoConfig: {}, unit: 'px', reactCompiler, renderOptimization: { staticIslands, metrics: options.instrumentation !== 'off' } };
+  const config = {
+    pages: { [route]: './Fixture.jsx' },
+    outDir,
+    env: false,
+    expoConfig: {},
+    unit: 'px',
+    reactCompiler,
+    renderOptimization: { staticIslands, metrics: options.instrumentation !== 'off' },
+  };
   const times: any[] = [];
   let output;
   for (let index = -options.buildWarmup; index < options.buildSamples; index += 1) {
@@ -643,21 +893,39 @@ async function buildMode(cwd, options, mode, outDir): Promise<any> {
   }
   let uninstrumentedOutput = output;
   if (options.instrumentation === 'both') {
-    uninstrumentedOutput = await buildWeapp({ ...config, outDir: `${outDir}-uninstrumented`, renderOptimization: { ...config.renderOptimization, metrics: false } }, cwd);
+    uninstrumentedOutput = await buildWeapp(
+      {
+        ...config,
+        outDir: `${outDir}-uninstrumented`,
+        renderOptimization: { ...config.renderOptimization, metrics: false },
+      },
+      cwd,
+    );
   }
   const sizes = await artifactSizes(uninstrumentedOutput);
-  if (options.comparison === 'static-islands' && mode === 'optimized' && !sizes.shapeDefinitions) throw new Error('Optimized build produced no static island templates');
+  if (options.comparison === 'static-islands' && mode === 'optimized' && !sizes.shapeDefinitions)
+    throw new Error('Optimized build produced no static island templates');
   const build = { milliseconds: distribution(times), samplesMs: times, ...sizes };
   if (options.mode === 'compare') {
-    build.artifacts = options.instrumentation === 'both'
-      ? { on: await artifactSizes(output), off: sizes }
-      : { [options.instrumentation]: sizes };
+    build.artifacts =
+      options.instrumentation === 'both'
+        ? { on: await artifactSizes(output), off: sizes }
+        : { [options.instrumentation]: sizes };
   }
   return { build, outputs: { on: output, off: uninstrumentedOutput } };
 }
 
 export async function runBenchmark(input = {}): Promise<any> {
-  const options = { mode: 'baseline', comparison: 'static-islands', iterations: 20, warmup: 2, buildSamples: 3, buildWarmup: 1, instrumentation: 'both', ...input };
+  const options = {
+    mode: 'baseline',
+    comparison: 'static-islands',
+    iterations: 20,
+    warmup: 2,
+    buildSamples: 3,
+    buildWarmup: 1,
+    instrumentation: 'both',
+    ...input,
+  };
   if (options.comparison === undefined) options.comparison = 'static-islands';
   validateOptions(options);
   const env = await environment();
@@ -666,9 +934,12 @@ export async function runBenchmark(input = {}): Promise<any> {
     await copyFile(fixture, join(cwd, 'Fixture.jsx'));
     const comparing = options.mode === 'compare';
     const variants = comparing ? ['baseline', 'optimized'] : [options.mode];
-    const optimizations = Object.fromEntries(variants.map((mode) => [mode, optimizationOptions(options.comparison, mode)]));
+    const optimizations = Object.fromEntries(
+      variants.map((mode) => [mode, optimizationOptions(options.comparison, mode)]),
+    );
     const builds = {};
-    for (const mode of variants) builds[mode] = await buildMode(cwd, options, mode, comparing ? `output-${mode}` : 'output');
+    for (const mode of variants)
+      builds[mode] = await buildMode(cwd, options, mode, comparing ? `output-${mode}` : 'output');
     const result: any = {};
     const modes = options.instrumentation === 'both' ? ['on', 'off'] : [options.instrumentation];
     for (const instrumentation of modes) {
@@ -678,20 +949,35 @@ export async function runBenchmark(input = {}): Promise<any> {
       result[instrumentation] = {};
       for (const scenario of Object.keys(scenarios)) {
         if (comparing) {
-          const samples = await collectPairs((mode) => sample(creates[mode], scenario, instrumented), options.warmup, options.iterations);
+          const samples = await collectPairs(
+            (mode) => sample(creates[mode], scenario, instrumented),
+            options.warmup,
+            options.iterations,
+          );
           const pairs = samples.map(({ index, order, baseline, optimized }) => ({
-            index, order, baseline: publicPhases(baseline, instrumented), optimized: publicPhases(optimized, instrumented),
+            index,
+            order,
+            baseline: publicPhases(baseline, instrumented),
+            optimized: publicPhases(optimized, instrumented),
           }));
           result[instrumentation][scenario] = {
-            baseline: summarize(samples.map((pair) => pair.baseline), instrumented),
-            optimized: summarize(samples.map((pair) => pair.optimized), instrumented),
-            pairs, pairedDifferences: pairedDifferences(pairs, instrumented),
+            baseline: summarize(
+              samples.map((pair) => pair.baseline),
+              instrumented,
+            ),
+            optimized: summarize(
+              samples.map((pair) => pair.optimized),
+              instrumented,
+            ),
+            pairs,
+            pairedDifferences: pairedDifferences(pairs, instrumented),
           };
         } else {
           const create = creates[options.mode];
           for (let index = 0; index < options.warmup; index += 1) await sample(create, scenario, instrumented);
           const samples: any[] = [];
-          for (let index = 0; index < options.iterations; index += 1) samples.push(await sample(create, scenario, instrumented));
+          for (let index = 0; index < options.iterations; index += 1)
+            samples.push(await sample(create, scenario, instrumented));
           result[instrumentation][scenario] = summarize(samples, instrumented);
         }
       }
@@ -703,38 +989,100 @@ export async function runBenchmark(input = {}): Promise<any> {
         if (!optimized.initial.islandInstances.p50) throw new Error('Optimized fixture did not render a static island');
       }
     }
-    const finalLock = createHash('sha256').update(await readFile(join(root, 'pnpm-lock.yaml'))).digest('hex');
-    if (await sourceHash() !== env.sourceSha256 || finalLock !== env.lockSha256) {
+    const finalLock = createHash('sha256')
+      .update(await readFile(join(root, 'pnpm-lock.yaml')))
+      .digest('hex');
+    if ((await sourceHash()) !== env.sourceSha256 || finalLock !== env.lockSha256) {
       throw new Error('Sources or dependency lock changed during measurement; discard results and rerun');
     }
     return {
-      status: 'ok', mode: options.mode, comparison: options.comparison, environment: env,
+      status: 'ok',
+      mode: options.mode,
+      comparison: options.comparison,
+      environment: env,
       methodology: {
         environment: 'Node VM with fake wx/Page/Component; not WeChat, DevTools, or a device',
         privacy: 'synthetic fixture only; no patch values recorded or uploaded',
-        iterations: options.iterations, warmup: options.warmup, buildSamples: options.buildSamples, buildWarmup: options.buildWarmup,
+        iterations: options.iterations,
+        warmup: options.warmup,
+        buildSamples: options.buildSamples,
+        buildWarmup: options.buildWarmup,
         optimizations,
-        startup: comparing ? 'fresh page per sample in the respective reused built bundle/VM; no process or device cold start' : 'fresh page per sample in a reused built bundle/VM; no process or device cold start',
+        startup: comparing
+          ? 'fresh page per sample in the respective reused built bundle/VM; no process or device cold start'
+          : 'fresh page per sample in a reused built bundle/VM; no process or device cold start',
         build: comparing
           ? `same temporary fixture and workspace; baseline and optimized rebuilt sequentially into independent outputs; optimization toggles are listed by mode; first build of each may be affected by previous builds, buildWarmup=${options.buildWarmup}; build timings use metrics=${options.instrumentation !== 'off'}, main sizes use metrics=${options.instrumentation === 'on'}; artifacts show each available metrics build`
           : `temporary fixture, same output rebuilt in one process; first build cold if buildWarmup=0, otherwise warm; staticIslands ${optimizations[options.mode].staticIslands ? 'on' : 'off'}; reactCompiler ${optimizations[options.mode].reactCompiler ? 'on' : 'off'}; build timings use metrics=${options.instrumentation !== 'off'}, sizes use metrics=${options.instrumentation === 'on'}`,
-        timing: 'real performance.now elapsed JS time from load/dispatch or explicit frame advance through six microtasks, including fake patch cloning/segment sync; repeated-update phases sum 60 individual elapsed intervals, excluding snapshot assertions and animation priming; VM Date.now/setTimeout/clearTimeout use a deterministic clock, not the CPU-duration clock; on also collects production-profiling React Profiler actualDuration (subtree render/reconciliation including render-phase host work), separate commit/serialization, diff and UTF-8 counts; Profiler excludes serialization, diff, event dispatch, commit effects and paint; profiling overhead means on/off timings are not interchangeable; neither represents screen paint',
-        bytes: 'JSON.stringify(patch) UTF-8 estimate, not WeChat bridge bytes; calls/bytes/changed-path counts per sample and bytes/paths per individual setData call; path counts come from existing numeric setData stages',
+        timing:
+          'real performance.now elapsed JS time from load/dispatch or explicit frame advance through six microtasks, including fake patch cloning/segment sync; repeated-update phases sum 60 individual elapsed intervals, excluding snapshot assertions and animation priming; VM Date.now/setTimeout/clearTimeout use a deterministic clock, not the CPU-duration clock; on also collects production-profiling React Profiler actualDuration (subtree render/reconciliation including render-phase host work), separate commit/serialization, diff and UTF-8 counts; Profiler excludes serialization, diff, event dispatch, commit effects and paint; profiling overhead means on/off timings are not interchangeable; neither represents screen paint',
+        bytes:
+          'JSON.stringify(patch) UTF-8 estimate, not WeChat bridge bytes; calls/bytes/changed-path counts per sample and bytes/paths per individual setData call; path counts come from existing numeric setData stages',
         percentiles: 'nearest rank; exploratory, not a release or real-device result',
-        ...(comparing ? { pairing: 'per scenario and instrumentation: zero-based measured pairs alternate baseline-first on even indices and optimized-first on odd indices; warmups use preceding negative indices and are discarded; differences are optimized minus baseline per pair, with serialization and diff durations summed per sample before differencing' } : {}),
-        list: { datasetSize: 100, initialNumToRender: 8, windowSize: 1, itemHeight: 100, viewportHeight: 667, maxToRenderPerBatch: 100, updateCellsBatchingPeriodMs: 100000, timers: 'not advanced; immediate visible-window changes only', layout: 'no fake selector measurements', stableScrollOffsets: [500, 510], stableScroll: 'same mounted window and host IDs/subtree snapshots; no page or segment setData expected' },
-        workloads: {
-          'deep-siblings': { branches: 2, segmentInstances: 4, update: 'single leaf, both leaves, then three functional updates in one event; assert final branch values, no page writes and one patch per changed leaf segment; no ancestor-segment cascade' },
-          'large-tree': { rows: 1000, hostsPerRow: 2, update: 'top-level state re-executes all View/Text rows with fixed styles; only the top label changes; no memoized rows' },
-          'keyed-list': { items: 1000, insertionIndex: 500, reorderIndices: [500, 501], windowed: false, update: 'stable-key middle insertion, removal, then adjacent middle swap; exact order and preserved host IDs asserted after every phase' },
-          'frequent-text': { updates: 60, microtasksPerUpdate: 6, update: '60 separate dispatched updates with patch flushing and distinct intermediate/final text assertions; not one batched event' },
-          'animation-60': { frames: 60, frameIntervalMs: 16, durationMs: 960, primingFrames: 1, microtasksPerFrame: 6, driver: 'actual Animated.timing/useAnimatedValue JS driver with linear easing, opacity and translateX; first tick primes startTime before measurement; then advance 60 * 16ms; every frame applies a distinct update and final styles are asserted; unload cancels a restarted unmeasured animation' },
+        ...(comparing
+          ? {
+              pairing:
+                'per scenario and instrumentation: zero-based measured pairs alternate baseline-first on even indices and optimized-first on odd indices; warmups use preceding negative indices and are discarded; differences are optimized minus baseline per pair, with serialization and diff durations summed per sample before differencing',
+            }
+          : {}),
+        list: {
+          datasetSize: 100,
+          initialNumToRender: 8,
+          windowSize: 1,
+          itemHeight: 100,
+          viewportHeight: 667,
+          maxToRenderPerBatch: 100,
+          updateCellsBatchingPeriodMs: 100000,
+          timers: 'not advanced; immediate visible-window changes only',
+          layout: 'no fake selector measurements',
+          stableScrollOffsets: [500, 510],
+          stableScroll: 'same mounted window and host IDs/subtree snapshots; no page or segment setData expected',
         },
-        frameClock: 'VM timers are reset/cleared for every fresh page in the reused VM; ordinary scenarios never advance timers, so long list-window timers cannot fire accidentally; animation and teardown drain currently due zero-delay React work without advancing time; no real sleeps',
+        workloads: {
+          'deep-siblings': {
+            branches: 2,
+            segmentInstances: 4,
+            update:
+              'single leaf, both leaves, then three functional updates in one event; assert final branch values, no page writes and one patch per changed leaf segment; no ancestor-segment cascade',
+          },
+          'large-tree': {
+            rows: 1000,
+            hostsPerRow: 2,
+            update:
+              'top-level state re-executes all View/Text rows with fixed styles; only the top label changes; no memoized rows',
+          },
+          'keyed-list': {
+            items: 1000,
+            insertionIndex: 500,
+            reorderIndices: [500, 501],
+            windowed: false,
+            update:
+              'stable-key middle insertion, removal, then adjacent middle swap; exact order and preserved host IDs asserted after every phase',
+          },
+          'frequent-text': {
+            updates: 60,
+            microtasksPerUpdate: 6,
+            update:
+              '60 separate dispatched updates with patch flushing and distinct intermediate/final text assertions; not one batched event',
+          },
+          'animation-60': {
+            frames: 60,
+            frameIntervalMs: 16,
+            durationMs: 960,
+            primingFrames: 1,
+            microtasksPerFrame: 6,
+            driver:
+              'actual Animated.timing/useAnimatedValue JS driver with linear easing, opacity and translateX; first tick primes startTime before measurement; then advance 60 * 16ms; every frame applies a distinct update and final styles are asserted; unload cancels a restarted unmeasured animation',
+          },
+        },
+        frameClock:
+          'VM timers are reset/cleared for every fresh page in the reused VM; ordinary scenarios never advance timers, so long list-window timers cannot fire accidentally; animation and teardown drain currently due zero-delay React work without advancing time; no real sleeps',
         depth: { templateDepth, leafHostDepths: depths },
         limitations: `Node counts describe serialized nodes, not actual WeChat render nodes. Commit timings cover serialization after React commit; reactRenderMs uses Profiler actualDuration, not wall-clock time or just component functions; fallback counts cover only rechecked islands. No device rendering, mixed multi-page or real-app scenarios. Instrumentation groups run sequentially${comparing ? '; only baseline and optimized within each group are paired/interleaved' : ', not paired/interleaved'}.`,
       },
-      build: comparing ? Object.fromEntries(variants.map((mode) => [mode, builds[mode].build])) : builds[options.mode].build,
+      build: comparing
+        ? Object.fromEntries(variants.map((mode) => [mode, builds[mode].build]))
+        : builds[options.mode].build,
       scenarios: result,
     };
   } finally {
@@ -744,7 +1092,15 @@ export async function runBenchmark(input = {}): Promise<any> {
 
 export function parseArgs(args): any {
   const result: any = {};
-  const names = { '--mode': 'mode', '--comparison': 'comparison', '--iterations': 'iterations', '--warmup': 'warmup', '--build-samples': 'buildSamples', '--build-warmup': 'buildWarmup', '--instrumentation': 'instrumentation' };
+  const names = {
+    '--mode': 'mode',
+    '--comparison': 'comparison',
+    '--iterations': 'iterations',
+    '--warmup': 'warmup',
+    '--build-samples': 'buildSamples',
+    '--build-warmup': 'buildWarmup',
+    '--instrumentation': 'instrumentation',
+  };
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--help') return null;
     const name = names[args[i]];
@@ -759,7 +1115,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const options = parseArgs(process.argv.slice(2));
     if (!options) {
-      console.log('Usage: node --import tsx scripts/benchmark-rendering.ts [--mode baseline|optimized|compare] [--comparison static-islands|react-compiler] [--iterations N] [--warmup N] [--build-samples N] [--build-warmup N] [--instrumentation on|off|both]\nComparison defaults to static-islands. Baseline disables both staticIslands and reactCompiler; optimized enables only the selected optimization. Instrumentation controls metrics independently.');
+      console.log(
+        'Usage: node --import tsx scripts/benchmark-rendering.ts [--mode baseline|optimized|compare] [--comparison static-islands|react-compiler] [--iterations N] [--warmup N] [--build-samples N] [--build-warmup N] [--instrumentation on|off|both]\nComparison defaults to static-islands. Baseline disables both staticIslands and reactCompiler; optimized enables only the selected optimization. Instrumentation controls metrics independently.',
+      );
     } else {
       const report = await runBenchmark(options);
       console.log(JSON.stringify(report, null, 2));

@@ -33,12 +33,14 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
       - run: pnpm test
-      - name: Typecheck and example builds
+      - name: Typecheck, format and example builds
         if: matrix.node == 22
         run: |
           pnpm run typecheck
           pnpm run test:types
+          pnpm run fmt:check
           pnpm run build:example
           pnpm run build:components
           pnpm run build:showcase

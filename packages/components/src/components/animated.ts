@@ -37,15 +37,21 @@ export const Easing = {
   sin: (t: any) => 1 - Math.cos((t * Math.PI) / 2),
   circle: (t: any) => 1 - Math.sqrt(1 - t * t),
   exp: (t: any) => (t === 1 ? 1 : 1 - 2 ** (-10 * t)),
-  elastic: (bounciness: any = 1) => (t: any) => t === 0 || t === 1 ? t : -(2 ** (10 * (t - 1)) * Math.cos((t - 1 - 0.075 / bounciness) * (2 * Math.PI) / 0.3)),
-  back: (s: any = 1.70158) => (t: any) => t * t * ((s + 1) * t - s),
+  elastic:
+    (bounciness: any = 1) =>
+    (t: any) =>
+      t === 0 || t === 1 ? t : -(2 ** (10 * (t - 1)) * Math.cos(((t - 1 - 0.075 / bounciness) * (2 * Math.PI)) / 0.3)),
+  back:
+    (s: any = 1.70158) =>
+    (t: any) =>
+      t * t * ((s + 1) * t - s),
   bounce: bounceOut,
   bezier: cubicBezier,
   in: (easing: any) => easing,
   out: (easing: any) => (t: any) => 1 - easing(1 - t),
-  inOut: (easing: any) => (t: any) => t < 0.5 ? easing(t * 2) / 2 : 1 - easing((1 - t) * 2) / 2,
-  step0: (t: any) => t >= 1 ? 1 : 0,
-  step1: (t: any) => t > 0 ? 1 : 0,
+  inOut: (easing: any) => (t: any) => (t < 0.5 ? easing(t * 2) / 2 : 1 - easing((1 - t) * 2) / 2),
+  step0: (t: any) => (t >= 1 ? 1 : 0),
+  step1: (t: any) => (t > 0 ? 1 : 0),
 };
 
 abstract class AnimatedNode {
@@ -155,32 +161,34 @@ function requestFrame() {
 }
 
 function valueAnimation(value: any, createStep: any) {
-  return composite((run: any) => {
-    const step = createStep();
-    const frame = (now: any) => {
-      if (run.active && step(now)) run.finish(true);
-    };
-    run.dispose = () => {
-      if (value.animation === run) value.animation = undefined;
-      frames.delete(frame);
-      if (!frames.size && timer !== undefined) {
-        clearTimeout(timer);
-        timer = undefined;
+  return composite(
+    (run: any) => {
+      const step = createStep();
+      const frame = (now: any) => {
+        if (run.active && step(now)) run.finish(true);
+      };
+      run.dispose = () => {
+        if (value.animation === run) value.animation = undefined;
+        frames.delete(frame);
+        if (!frames.size && timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+      };
+      const previous = value.animation;
+      value.animation = run;
+      previous?.finish(false);
+      if (run.active) {
+        frames.add(frame);
+        requestFrame();
       }
-    };
-    const previous = value.animation;
-    value.animation = run;
-    previous?.finish(false);
-    if (run.active) {
-      frames.add(frame);
-      requestFrame();
-    }
-  }, () => value.resetAnimation());
+    },
+    () => value.resetAnimation(),
+  );
 }
 
 function numericInterpolation(input: any, inputRange: any, outputRange: any, config: any) {
   const [firstInput, lastInput] = [inputRange[0], inputRange.at(-1)];
-  const [firstOutput, lastOutput] = [outputRange[0], outputRange.at(-1)];
   const left = config.extrapolateLeft ?? config.extrapolate ?? 'extend';
   const right = config.extrapolateRight ?? config.extrapolate ?? 'extend';
   if (input < firstInput) {
@@ -213,7 +221,11 @@ function interpolateValue(input: any, inputRange: any, outputRange: any, config:
   const beforeNumbers = String(before).match(numberPattern()) ?? [];
   const afterParts = String(after).split(numberPattern());
   const afterNumbers = String(after).match(numberPattern()) ?? [];
-  if (beforeParts.length !== afterParts.length || beforeNumbers.length !== afterNumbers.length || beforeParts.some((part: any, index: any) => part !== afterParts[index])) {
+  if (
+    beforeParts.length !== afterParts.length ||
+    beforeNumbers.length !== afterNumbers.length ||
+    beforeParts.some((part: any, index: any) => part !== afterParts[index])
+  ) {
     return progress < 1 ? before : after;
   }
   let output = beforeParts[0];
@@ -249,15 +261,20 @@ class AnimatedDerived extends AnimatedNode {
     this.operation = operation;
   }
   getValue() {
-    return this.operation(...this.inputs.map((input: any) => input instanceof AnimatedNode ? input.getValue() : input));
+    return this.operation(
+      ...this.inputs.map((input: any) => (input instanceof AnimatedNode ? input.getValue() : input)),
+    );
   }
   __getValue() {
     return this.getValue();
   }
 }
 
-const asNode = (value: any) => value instanceof AnimatedNode ? value : new AnimatedValue(value);
-const derived = (operation: any) => (...inputs: any[]) => new AnimatedDerived(inputs.map(asNode), operation);
+const asNode = (value: any) => (value instanceof AnimatedNode ? value : new AnimatedValue(value));
+const derived =
+  (operation: any) =>
+  (...inputs: any[]) =>
+    new AnimatedDerived(inputs.map(asNode), operation);
 
 function diffClamp(input: any, min: any, max: any) {
   const source = asNode(input);
@@ -325,7 +342,8 @@ function springConstants(config: any) {
   if (config.bounciness !== undefined || config.speed !== undefined) {
     const bounciness = ((config.bounciness ?? 8) / 1.7 / 20) * 0.8;
     const tension = 0.5 + ((config.speed ?? 12) / 1.7 / 20) * 199.5;
-    const friction = (2 * bounciness - bounciness * bounciness) * (0.01 - bouncinessFriction(tension)) + bouncinessFriction(tension);
+    const friction =
+      (2 * bounciness - bounciness * bounciness) * (0.01 - bouncinessFriction(tension)) + bouncinessFriction(tension);
     return { stiffness: origamiStiffness(tension), damping: origamiDamping(friction), mass: 1 };
   }
   return {
@@ -378,7 +396,7 @@ function decay(value: any, { velocity, deceleration = 0.998 }: any) {
     return (now: any) => {
       startTime ??= now;
       const elapsed = now - startTime;
-      value.updateBaseValue(from + velocity * (1 - deceleration ** elapsed) / (1 - deceleration));
+      value.updateBaseValue(from + (velocity * (1 - deceleration ** elapsed)) / (1 - deceleration));
       return Math.abs(velocity * deceleration ** elapsed) < 0.1;
     };
   });
@@ -404,7 +422,9 @@ function composite(execute: any, reset?: any) {
       previous?.finish(false);
       if (run.active) execute(run);
     },
-    stop() { current?.finish(false); },
+    stop() {
+      current?.finish(false);
+    },
     reset() {
       current?.finish(false);
       if (!current) reset?.();
@@ -413,48 +433,54 @@ function composite(execute: any, reset?: any) {
 }
 
 function sequence(animations: any) {
-  return composite((run: any) => {
-    let index = 0;
-    const next = ({ finished }: any) => {
-      if (!run.active) return;
-      run.dispose = undefined;
-      if (!finished || index >= animations.length) {
-        run.finish(finished);
-        return;
-      }
-      const animation = animations[index++];
-      run.dispose = () => animation.stop();
-      animation.start(next);
-    };
-    next({ finished: true });
-  }, () => animations.forEach((animation: any) => animation.reset?.()));
+  return composite(
+    (run: any) => {
+      let index = 0;
+      const next = ({ finished }: any) => {
+        if (!run.active) return;
+        run.dispose = undefined;
+        if (!finished || index >= animations.length) {
+          run.finish(finished);
+          return;
+        }
+        const animation = animations[index++];
+        run.dispose = () => animation.stop();
+        animation.start(next);
+      };
+      next({ finished: true });
+    },
+    () => animations.forEach((animation: any) => animation.reset?.()),
+  );
 }
 
 function parallel(animations: any, { stopTogether = true }: any = {}) {
-  return composite((run: any) => {
-    let remaining = animations.length;
-    if (!remaining) {
-      run.finish(true);
-      return;
-    }
-    let allFinished = true;
-    const pending = new Set<any>();
-    run.dispose = () => {
-      for (const stop of pending) stop();
-    };
-    for (const animation of animations) {
-      if (!run.active) break;
-      const stop = () => animation.stop();
-      pending.add(stop);
-      animation.start(({ finished }: any) => {
-        if (!run.active || !pending.delete(stop)) return;
-        allFinished &&= finished;
-        remaining--;
-        if (!finished && stopTogether) run.finish(false);
-        else if (!remaining) run.finish(allFinished);
-      });
-    }
-  }, () => animations.forEach((animation: any) => animation.reset?.()));
+  return composite(
+    (run: any) => {
+      let remaining = animations.length;
+      if (!remaining) {
+        run.finish(true);
+        return;
+      }
+      let allFinished = true;
+      const pending = new Set<any>();
+      run.dispose = () => {
+        for (const stop of pending) stop();
+      };
+      for (const animation of animations) {
+        if (!run.active) break;
+        const stop = () => animation.stop();
+        pending.add(stop);
+        animation.start(({ finished }: any) => {
+          if (!run.active || !pending.delete(stop)) return;
+          allFinished &&= finished;
+          remaining--;
+          if (!finished && stopTogether) run.finish(false);
+          else if (!remaining) run.finish(allFinished);
+        });
+      }
+    },
+    () => animations.forEach((animation: any) => animation.reset?.()),
+  );
 }
 
 function stagger(time: any, animations: any) {
@@ -469,35 +495,38 @@ function delayAnimation(time: any) {
 }
 
 function loop(animation: any, { iterations = -1, resetBeforeIteration = true }: any = {}) {
-  return composite((run: any) => {
-    let count = 0;
-    const next = () => {
-      if (iterations >= 0 && count >= iterations) {
-        run.finish(true);
-        return;
-      }
-      count++;
-      if (resetBeforeIteration) animation.reset?.();
-      if (!run.active) return;
-      let starting = true;
-      run.dispose = () => animation.stop();
-      animation.start(({ finished }: any) => {
-        if (!run.active) return;
-        run.dispose = undefined;
-        if (!finished) {
-          run.finish(false);
-        } else if (starting && (iterations < 0 || count < iterations)) {
-          // An empty group can complete during start. Yield before repeating it.
-          const timeout = setTimeout(next, 16);
-          run.dispose = () => clearTimeout(timeout);
-        } else {
-          next();
+  return composite(
+    (run: any) => {
+      let count = 0;
+      const next = () => {
+        if (iterations >= 0 && count >= iterations) {
+          run.finish(true);
+          return;
         }
-      });
-      starting = false;
-    };
-    next();
-  }, () => animation.reset?.());
+        count++;
+        if (resetBeforeIteration) animation.reset?.();
+        if (!run.active) return;
+        let starting = true;
+        run.dispose = () => animation.stop();
+        animation.start(({ finished }: any) => {
+          if (!run.active) return;
+          run.dispose = undefined;
+          if (!finished) {
+            run.finish(false);
+          } else if (starting && (iterations < 0 || count < iterations)) {
+            // An empty group can complete during start. Yield before repeating it.
+            const timeout = setTimeout(next, 16);
+            run.dispose = () => clearTimeout(timeout);
+          } else {
+            next();
+          }
+        });
+        starting = false;
+      };
+      next();
+    },
+    () => animation.reset?.(),
+  );
 }
 
 function setMappedValue(mapping: any, event: any) {
@@ -518,7 +547,8 @@ function collectNodes(value: any, nodes: any) {
 function resolveAnimated(value: any): any {
   if (value instanceof AnimatedNode) return value.getValue();
   if (Array.isArray(value)) return value.map(resolveAnimated);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]: any) => [key, resolveAnimated(item)]));
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([key, item]: any) => [key, resolveAnimated(item)]));
   return value;
 }
 
@@ -533,7 +563,10 @@ function createAnimatedComponent(Component: any) {
     const nodes = new Set();
     collectNodes(props.style, nodes);
     useEffect(() => {
-      const subscriptions = [...nodes].map((node: any) => [node, node.addListener(() => bump((value: any) => value + 1))]);
+      const subscriptions = [...nodes].map((node: any) => [
+        node,
+        node.addListener(() => bump((value: any) => value + 1)),
+      ]);
       return () => {
         for (const [node, id] of subscriptions) node.removeListener(id);
       };

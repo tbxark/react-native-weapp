@@ -1,10 +1,14 @@
-const wxApi = () => typeof wx === 'undefined' ? undefined : wx;
+const wxApi = () => (typeof wx === 'undefined' ? undefined : wx);
 
 function encodeEntryPart(value: any) {
   // WeChat exposes the original percent escapes in entry queries. Normalize
   // them before encoding so that a URL consumer decodes each value once.
   let decoded = value;
-  try { decoded = decodeURIComponent(value); } catch { /* Keep malformed escapes as text. */ }
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    /* Keep malformed escapes as text. */
+  }
   return encodeURIComponent(decoded);
 }
 
@@ -12,7 +16,8 @@ function entryPath(options: any) {
   if (!options?.path) return null;
   const path = `/${options.path.replace(/^\/+/, '')}`;
   const query = Object.entries(options.query ?? {})
-    .map(([key, value]: any) => `${encodeEntryPart(key)}=${encodeEntryPart(value)}`).join('&');
+    .map(([key, value]: any) => `${encodeEntryPart(key)}=${encodeEntryPart(value)}`)
+    .join('&');
   return query ? `${path}?${query}` : path;
 }
 
@@ -22,7 +27,7 @@ export function getLatestEntryPath() {
 }
 
 export const Linking = {
-  openURL(url?: any) {
+  openURL(_url?: any) {
     return Promise.reject(new Error('Linking.openURL is not supported on WeChat'));
   },
   canOpenURL: () => Promise.resolve(false),
@@ -47,7 +52,7 @@ export const Linking = {
       },
     };
   },
-  openSettings(options?: any) {
+  openSettings(_options?: any) {
     const api = wxApi();
     if (!api?.openSetting) return Promise.resolve();
     return new Promise((resolve: any, reject: any) => api.openSetting({ success: resolve, fail: reject }));

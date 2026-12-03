@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "tabWidth": 2,
+  "useTabs": false,
+  "singleQuote": true,
+  "semi": true,
+  "trailingComma": "all",
+  "endOfLine": "lf",
+  "insertFinalNewline": true,
+  "sortImports": false,
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "**/*.md",
+    "SPEC.md",
+    "dist/**",
+    "dist-*/**",
+    ".pnpm-store/**",
+    "pnpm-lock.yaml",
+    "examples/expo-integration/pnpm-lock.yaml",
+    "docs/**",
+    "packages/components/types/**",
+    "packages/web/types/**"
+  ]
+}

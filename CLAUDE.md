@@ -17,6 +17,8 @@ node --import tsx --test test/styles.test.ts        # single test file (after pn
 node --import tsx --test --test-name-pattern="regex" test/pipeline.test.ts
 pnpm run build                                     # compiles package and facade sources to dist/
 pnpm run typecheck                                 # strict check for packages, facade, tests and scripts
+pnpm run lint                                      # Oxlint correctness rules
+pnpm run fmt:check                                 # Oxfmt formatting check (pnpm run fmt writes)
 pnpm run build:example                             # builds weapp.config.mjs -> dist-weapp/
 pnpm run build:components                          # builds examples/Components.tsx -> dist-weapp-components/
 pnpm run build:showcase                            # builds Mini Program and Web showcase

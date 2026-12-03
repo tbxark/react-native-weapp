@@ -1,4 +1,14 @@
-const unitless = new Set(['flex', 'flexGrow', 'flexShrink', 'opacity', 'zIndex', 'fontWeight', 'order', 'aspectRatio', 'WebkitLineClamp']);
+const unitless = new Set([
+  'flex',
+  'flexGrow',
+  'flexShrink',
+  'opacity',
+  'zIndex',
+  'fontWeight',
+  'order',
+  'aspectRatio',
+  'WebkitLineClamp',
+]);
 const edges = ['Top', 'Right', 'Bottom', 'Left'];
 const unit = typeof __RN_WEAPP_UNIT__ === 'undefined' ? 'px' : __RN_WEAPP_UNIT__;
 const ratio = typeof __RN_WEAPP_RPX_RATIO__ === 'undefined' ? 2 : __RN_WEAPP_RPX_RATIO__;
@@ -18,7 +28,7 @@ const absoluteFill = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 
 export const StyleSheet = {
   create: (styles: any) => styles,
   flatten,
-  compose: (first: any, second: any) => first && second ? [first, second] : first || second,
+  compose: (first: any, second: any) => (first && second ? [first, second] : first || second),
   absoluteFill,
   absoluteFillObject: absoluteFill,
   hairlineWidth: 1,
@@ -47,7 +57,8 @@ function colorWithOpacity(color: any = '#000', opacity: any = 1) {
   const rgb = /^rgba?\(([^)]+)\)$/.exec(value);
   if (rgb) {
     const parts = rgb[1].split(',').map((part: any) => Number(part.trim()));
-    if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite)) rgba = [parts[0], parts[1], parts[2], parts[3] ?? 1];
+    if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite))
+      rgba = [parts[0], parts[1], parts[2], parts[3] ?? 1];
   }
   if (!rgba) return value;
   return `rgba(${rgba[0]},${rgba[1]},${rgba[2]},${alphaValue(rgba[3] * opacity)})`;
@@ -56,18 +67,31 @@ function colorWithOpacity(color: any = '#000', opacity: any = 1) {
 function shadowBox(value: any) {
   if (typeof value === 'string') return value;
   if (!Array.isArray(value)) return undefined;
-  return value.map((shadow: any) => [
-    shadow.inset ? 'inset' : '',
-    length(shadow.offsetX ?? 0),
-    length(shadow.offsetY ?? 0),
-    length(shadow.blurRadius ?? 0),
-    length(shadow.spreadDistance ?? 0),
-    shadow.color ?? '#000',
-  ].filter((part: any) => part !== '').join(' ')).join(',');
+  return value
+    .map((shadow: any) =>
+      [
+        shadow.inset ? 'inset' : '',
+        length(shadow.offsetX ?? 0),
+        length(shadow.offsetY ?? 0),
+        length(shadow.blurRadius ?? 0),
+        length(shadow.spreadDistance ?? 0),
+        shadow.color ?? '#000',
+      ]
+        .filter((part: any) => part !== '')
+        .join(' '),
+    )
+    .join(',');
 }
 
 function gradientStops(stops: any = []) {
-  return stops.map((stop: any) => [stop.color, ...(stop.positions ?? []).map((position: any) => typeof position === 'number' ? length(position) : position)].join(' ')).join(', ');
+  return stops
+    .map((stop: any) =>
+      [
+        stop.color,
+        ...(stop.positions ?? []).map((position: any) => (typeof position === 'number' ? length(position) : position)),
+      ].join(' '),
+    )
+    .join(', ');
 }
 
 function gradients(value: any) {
@@ -75,7 +99,8 @@ function gradients(value: any) {
   if (!Array.isArray(value)) return undefined;
   const items = value.flatMap((item: any) => {
     const stops = gradientStops(item?.colorStops);
-    if (item?.type === 'linear-gradient') return [`linear-gradient(${item.direction ? `${item.direction}, ` : ''}${stops})`];
+    if (item?.type === 'linear-gradient')
+      return [`linear-gradient(${item.direction ? `${item.direction}, ` : ''}${stops})`];
     if (item?.type === 'radial-gradient') return [`radial-gradient(${stops})`];
     return [];
   });
@@ -87,23 +112,32 @@ function filterEffect(value: any) {
   if (!Array.isArray(value)) return undefined;
   const unitlessFilters = new Set(['brightness', 'contrast', 'grayscale', 'invert', 'opacity', 'saturate', 'sepia']);
   const names: Record<string, string> = { hueRotate: 'hue-rotate', dropShadow: 'drop-shadow' };
-  return value.flatMap((entry: any) => Object.entries(entry ?? {}).map(([name, amount]: any) => {
-    const cssName = names[name] ?? name.replace(/[A-Z]/g, (letter: any) => `-${letter.toLowerCase()}`);
-    if (name === 'dropShadow') {
-      if (typeof amount === 'string') return `drop-shadow(${amount})`;
-      return `drop-shadow(${length(amount.offsetX ?? 0)} ${length(amount.offsetY ?? 0)} ${length(amount.standardDeviation ?? 0)} ${amount.color ?? '#000'})`;
-    }
-    const argument = typeof amount === 'number' && !unitlessFilters.has(name) ? length(amount) : amount;
-    return `${cssName}(${argument})`;
-  })).join(' ');
+  return value
+    .flatMap((entry: any) =>
+      Object.entries(entry ?? {}).map(([name, amount]: any) => {
+        const cssName = names[name] ?? name.replace(/[A-Z]/g, (letter: any) => `-${letter.toLowerCase()}`);
+        if (name === 'dropShadow') {
+          if (typeof amount === 'string') return `drop-shadow(${amount})`;
+          return `drop-shadow(${length(amount.offsetX ?? 0)} ${length(amount.offsetY ?? 0)} ${length(amount.standardDeviation ?? 0)} ${amount.color ?? '#000'})`;
+        }
+        const argument = typeof amount === 'number' && !unitlessFilters.has(name) ? length(amount) : amount;
+        return `${cssName}(${argument})`;
+      }),
+    )
+    .join(' ');
 }
 
 function transformValue(value: any) {
   if (!Array.isArray(value)) return value;
-  return value.flatMap((entry: any) => Object.entries(entry).map(([transform, amount]: any) => {
-    const argument = typeof amount === 'number' && /^(translate|perspective)/.test(transform) ? length(amount) : amount;
-    return `${transform}(${argument})`;
-  })).join(' ');
+  return value
+    .flatMap((entry: any) =>
+      Object.entries(entry).map(([transform, amount]: any) => {
+        const argument =
+          typeof amount === 'number' && /^(translate|perspective)/.test(transform) ? length(amount) : amount;
+        return `${transform}(${argument})`;
+      }),
+    )
+    .join(' ');
 }
 
 export function toMiniStyle(style: any, defaults: any = {}) {
@@ -115,11 +149,24 @@ export function toMiniStyle(style: any, defaults: any = {}) {
 
   // Nested values remain mutable, so only scalar snapshots can reuse CSS.
   const entries = Object.entries(input);
-  const cacheKey = entries.every(([, value]) => value == null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)))
-    ? JSON.stringify(entries) : undefined;
+  const cacheKey = entries.every(
+    ([, value]) =>
+      value == null ||
+      typeof value === 'string' ||
+      typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value)),
+  )
+    ? JSON.stringify(entries)
+    : undefined;
   if (cacheKey !== undefined) {
     const cached = styleCache.get(cacheKey);
-    if (cached && entries.every(([name, value], index) => name === cached.entries[index][0] && Object.is(value, cached.entries[index][1]))) return cached.css;
+    if (
+      cached &&
+      entries.every(
+        ([name, value], index) => name === cached.entries[index][0] && Object.is(value, cached.entries[index][1]),
+      )
+    )
+      return cached.css;
   }
 
   for (const property of ['margin', 'padding']) {
@@ -158,7 +205,11 @@ export function toMiniStyle(style: any, defaults: any = {}) {
   }
   // Expand widths so WXSS cannot restore a default width on an unspecified edge.
   const borderWidth = input.borderWidth;
-  if (input.borderStyle != null || borderWidth != null || edges.some((edge: any) => input[`border${edge}Width`] != null)) {
+  if (
+    input.borderStyle != null ||
+    borderWidth != null ||
+    edges.some((edge: any) => input[`border${edge}Width`] != null)
+  ) {
     input.borderStyle ??= 'solid';
     delete input.borderWidth;
     for (const edge of edges) input[`border${edge}Width`] ??= borderWidth ?? 0;
@@ -187,26 +238,42 @@ export function toMiniStyle(style: any, defaults: any = {}) {
     delete input.fontVariant;
   }
 
-  if (input.pointerEvents === 'none' || input.pointerEvents === 'auto') input.pointerEvents = input.pointerEvents;
-  else delete input.pointerEvents;
+  if (input.pointerEvents !== 'none' && input.pointerEvents !== 'auto') delete input.pointerEvents;
   if (input.writingDirection != null && input.direction == null) input.direction = input.writingDirection;
   delete input.writingDirection;
-  for (const key of ['textAlignVertical', 'includeFontPadding', 'tintColor', 'resizeMode', 'overlayColor', 'borderCurve']) delete input[key];
+  for (const key of [
+    'textAlignVertical',
+    'includeFontPadding',
+    'tintColor',
+    'resizeMode',
+    'overlayColor',
+    'borderCurve',
+  ])
+    delete input[key];
 
   if (input.transform != null) input.transform = transformValue(input.transform);
   if (Array.isArray(input.transformOrigin)) {
-    input.transformOrigin = input.transformOrigin.filter((part: any) => part != null).map((part: any) => typeof part === 'number' ? length(part) : part).join(' ');
+    input.transformOrigin = input.transformOrigin
+      .filter((part: any) => part != null)
+      .map((part: any) => (typeof part === 'number' ? length(part) : part))
+      .join(' ');
   }
   const backgroundImage = input.experimental_backgroundImage ?? input.backgroundImage;
   if (backgroundImage != null) input.backgroundImage = gradients(backgroundImage);
   delete input.experimental_backgroundImage;
   if (input.filter != null) input.filter = filterEffect(input.filter);
 
-  const css = Object.entries(input).filter(([, value]: any) => value != null && !(typeof value === 'object' && !Array.isArray(value) && Array.isArray(value.semantic))).map(([name, value]: any) => {
-    const property = name.replace(/[A-Z]/g, (letter: any) => `-${letter.toLowerCase()}`);
-    const cssValue = typeof value === 'number' && !unitless.has(name) ? length(value) : value;
-    return `${property}:${cssValue}`;
-  }).join(';');
+  const css = Object.entries(input)
+    .filter(
+      ([, value]: any) =>
+        value != null && !(typeof value === 'object' && !Array.isArray(value) && Array.isArray(value.semantic)),
+    )
+    .map(([name, value]: any) => {
+      const property = name.replace(/[A-Z]/g, (letter: any) => `-${letter.toLowerCase()}`);
+      const cssValue = typeof value === 'number' && !unitless.has(name) ? length(value) : value;
+      return `${property}:${cssValue}`;
+    })
+    .join(';');
   if (cacheKey !== undefined) {
     if (styleCache.size >= 64) styleCache.delete(styleCache.keys().next().value!);
     styleCache.set(cacheKey, { entries, css });

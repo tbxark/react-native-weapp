@@ -1,5 +1,5 @@
 import { createNativeComponent } from '../native-component.js';
-import { Image, View } from '../components/primitives.js';
+import { Image } from '../components/primitives.js';
 
 const wxAvailable = () => typeof wx !== 'undefined';
 
@@ -23,7 +23,15 @@ export const Share = {
 export function processColor(color: any) {
   if (color == null) return color;
   const value = String(color).trim().toLowerCase();
-  const named: Record<string, number[]> = { black: [0, 0, 0], white: [255, 255, 255], red: [255, 0, 0], green: [0, 128, 0], blue: [0, 0, 255], gray: [128, 128, 128], transparent: [0, 0, 0, 0] };
+  const named: Record<string, number[]> = {
+    black: [0, 0, 0],
+    white: [255, 255, 255],
+    red: [255, 0, 0],
+    green: [0, 128, 0],
+    blue: [0, 0, 255],
+    gray: [128, 128, 128],
+    transparent: [0, 0, 0, 0],
+  };
   let rgba = named[value] ? [...named[value]] : undefined;
   if (rgba?.length === 3) rgba[3] = 1;
   const hex = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.exec(value);
@@ -36,7 +44,8 @@ export function processColor(color: any) {
   const rgb = /^rgba?\(\s*([^)]+)\)$/.exec(value);
   if (rgb) {
     const parts = rgb[1].split(',').map((part: any) => Number(part.trim()));
-    if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite)) rgba = [parts[0], parts[1], parts[2], parts[3] ?? 1];
+    if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite))
+      rgba = [parts[0], parts[1], parts[2], parts[3] ?? 1];
   }
   if (!rgba) return undefined;
   const [red, green, blue] = rgba.map((part: any) => Math.max(0, Math.min(255, Math.round(part))));
@@ -84,12 +93,16 @@ export const AccessibilityInfo = {
 };
 export const BackHandler = {
   addEventListener: () => ({ remove() {} }),
-  exitApp() { if (wxAvailable()) wx.navigateBack?.(); },
+  exitApp() {
+    if (wxAvailable()) wx.navigateBack?.();
+  },
   removeEventListener() {},
 };
 export const InteractionManager = {
   runAfterInteractions(task: any) {
-    const promise = new Promise((resolve: any) => setTimeout(() => resolve(typeof task === 'function' ? task() : task), 0));
+    const promise = new Promise((resolve: any) =>
+      setTimeout(() => resolve(typeof task === 'function' ? task() : task), 0),
+    );
     const handle = { then: promise.then.bind(promise), done: promise.then.bind(promise), cancel() {} };
     return handle;
   },
@@ -139,7 +152,7 @@ export class NativeEventEmitter {
     return { remove: () => this.listeners.get(type)?.delete(listener) };
   }
   emit(type: any, ...args: any[]) {
-    for (const listener of [...this.listeners.get(type) ?? []]) listener(...args);
+    for (const listener of [...(this.listeners.get(type) ?? [])]) listener(...args);
   }
   removeAllListeners(type: any) {
     this.listeners.delete(type);
@@ -148,7 +161,9 @@ export class NativeEventEmitter {
 export const DeviceEventEmitter = new NativeEventEmitter();
 export const TurboModuleRegistry = {
   get: () => null,
-  getEnforcing(name: any) { throw new Error(`TurboModule ${name} is not available on WeChat`); },
+  getEnforcing(name: any) {
+    throw new Error(`TurboModule ${name} is not available on WeChat`);
+  },
 };
 export const requireNativeComponent = createNativeComponent;
 export const codegenNativeComponent = createNativeComponent;
@@ -165,21 +180,27 @@ function attachImageStatics() {
     if (typeof first === 'number') return { uri: '', width: undefined, height: undefined, scale: 1 };
     return { uri: first?.uri ?? '', width: first?.width, height: first?.height, scale: first?.scale ?? 1 };
   };
-  const imageInfo = (uri: any) => new Promise((resolve: any, reject: any) => {
-    if (!wxAvailable() || typeof wx.getImageInfo !== 'function') {
-      reject(new Error('unavailable'));
-      return;
-    }
-    wx.getImageInfo({ src: uri, success: resolve, fail: reject });
-  });
+  const imageInfo = (uri: any) =>
+    new Promise((resolve: any, reject: any) => {
+      if (!wxAvailable() || typeof wx.getImageInfo !== 'function') {
+        reject(new Error('unavailable'));
+        return;
+      }
+      wx.getImageInfo({ src: uri, success: resolve, fail: reject });
+    });
   (Image as any).getSize = (uri: any, success: any, failure: any) => {
     const promise = imageInfo(uri).then(({ width, height }: any) => ({ width, height }));
     if (typeof success !== 'function') return promise;
     promise.then(({ width, height }: any) => success(width, height)).catch((error: any) => failure?.(error));
   };
   // wx.getImageInfo does not accept request headers.
-  (Image as any).getSizeWithHeaders = (uri: any, _headers: any, success: any, failure: any) => (Image as any).getSize(uri, success, failure);
-  (Image as any).prefetch = (uri: any) => imageInfo(uri).then(() => true, () => false);
+  (Image as any).getSizeWithHeaders = (uri: any, _headers: any, success: any, failure: any) =>
+    (Image as any).getSize(uri, success, failure);
+  (Image as any).prefetch = (uri: any) =>
+    imageInfo(uri).then(
+      () => true,
+      () => false,
+    );
   (Image as any).queryCache = () => Promise.resolve({});
   (Image as any).abortPrefetch = () => {};
 }

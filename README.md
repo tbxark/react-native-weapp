@@ -96,6 +96,8 @@ export default {
 pnpm run build       # 编译各包及门面
 pnpm test            # 构建并运行全部测试
 pnpm run typecheck   # 严格类型检查
+pnpm run lint        # Oxlint 正确性检查
+pnpm run fmt:check   # Oxfmt 格式检查（pnpm run fmt 自动修复）
 ```
 
 提交约定、代码风格与测试细节见 [AGENTS.md](AGENTS.md)。

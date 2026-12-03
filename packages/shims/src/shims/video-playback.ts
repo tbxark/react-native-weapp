@@ -10,7 +10,12 @@ export function videoSource(pkg: string, source: any): string {
   if (typeof source === 'string' && source.trim()) return source;
   if (source && typeof source === 'object' && !Array.isArray(source)) {
     for (const key of Object.keys(source)) {
-      if (['uri', 'localUri'].includes(key) || key === 'useCaching' && source[key] === false || key === 'contentType' && source[key] === 'auto') continue;
+      if (
+        ['uri', 'localUri'].includes(key) ||
+        (key === 'useCaching' && source[key] === false) ||
+        (key === 'contentType' && source[key] === 'auto')
+      )
+        continue;
       if (source[key] !== undefined) throw videoUnavailable(pkg, 'source', `${key} has no equivalent implementation`);
     }
     const uri = source.localUri ?? source.uri;
@@ -19,18 +24,33 @@ export function videoSource(pkg: string, source: any): string {
   throw videoUnavailable(pkg, 'source', 'a resolved URI is required; numeric assets cannot be resolved');
 }
 export function finiteVideo(value: any, name: string, min = 0, max = Infinity) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw new TypeError(`${name} must be a finite number between ${min} and ${max}`);
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
+    throw new TypeError(`${name} must be a finite number between ${min} and ${max}`);
 }
 function wxVideo(pkg: string) {
-  if (webVideo() || typeof wx === 'undefined' || typeof wx.createVideoContext !== 'function' || typeof wx.getAppBaseInfo !== 'function' && typeof wx.getSystemInfoSync !== 'function') throw videoUnavailable(pkg, 'Video', 'wx.createVideoContext and a known base library version are required');
+  if (
+    webVideo() ||
+    typeof wx === 'undefined' ||
+    typeof wx.createVideoContext !== 'function' ||
+    (typeof wx.getAppBaseInfo !== 'function' && typeof wx.getSystemInfoSync !== 'function')
+  )
+    throw videoUnavailable(pkg, 'Video', 'wx.createVideoContext and a known base library version are required');
   const version = (typeof wx.getAppBaseInfo === 'function' ? wx.getAppBaseInfo() : wx.getSystemInfoSync())?.SDKVersion;
   const parts = typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? version.split('.').map(Number) : [];
-  if (!parts.length || parts[0] < 2 || parts[0] === 2 && parts[1] < 12) throw videoUnavailable(pkg, 'Video', 'base library 2.12.0+ is required for metadata and seek completion');
+  if (!parts.length || parts[0] < 2 || (parts[0] === 2 && parts[1] < 12))
+    throw videoUnavailable(pkg, 'Video', 'base library 2.12.0+ is required for metadata and seek completion');
   return wx;
 }
 let nextSurface = 0;
 let nextPlayer = 0;
-const publicEvents = new Set(['statusChange', 'playingChange', 'timeUpdate', 'playToEnd', 'sourceChange', 'mutedChange']);
+const publicEvents = new Set([
+  'statusChange',
+  'playingChange',
+  'timeUpdate',
+  'playToEnd',
+  'sourceChange',
+  'mutedChange',
+]);
 
 export class VideoPlayback {
   readonly id = ++nextPlayer;
@@ -71,13 +91,18 @@ export class VideoPlayback {
   }
   addListener(name: string, listener: (payload: any) => void) {
     this.assertOpen();
-    if (!publicEvents.has(name)) throw videoUnavailable(this.pkg, 'addListener', `${name} is unavailable; track enumeration, sourceLoad and playback-rate acknowledgments are not exposed by wx video`);
+    if (!publicEvents.has(name))
+      throw videoUnavailable(
+        this.pkg,
+        'addListener',
+        `${name} is unavailable; track enumeration, sourceLoad and playback-rate acknowledgments are not exposed by wx video`,
+      );
     return this.subscribe(name, listener);
   }
   subscribe(name: string, listener: (payload: any) => void) {
     if (typeof listener !== 'function') throw new TypeError('A media listener must be a function');
     let entries = this.listeners.get(name);
-    if (!entries) this.listeners.set(name, entries = new Set());
+    if (!entries) this.listeners.set(name, (entries = new Set()));
     entries.add(listener);
     return { remove: () => entries!.delete(listener) };
   }
@@ -86,16 +111,28 @@ export class VideoPlayback {
     else for (const name of publicEvents) this.listeners.delete(name);
   }
   emit(name: string, value?: any) {
-    for (const listener of [...this.listeners.get(name) ?? []]) {
-      try { listener(value); } catch (error) { console.error(error); }
+    for (const listener of [...(this.listeners.get(name) ?? [])]) {
+      try {
+        listener(value);
+      } catch (error) {
+        console.error(error);
+      }
     }
   }
-  changed(type?: string) { this.emit('update', type); }
+  changed(type?: string) {
+    this.emit('update', type);
+  }
   private setStatus(status: string) {
     if (status === this.status) return;
     const oldStatus = this.status;
     this.status = status;
-    this.emit('statusChange', { status, oldStatus, ...(status === 'error' && { error: { message: this.error?.errMsg ?? this.error?.message ?? String(this.error) } }) });
+    this.emit('statusChange', {
+      status,
+      oldStatus,
+      ...(status === 'error' && {
+        error: { message: this.error?.errMsg ?? this.error?.message ?? String(this.error) },
+      }),
+    });
   }
   private setPlaying(isPlaying: boolean) {
     if (isPlaying === this.playing) return;
@@ -120,13 +157,19 @@ export class VideoPlayback {
   setRate(value: number) {
     this.assertOpen();
     finiteVideo(value, 'playbackRate', 0.5, 2);
-    if (!webVideo() && ![0.5, 0.8, 1, 1.25, 1.5, 2].includes(value)) throw videoUnavailable(this.pkg, 'playbackRate', 'wx supports only 0.5, 0.8, 1, 1.25, 1.5 and 2 at the required version');
+    if (!webVideo() && ![0.5, 0.8, 1, 1.25, 1.5, 2].includes(value))
+      throw videoUnavailable(
+        this.pkg,
+        'playbackRate',
+        'wx supports only 0.5, 0.8, 1, 1.25, 1.5 and 2 at the required version',
+      );
     if (this.loaded) this.command('playbackRate', value);
     this.rateValue = value;
   }
   bind(surface: any, node: any, page: any, elementFor: any) {
     this.assertOpen();
-    if (this.binding?.surface !== surface && this.binding) throw videoUnavailable(this.pkg, 'VideoView', 'one player can be bound to only one visible view');
+    if (this.binding?.surface !== surface && this.binding)
+      throw videoUnavailable(this.pkg, 'VideoView', 'one player can be bound to only one visible view');
     if (this.binding?.node === node) return;
     this.binding = { surface, node, page, elementFor, context: null };
     this.owner();
@@ -137,7 +180,9 @@ export class VideoPlayback {
     this.binding = undefined;
     this.cancel(videoUnavailable(this.pkg, 'Video', 'video view was unmounted'));
     if (context) {
-      try { context.pause(); } catch {}
+      try {
+        context.pause();
+      } catch {}
     }
     this.loaded = false;
     this.position = this.duration = this.width = this.height = 0;
@@ -149,16 +194,20 @@ export class VideoPlayback {
   }
   private owner() {
     const binding = this.binding;
-    if (!binding || !binding.node || binding.node.root.closed) throw videoUnavailable(this.pkg, 'Video', 'a mounted video view is required');
+    if (!binding || !binding.node || binding.node.root.closed)
+      throw videoUnavailable(this.pkg, 'Video', 'a mounted video view is required');
     for (let item = binding.node; !item.isContainer; item = item.parent) {
       if (!item.parent || item.hidden) throw videoUnavailable(this.pkg, 'Video', 'video is hidden or detached');
     }
     if (webVideo()) {
-      if (!binding.elementFor || binding.elementFor(binding.node.id)?.tagName !== 'VIDEO') throw videoUnavailable(this.pkg, 'Video', 'mountDom must own the video element');
+      if (!binding.elementFor || binding.elementFor(binding.node.id)?.tagName !== 'VIDEO')
+        throw videoUnavailable(this.pkg, 'Video', 'mountDom must own the video element');
     } else {
       wxVideo(this.pkg);
-      if (binding.node.root.owners.get(binding.node.id) !== 0) throw videoUnavailable(this.pkg, 'Video', 'video must be in the Page, outside rn-segment');
-      if (!binding.page || typeof getCurrentPages !== 'function' || getCurrentPages().at(-1) !== binding.page) throw videoUnavailable(this.pkg, 'Video', 'video belongs to an inactive or unavailable Page');
+      if (binding.node.root.owners.get(binding.node.id) !== 0)
+        throw videoUnavailable(this.pkg, 'Video', 'video must be in the Page, outside rn-segment');
+      if (!binding.page || typeof getCurrentPages !== 'function' || getCurrentPages().at(-1) !== binding.page)
+        throw videoUnavailable(this.pkg, 'Video', 'video belongs to an inactive or unavailable Page');
     }
     return binding;
   }
@@ -169,15 +218,22 @@ export class VideoPlayback {
       if (webVideo()) {
         const el = binding.elementFor(binding.node.id);
         binding.context = {
-          play: () => el.play(), pause: () => el.pause(),
-          seek: (position: number) => { el.currentTime = position; },
-          playbackRate: (rate: number) => { el.playbackRate = rate; },
+          play: () => el.play(),
+          pause: () => el.pause(),
+          seek: (position: number) => {
+            el.currentTime = position;
+          },
+          playbackRate: (rate: number) => {
+            el.playbackRate = rate;
+          },
           requestFullScreen: () => {
-            if (!el.requestFullscreen) throw videoUnavailable(this.pkg, 'enterFullscreen', 'HTML fullscreen is unavailable');
+            if (!el.requestFullscreen)
+              throw videoUnavailable(this.pkg, 'enterFullscreen', 'HTML fullscreen is unavailable');
             return el.requestFullscreen();
           },
           exitFullScreen: () => {
-            if (!el.ownerDocument.exitFullscreen) throw videoUnavailable(this.pkg, 'exitFullscreen', 'HTML fullscreen is unavailable');
+            if (!el.ownerDocument.exitFullscreen)
+              throw videoUnavailable(this.pkg, 'exitFullscreen', 'HTML fullscreen is unavailable');
             return el.ownerDocument.exitFullscreen();
           },
         };
@@ -187,7 +243,8 @@ export class VideoPlayback {
   }
   private command(method: string, value?: any) {
     const context = this.context();
-    if (typeof context?.[method] !== 'function') throw videoUnavailable(this.pkg, method, `VideoContext.${method} is unavailable`);
+    if (typeof context?.[method] !== 'function')
+      throw videoUnavailable(this.pkg, method, `VideoContext.${method} is unavailable`);
     return value === undefined ? context[method]() : context[method](value);
   }
   play() {
@@ -201,7 +258,17 @@ export class VideoPlayback {
     const binding = this.binding;
     const request = ++this.playRequest;
     const result = this.command('play');
-    if (result?.catch) result.catch((error: any) => { if (request === this.playRequest && this.shouldPlay && revision === this.revision && this.binding === binding && !this.released) this.event('error', error, revision); });
+    if (result?.catch)
+      result.catch((error: any) => {
+        if (
+          request === this.playRequest &&
+          this.shouldPlay &&
+          revision === this.revision &&
+          this.binding === binding &&
+          !this.released
+        )
+          this.event('error', error, revision);
+      });
   }
   pause() {
     this.assertOpen();
@@ -228,12 +295,18 @@ export class VideoPlayback {
       this.pending = pending;
       try {
         const result = this.command(method, value);
-        if (result?.catch) result.catch((error: any) => { if (this.pending === pending) this.cancel(error); });
-      } catch (error) { this.cancel(error); }
+        if (result?.catch)
+          result.catch((error: any) => {
+            if (this.pending === pending) this.cancel(error);
+          });
+      } catch (error) {
+        this.cancel(error);
+      }
     });
     this.assertOpen();
     if (this.error) throw this.error;
-    if (this.revision !== revision || this.binding !== binding) throw videoUnavailable(this.pkg, method, 'source or view changed after acknowledgment');
+    if (this.revision !== revision || this.binding !== binding)
+      throw videoUnavailable(this.pkg, method, 'source or view changed after acknowledgment');
   }
   private cancel(error: any) {
     const pending = this.pending;
@@ -243,7 +316,8 @@ export class VideoPlayback {
   }
   private complete(type: string, detail: any) {
     const pending = this.pending;
-    if (!pending || pending.event !== type || type === 'fullscreenchange' && detail.fullScreen !== pending.expected) return;
+    if (!pending || pending.event !== type || (type === 'fullscreenchange' && detail.fullScreen !== pending.expected))
+      return;
     this.pending = undefined;
     pending.resolve();
   }
@@ -254,7 +328,9 @@ export class VideoPlayback {
     this.cancel(videoUnavailable(this.pkg, 'replace', 'source was replaced'));
     this.revision++;
     if (this.binding?.context) {
-      try { this.binding.context.pause(); } catch {}
+      try {
+        this.binding.context.pause();
+      } catch {}
     }
     this.uri = uri;
     this.source = source;
@@ -271,7 +347,8 @@ export class VideoPlayback {
     this.changed();
   }
   event(type: string, detail: any, revision: number, surface?: any) {
-    if (this.released || revision !== this.revision || !this.binding || surface && this.binding.surface !== surface) return;
+    if (this.released || revision !== this.revision || !this.binding || (surface && this.binding.surface !== surface))
+      return;
     if (type === 'error') {
       this.error = detail;
       this.loaded = false;
@@ -291,9 +368,14 @@ export class VideoPlayback {
       this.emit('metadata');
       try {
         if (this.rateValue !== 1) this.command('playbackRate', this.rateValue);
-        if (this.seekIntent !== undefined) { this.command('seek', this.seekIntent); this.seekIntent = undefined; }
+        if (this.seekIntent !== undefined) {
+          this.command('seek', this.seekIntent);
+          this.seekIntent = undefined;
+        }
         if (this.shouldPlay) this.runPlay();
-      } catch (error) { this.event('error', error, revision); }
+      } catch (error) {
+        this.event('error', error, revision);
+      }
     } else if (type === 'play') {
       this.setPlaying(true);
       this.setStatus('readyToPlay');
@@ -310,13 +392,19 @@ export class VideoPlayback {
       const now = Date.now();
       if (this.interval > 0 && now - this.lastTime >= this.interval * 1000) {
         this.lastTime = now;
-        this.emit('timeUpdate', { currentTime: this.position, bufferedPosition: -1, currentLiveTimestamp: null, currentOffsetFromLive: null });
+        this.emit('timeUpdate', {
+          currentTime: this.position,
+          bufferedPosition: -1,
+          currentLiveTimestamp: null,
+          currentOffsetFromLive: null,
+        });
       }
     } else if (type === 'seekcomplete') {
       let position = detail.position;
       if (!webVideo()) {
         const api = wxVideo(this.pkg);
-        const platform = (typeof api.getDeviceInfo === 'function' ? api.getDeviceInfo() : api.getSystemInfoSync?.())?.platform;
+        const platform = (typeof api.getDeviceInfo === 'function' ? api.getDeviceInfo() : api.getSystemInfoSync?.())
+          ?.platform;
         if (platform !== 'ios' && platform !== 'android') {
           this.cancel(videoUnavailable(this.pkg, 'seek', 'seek result units require a known iOS or Android platform'));
           return;
@@ -355,31 +443,82 @@ export class VideoSurface extends Component<any, { error?: any; version: number 
   private subscription: any;
   private elementFor: any;
   private bind() {
-    try { this.props.player.bind(this, this.node.current, this.context, this.elementFor); }
-    catch (error) { this.setState({ error }); }
+    try {
+      this.props.player.bind(this, this.node.current, this.context, this.elementFor);
+    } catch (error) {
+      this.setState({ error });
+    }
   }
   componentDidMount() {
-    this.subscription = this.props.player.subscribe('render', () => this.setState(({ version }) => ({ version: version + 1 })));
+    this.subscription = this.props.player.subscribe('render', () =>
+      this.setState(({ version }) => ({ version: version + 1 })),
+    );
     this.bind();
   }
-  componentDidUpdate() { if (!this.state.error) this.bind(); }
+  componentDidUpdate() {
+    if (!this.state.error) this.bind();
+  }
   componentWillUnmount() {
     this.subscription?.remove();
     this.props.player.unbind(this);
   }
   render() {
     if (this.state.error) throw this.state.error;
-    const { player, style, testID, onLayout, pointerEvents, controls = true, contentFit = 'contain', poster, fullscreen = true } = this.props;
-    if (!['contain', 'cover', 'fill'].includes(contentFit)) throw new TypeError('contentFit must be contain, cover or fill');
+    const {
+      player,
+      style,
+      testID,
+      onLayout,
+      pointerEvents,
+      controls = true,
+      contentFit = 'contain',
+      poster,
+      fullscreen = true,
+    } = this.props;
+    if (!['contain', 'cover', 'fill'].includes(contentFit))
+      throw new TypeError('contentFit must be contain, cover or fill');
     const revision = player.revision;
-    const events = Object.fromEntries(['loadedmetadata', 'play', 'pause', 'ended', 'timeupdate', 'waiting', 'error', 'fullscreenchange', 'seekcomplete'].map(type => [type, (event: any) => player.event(type, event.detail ?? event, revision, this)]));
-    return createElement(VideoElementContext.Consumer, { children: (elementFor: any) => {
-      this.elementFor = elementFor;
-      return createElement('video', {
-        key: revision, ref: this.node, style: toMiniStyle(style), testID, onLayout, pointerEvents,
-        attributes: { id: this.id, src: player.uri, controls, autoplay: false, loop: player.loopValue, muted: player.mutedValue, 'object-fit': contentFit, ...(poster && { poster }), 'show-fullscreen-btn': fullscreen, 'enable-system-pip': false, 'show-background-playback-button': false, 'show-casting-button': false },
-        events,
-      });
-    } });
+    const events = Object.fromEntries(
+      [
+        'loadedmetadata',
+        'play',
+        'pause',
+        'ended',
+        'timeupdate',
+        'waiting',
+        'error',
+        'fullscreenchange',
+        'seekcomplete',
+      ].map((type) => [type, (event: any) => player.event(type, event.detail ?? event, revision, this)]),
+    );
+    return createElement(VideoElementContext.Consumer, {
+      // oxlint-disable-next-line react/no-children-prop -- Consumer uses a render-prop child, not JSX children
+      children: (elementFor: any) => {
+        this.elementFor = elementFor;
+        return createElement('video', {
+          key: revision,
+          ref: this.node,
+          style: toMiniStyle(style),
+          testID,
+          onLayout,
+          pointerEvents,
+          attributes: {
+            id: this.id,
+            src: player.uri,
+            controls,
+            autoplay: false,
+            loop: player.loopValue,
+            muted: player.mutedValue,
+            'object-fit': contentFit,
+            ...(poster && { poster }),
+            'show-fullscreen-btn': fullscreen,
+            'enable-system-pip': false,
+            'show-background-playback-button': false,
+            'show-casting-button': false,
+          },
+          events,
+        });
+      },
+    });
   }
 }

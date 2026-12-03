@@ -17,11 +17,11 @@ Use pnpm 12.25.1 with Node 20.19+ in the 20.x series or Node 22.12+. Run these c
 
 ## Coding Style
 
-Use two-space indentation, single quotes, and semicolons. Follow existing ESM conventions, including explicit extensions on relative imports. Use kebab-case for multiword module names and PascalCase for React components. Match nearby formatting. The project has no configured linter or formatter. Update the corresponding `types/*.d.ts` declaration when changing public exports, and check both renderers when changing shared host props or events.
+Use two-space indentation, single quotes, and semicolons. Follow existing ESM conventions, including explicit extensions on relative imports. Use kebab-case for multiword module names and PascalCase for React components. Oxlint enforces correctness rules and Oxfmt formats code with two spaces, single quotes, semicolons and a 120-column target; run `pnpm run lint` and `pnpm run fmt:check` after editing. Update the corresponding `types/*.d.ts` declaration when changing public exports, and check both renderers when changing shared host props or events.
 
 ## Testing
 
-Run `pnpm test` for the full suite (it runs `pnpm run build` first, since pipeline tests exercise package and facade `dist/`) or `node --import tsx --test test/styles.test.ts` for one file. Name tests `test/<feature>.test.ts` and use `node:test` with `node:assert/strict`. Run `pnpm run typecheck` for the strict TypeScript check of packages, `src/`, `test/`, and scripts. Integration tests exercise generated bundles with mocked WeChat APIs. CI runs the suite and example builds on Node 20 and 22 and checks the Expo integration separately. CI sets no coverage threshold.
+Run `pnpm test` for the full suite (it runs `pnpm run build` first, since pipeline tests exercise package and facade `dist/`) or `node --import tsx --test test/styles.test.ts` for one file. Name tests `test/<feature>.test.ts` and use `node:test` with `node:assert/strict`. Run `pnpm run typecheck` for the strict TypeScript check of packages, `src/`, `test/`, and scripts. `pnpm run lint` checks correctness rules; `pnpm run fmt` rewrites code and `pnpm run fmt:check` verifies formatting. Integration tests exercise generated bundles with mocked WeChat APIs. CI runs lint, the suite and example builds on Node 20 and 22 and checks the Expo integration separately. CI sets no coverage threshold.
 
 ## Commits and Pull Requests
 
