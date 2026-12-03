@@ -1,0 +1,31 @@
+{
+  "repository": "expo/examples",
+  "commit": "32b35603121a8b1a1d0b23bad97cd224116c4893",
+  "license": "MIT",
+  "licenseBlob": "093cac6a98fe4a79ac45c5200e24042553d6547f",
+  "importDeclarations": 6,
+  "importBindings": 13,
+  "runtimeImportBindings": 11,
+  "specifierCount": 6,
+  "sources": [{
+    "path": "with-camera/App.tsx",
+    "blob": "4dc22a5d9d7222d647bc915eb572a2a5cfdc8e5b",
+    "fixture": "App.tsx",
+    "imports": {
+      "expo-camera": ["CameraMode", "CameraType", "CameraView", "useCameraPermissions"],
+      "react-native": ["Button", "Pressable", "StyleSheet", "Text", "View"],
+      "expo-image": ["Image"],
+      "@expo/vector-icons/AntDesign": ["default"],
+      "@expo/vector-icons/Feather": ["default"],
+      "@expo/vector-icons/FontAwesome6": ["default"]
+    }
+  }],
+  "unregisteredSpecifiers": ["@expo/vector-icons/AntDesign", "@expo/vector-icons/Feather", "@expo/vector-icons/FontAwesome6"],
+  "adaptations": [
+    "React imports and the original screen body are outside the selected RN/Expo import surface.",
+    "Vector icon imports remain present; explicit user aliases throw RNW_CORPUS_ADAPTER_UNAVAILABLE on use instead of rendering fake icons.",
+    "CameraMode and CameraType are used as types and erased by TypeScript.",
+    "Camera permission hooks disable automatic queries; the fixture never mounts a camera or performs real capture.",
+    "Original capture requires skipProcessing: true and recording requires an explicit duration; original responsiveOrientationWhenOrientationLocked is unsupported. The original application is not validated unchanged."
+  ]
+}

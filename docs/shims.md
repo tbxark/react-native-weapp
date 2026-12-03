@@ -47,6 +47,23 @@
 
 使用 `await Asset.fromURI(url).downloadAsync()` 后，可将返回对象的 `localUri` 传给图片或文件 API。微信要求 HTTPS 下载域名在白名单中，临时文件由平台管理，跨会话使用需要另存。失败时 Promise 拒绝，同一 Asset 可重试。构建内的图片与字体仍可离线加载。[Expo Asset](https://docs.expo.dev/versions/latest/sdk/asset/)，[微信 downloadFile](https://developers.weixin.qq.com/miniprogram/dev/api/network/download/wx.downloadFile.html)
 
+## 构建期缺口报告
+
+每次成功构建在小程序和 Web 输出目录生成相同的 `compatibility-report.json`，包括实际使用的 shim、排除模块与 `{ module, name }` 缺失导出清单。清单来自 Rolldown 的 `shimMissingExports` 诊断字段，不从警告文案猜测；React Native 和已启用 shim 的缺口分别汇总，同名导出不会混淆。用户 alias 和其他依赖的警告保留原样，不误标为本项目 shim 缺口。多页面和双平台构建在清单内去重，不包含绝对本地路径。
+
+仓库脚本按独立应用标签统计频率，同一应用的 Web/微信输出或重复路径只计一次：
+
+```sh
+node --import tsx scripts/report-compatibility.ts \
+  app-a=/path/to/app-a/dist-weapp/compatibility-report.json \
+  app-a=/path/to/app-a/dist-web/compatibility-report.json \
+  app-b=/path/to/app-b/dist-weapp/compatibility-report.json
+```
+
+频率是“有此缺失导出的应用样本数”，不是用户规模、调用次数或整个生态的流行度。导出存在但调用拒绝的能力不属于缺失导出，须同时阅读上表和能力边界；报告为空不表示原生能力可用、完整应用可移植或真机已验证。Flow 包和 unresolved import 仍为构建硬错误，不会被报告机制掩盖。
+
+两个固定来源的开源应用提取面、原始解析失败及真实浏览器结果见[开源导入面与频率报告](open-source-compatibility-report.md)。当前三份真实应用报告没有缺失导出；未登记依赖和已导出但不可用的能力另行记录，不计作已支持。
+
 ## 文本剪贴板
 
 ```ts

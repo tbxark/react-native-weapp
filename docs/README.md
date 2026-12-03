@@ -30,4 +30,5 @@
 | --- | --- |
 | [微信 API 验证结果](wx-api-verification.md) | 在微信开发者工具（iOS 模拟器）中验证过的 `wx.*` 行为。 |
 | [PawDays 兼容性报告](pawdays-compatibility-report.md) | 真实应用依赖面的兼容性基线。 |
+| [开源应用导入面与缺口频率](open-source-compatibility-report.md) | Expo Camera Example、Bluesky 的固定来源、适配边界及构建缺失导出报告。 |
 | [SPEC](../SPEC.md)、[原型调研](../expo-weapp-research/README.md) | 最初的设计与调研，非发布代码。 |

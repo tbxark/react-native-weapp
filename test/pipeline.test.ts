@@ -389,6 +389,68 @@ test('missing React Native exports produce one summary and parse errors carry th
   await assert.rejects(run(process.execPath, [cli, unresolved.configFile]), /add it to `alias` or `exclude`/);
 });
 
+test('compatibility reports attribute missing RN and Expo exports and rank independent application frequency', async (t) => {
+  const reports: string[] = [];
+  for (const [sample, module] of [['first', 'expo-clipboard'], ['second', 'expo-location']]) {
+    const { cwd, configFile } = await fixture(t, {
+      'App.tsx': `import { Text, NoSuchExport as nativeGap } from 'react-native'; import { NoSuchExport as shimGap } from '${module}'; export default function App() { return <Text>{String(nativeGap) + ':' + String(shimGap)}</Text>; }`,
+    }, { pages: { 'pages/index/index': './App.tsx', 'pages/other/index': './App.tsx' }, web: true });
+    const built = await run(process.execPath, [cli, configFile]);
+    assert.match(built.stderr, /React Native exports used but not provided: NoSuchExport/);
+    assert.match(built.stderr, new RegExp(`Compatibility exports used but not provided: ${module}\\.NoSuchExport`));
+    const native = join(cwd, 'dist-weapp/compatibility-report.json');
+    const web = join(cwd, 'dist-web/compatibility-report.json');
+    const report = JSON.parse(await readFile(native, 'utf8'));
+    assert.deepEqual(report.missingExports, [{ module, name: 'NoSuchExport' }, { module: 'react-native', name: 'NoSuchExport' }]);
+    assert.deepEqual(JSON.parse(await readFile(web, 'utf8')), report);
+    assert.equal(JSON.stringify(report).includes(cwd), false, 'reports must not disclose absolute local paths');
+    assert.equal(report.version, 1);
+    assert.ok(report.shims.includes(module));
+    reports.push(`${sample}=${native}`, `${sample}=${web}`, `${sample}=${native}`);
+  }
+  const script = fileURLToPath(new URL('../scripts/report-compatibility.ts', import.meta.url));
+  const summary = JSON.parse((await run(process.execPath, ['--import', 'tsx', script, ...reports])).stdout);
+  assert.deepEqual(summary, { samples: ['first', 'second'], missingExports: [
+    { module: 'react-native', name: 'NoSuchExport', frequency: 2, samples: ['first', 'second'] },
+    { module: 'expo-clipboard', name: 'NoSuchExport', frequency: 1, samples: ['first'] },
+    { module: 'expo-location', name: 'NoSuchExport', frequency: 1, samples: ['second'] },
+  ] });
+  await assert.rejects(run(process.execPath, ['--import', 'tsx', script]), /Usage:/);
+  await assert.rejects(run(process.execPath, ['--import', 'tsx', script, 'unlabeled.json']), /must be labeled/);
+});
+
+test('compatibility reports record missing default exports without mistaking alias identifiers for exports', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `import { Text } from 'react-native'; import LocalAlias from 'expo-sharing'; export default function App() { return <Text>{String(LocalAlias)}</Text>; }`,
+  }, { pages: { 'pages/index/index': './App.tsx' } });
+  await run(process.execPath, [cli, configFile]);
+  const report = JSON.parse(await readFile(join(cwd, 'dist-weapp/compatibility-report.json'), 'utf8'));
+  assert.deepEqual(report.missingExports, [{ module: 'expo-sharing', name: 'default' }]);
+  const script = fileURLToPath(new URL('../scripts/report-compatibility.ts', import.meta.url));
+  for (const value of [{ version: 2, missingExports: [] }, { version: 1, missingExports: [{ module: 'expo-sharing', name: null }] }]) {
+    const path = join(cwd, 'invalid-report.json');
+    await writeFile(path, JSON.stringify(value));
+    await assert.rejects(run(process.execPath, ['--import', 'tsx', script, `app=${path}`]), /Unsupported compatibility report|Invalid missing export/);
+  }
+});
+
+test('compatibility reports leave user aliases and unrelated library warnings outside shim attribution', async (t) => {
+  const { cwd, configFile } = await fixture(t, {
+    'App.tsx': `import { Text } from 'react-native'; import { NoSuchExport } from 'expo-sharing'; import { OtherGap } from 'other-library'; export default function App() { return <Text>{String(NoSuchExport) + String(OtherGap)}</Text>; }`,
+    'sharing.ts': 'export const provided = true;',
+    'node_modules/other-library/package.json': '{"name":"other-library","main":"index.js"}',
+    'node_modules/other-library/index.js': 'export const provided = true;',
+  }, { pages: { 'pages/index/index': './App.tsx' }, alias: { 'expo-sharing': './sharing.ts' } });
+  const built = await run(process.execPath, [cli, configFile]);
+  assert.match(built.stderr, /SHIMMED_EXPORT/);
+  assert.match(built.stderr, /NoSuchExport/);
+  assert.match(built.stderr, /OtherGap/);
+  const report = JSON.parse(await readFile(join(cwd, 'dist-weapp/compatibility-report.json'), 'utf8'));
+  assert.deepEqual(report.missingExports, []);
+  assert.deepEqual(report.shims, []);
+  assert.deepEqual(report.excludedModules, []);
+});
+
 test('shared template is emitted once and page entries stay small', async (t) => {
   const { cwd, configFile } = await fixture(t, {
     'App.tsx': 'import { View, Text } from "react-native"; export default function App(){ return <View><Text>hello</Text></View> }',

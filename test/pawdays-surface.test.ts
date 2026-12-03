@@ -285,6 +285,9 @@ test('pawdays surface: expo-router dependency surface builds, mounts, and naviga
   assert.doesNotMatch(buildOutput, /missing export|shimmed export|IMPORT_IS_UNDEFINED|MISSING_EXPORT|SHIMMED_EXPORT/i);
 
   const output = join(cwd, 'dist-weapp');
+  const compatibility = JSON.parse(await readFile(join(output, 'compatibility-report.json'), 'utf8'));
+  assert.deepEqual(compatibility.missingExports, []);
+  assert.ok(compatibility.shims.includes('expo-router'));
   const appJson = JSON.parse(await readFile(join(output, 'app.json'), 'utf8'));
   assert.deepEqual(appJson.pages, [
     'pages/index/index',

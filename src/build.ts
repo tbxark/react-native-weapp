@@ -4,7 +4,7 @@ import { defaultExcludes, shimMap } from './shims/index.js';
 import { scanAppDir } from './router/scan.js';
 import { loadExpoDefines } from './build/constants.js';
 import { fixedAliases, shimLimitations } from './build/module-policy.js';
-import { installOutputs } from './build/output.js';
+import { installOutputs, json } from './build/output.js';
 import { writeProject } from './build/project.js';
 import { writeWebProject } from './build/web.js';
 
@@ -108,7 +108,7 @@ export async function buildWeapp(config: any, cwd: any) {
     const mergedExclude = [...defaultExcludes, ...exclude];
     const expoDefines = await loadExpoDefines(expoConfig, cwd, window);
     const unknownDeep = new Set<any>();
-    const missingExports = new Set<any>();
+    const missingExports = new Map<string, Set<string>>();
     const usedShims = new Set<any>();
     const stubbedModules = new Set<any>();
     let mergedPages = pages;
@@ -174,9 +174,15 @@ export async function buildWeapp(config: any, cwd: any) {
       }
     }
     if (stubbedModules.size) console.warn(`[react-native-weapp] Excluded modules resolved as stubs: ${[...stubbedModules].sort().join(', ')}. Calling them will throw; configure an alias if needed.`);
-    if (missingExports.size) console.warn(`[react-native-weapp] React Native exports used but not provided: ${[...missingExports].sort().join(', ')}`);
+    const gaps = [...missingExports].sort(([left], [right]) => left.localeCompare(right)).flatMap(([module, names]) => [...names].sort().map(name => ({ module, name })));
+    const nativeGaps = gaps.filter(gap => gap.module === 'react-native');
+    if (nativeGaps.length) console.warn(`[react-native-weapp] React Native exports used but not provided: ${nativeGaps.map(gap => gap.name).join(', ')}`);
+    const shimGaps = gaps.filter(gap => gap.module !== 'react-native');
+    if (shimGaps.length) console.warn(`[react-native-weapp] Compatibility exports used but not provided: ${shimGaps.map(gap => `${gap.module}.${gap.name}`).join(', ')}`);
     const targets = [['project', output]];
     if (webOutput) targets.push(['web', webOutput]);
+    const report = { version: 1, shims: [...usedShims].sort(), excludedModules: [...stubbedModules].sort(), missingExports: gaps };
+    await Promise.all(targets.map(([directory]) => json(join(staging, directory, 'compatibility-report.json'), report)));
     await installOutputs(staging, targets);
     return output;
   } catch (error: any) {
