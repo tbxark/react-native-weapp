@@ -49,16 +49,36 @@ async function optimizeImage(buffer: any, extension: any, optimize: any, cwd: an
   };
 }
 
-export function imagesPlugin(project: any, prefix: any, optimize: any, cwd: any) {
+export function imagesPlugin(
+  project: any,
+  prefix: any,
+  optimize: any,
+  cwd: any,
+  fonts?: { mode?: 'inline' | 'remote'; publicBaseUrl?: string; inlineThresholdBytes?: number },
+  remoteFontsDir?: string,
+  remoteFonts?: Array<{ file: string; sourcePath: string; url: string; bytes: number }>,
+) {
   return {
     name: 'react-native-weapp-images',
     async load(id: any) {
       if (!imagePattern.test(id) && !fontPattern.test(id)) return;
       const raw = await readFile(id);
       const sourceExtension = extname(id).toLowerCase();
-      // Fonts must be inlined: wx.loadFontFace rejects package-relative paths
-      // (verified in DevTools) but accepts data URIs. See docs/wx-api-verification.md.
+      // Fonts default to inline data URIs because wx.loadFontFace rejects local
+      // package paths; in remote mode, fonts >= inlineThresholdBytes emit to
+      // remoteFontsDir and resolve to HTTPS URLs outside the 2 MiB main package.
       if (fontPattern.test(id)) {
+        const threshold = fonts?.inlineThresholdBytes ?? 100 * 1024;
+        if (fonts?.mode === 'remote' && raw.length >= threshold && remoteFontsDir) {
+          const hash = createHash('sha256').update(raw).digest('hex').slice(0, 12);
+          const filename = `${hash}-${basename(id, extname(id)).replace(/[^\w-]/g, '-')}${sourceExtension}`;
+          await mkdir(remoteFontsDir, { recursive: true });
+          await writeFile(join(remoteFontsDir, filename), raw);
+          const baseUrl = String(fonts.publicBaseUrl).replace(/\/+$/, '');
+          const url = `${baseUrl}/${filename}`;
+          remoteFonts?.push({ file: filename, sourcePath: id, url, bytes: raw.length });
+          return { code: `module.exports = ${JSON.stringify(url)};`, moduleType: 'js' };
+        }
         const mime = fontMimes[sourceExtension] ?? 'font/ttf';
         if (raw.length > 200 * 1024)
           console.warn(

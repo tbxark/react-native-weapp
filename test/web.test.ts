@@ -127,7 +127,13 @@ test('compiled web window dimensions and safe-area frame follow resize events', 
   window.dispatchEvent(new window.Event('resize'));
   await updated;
   window.__RN_WEAPP__.navigate('pages/other/index');
-  // The other page still owns its renderer's layout resize listener.
+  // Pushed previous page stays mounted in the Keep-Alive stack (3 listeners on index + 1 on other).
+  assert.equal(resize.size, 4);
+  window.__RN_WEAPP__.navigate('pages/index/index');
+  // Navigating back pops and unmounts the top page, leaving only index's 3 listeners.
+  assert.equal(resize.size, 3);
+  window.__RN_WEAPP__.navigate('pages/other/index', { mode: 'replace' });
+  // Replacing unmounts index; the other page owns only its renderer's layout resize listener.
   assert.equal(resize.size, 1);
 });
 
@@ -928,4 +934,61 @@ test('web FlatList windows DOM cells and reuses nodes while scrolling', async (t
   assert.equal(q('cell-0'), null);
   assert.ok(q('cell-200'));
   assert.ok(cells() < 100, `expected windowing after scroll, got ${cells()}`);
+});
+
+test('web keep-alive pushes fresh frames and reuses cached frames on hashchange back', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-web-stack-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(
+    join(cwd, 'ScreenA.tsx'),
+    `import { View, Text, Pressable } from 'react-native';
+     import { useState } from 'react';
+     export default function ScreenA() {
+       const [n, setN] = useState(0);
+       return <View><Pressable testID="inc-a" onPress={() => setN((v) => v + 1)}><Text>{n}</Text></Pressable></View>;
+     }`,
+  );
+  await writeFile(
+    join(cwd, 'ScreenB.tsx'),
+    `import { View, Text } from 'react-native';
+     export default function ScreenB() {
+       return <View testID="screen-b"><Text>B</Text></View>;
+     }`,
+  );
+  const cfg = join(cwd, 'weapp.config.mjs');
+  await writeFile(
+    cfg,
+    `export default { pages: { 'pages/a/index': './ScreenA.tsx', 'pages/b/index': './ScreenB.tsx' }, web: true };`,
+  );
+  await run(process.execPath, [cli, cfg]);
+
+  const dom = new JSDOM(await readFile(join(cwd, 'dist-web/index.html'), 'utf8'), {
+    runScripts: 'outside-only',
+    url: 'http://localhost/',
+  });
+  t.after(() => dom.window.close());
+  dom.window.eval(await readFile(join(cwd, 'dist-web/app.js'), 'utf8'));
+  const { document, MouseEvent, HashChangeEvent } = dom.window;
+  const click = (id: string) =>
+    document.querySelector(`[data-testid="${id}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+  click('inc-a');
+  assert.equal(document.querySelector('[data-testid="inc-a"] span')!.textContent, '1');
+
+  dom.window.__RN_WEAPP__.navigate('pages/b/index');
+  assert.ok(document.querySelector('[data-testid="screen-b"]'));
+
+  // Explicit push of ScreenA pushes a fresh stack frame (starts at 0), matching wx.navigateTo.
+  dom.window.__RN_WEAPP__.navigate('pages/a/index', { mode: 'push' });
+  assert.equal(document.querySelector('[data-testid="inc-a"] span')!.textContent, '0');
+
+  // Navigating back to pages/b/index via hashchange reuses the kept-alive ScreenB frame.
+  dom.window.location.hash = '#/pages/b/index';
+  dom.window.dispatchEvent(new HashChangeEvent('hashchange'));
+  assert.ok(document.querySelector('[data-testid="screen-b"]'));
+
+  // Going further back to original ScreenA restores state 1 from the cached DOM frame.
+  dom.window.location.hash = '#/pages/a/index';
+  dom.window.dispatchEvent(new HashChangeEvent('hashchange'));
+  assert.equal(document.querySelector('[data-testid="inc-a"] span')!.textContent, '1');
 });

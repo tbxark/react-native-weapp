@@ -121,7 +121,7 @@ function LargeTree() {
 function KeyedList() {
   const [items, setItems] = useState(thousandItems);
   return (
-    <View>
+    <View keyedChildren>
       <Pressable
         testID="insert"
         onPress={() => setItems((current) => [...current.slice(0, 500), -1, ...current.slice(500)])}

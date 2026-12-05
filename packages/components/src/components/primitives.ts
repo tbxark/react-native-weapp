@@ -2,16 +2,6 @@ import { createElement, isValidElement, useEffect, useImperativeHandle, useRef, 
 import { StyleSheet, toMiniStyle } from './styles.js';
 import { transferStaticIsland } from '@react-native-weapp/runtime/runtime/static-islands';
 
-const viewDefaults = {
-  display: 'flex',
-  flexDirection: 'column',
-  flexShrink: 0,
-  minHeight: 0,
-  minWidth: 0,
-  position: 'relative',
-};
-const scrollDefaults = { ...viewDefaults, flexGrow: 1, flexShrink: 1 };
-
 function pointerStyle(pointerEvents: any) {
   if (!pointerEvents || pointerEvents === 'auto') return undefined;
   return { pointerEvents: pointerEvents === 'box-only' ? 'auto' : 'none' };
@@ -47,16 +37,22 @@ function pressEvent(event: any) {
 }
 
 export function View(props: any) {
-  const { children, style, testID, nativeID, pointerEvents, onLayout } = props;
+  const { children, style, testID, nativeID, pointerEvents, onLayout, keyedChildren, isolate, anim, onAnimEnd } = props;
+  const pointer = pointerStyle(pointerEvents);
   return transferStaticIsland(
     props,
     createElement(
       'view',
       {
-        style: toMiniStyle([style, pointerStyle(pointerEvents)], viewDefaults),
+        baseClass: 'rnw-view',
+        style: toMiniStyle(pointer ? [style, pointer] : style),
         testID: testID ?? nativeID,
         pointerEvents,
         onLayout,
+        keyedChildren,
+        ...(isolate ? { isolate: true } : undefined),
+        ...(anim !== undefined && { anim }),
+        ...(onAnimEnd !== undefined && { onAnimEnd }),
       },
       children,
     ),
@@ -74,6 +70,8 @@ export function Text({
   onLongPress,
   pointerEvents,
   onLayout,
+  anim,
+  onAnimEnd,
 }: any) {
   const lines =
     numberOfLines > 0
@@ -87,6 +85,8 @@ export function Text({
       pointerEvents,
       attributes: selectable ? { selectable } : undefined,
       onLayout,
+      ...(anim !== undefined && { anim }),
+      ...(onAnimEnd !== undefined && { onAnimEnd }),
       events:
         onPress || onLongPress
           ? {
@@ -133,13 +133,13 @@ export function Pressable({
         touchend: track && release,
         touchcancel: track && release,
       };
+  const resolvedStyle = typeof style === 'function' ? style(state) : style;
+  const pointer = pointerStyle(pointerEvents);
   return createElement(
     'view',
     {
-      style: toMiniStyle(
-        [typeof style === 'function' ? style(state) : style, pointerStyle(pointerEvents)],
-        viewDefaults,
-      ),
+      baseClass: 'rnw-view',
+      style: toMiniStyle(pointer ? [resolvedStyle, pointer] : resolvedStyle),
       testID: testID ?? nativeID,
       pointerEvents,
       events,
@@ -173,6 +173,10 @@ export function ScrollView({
   showsHorizontalScrollIndicator,
   bounces,
   pagingEnabled,
+  keyedChildren,
+  isolate,
+  anim,
+  onAnimEnd,
 }: any) {
   const [position, setPosition] = useState<any>(null);
   const offset = position ?? contentOffset;
@@ -204,19 +208,27 @@ export function ScrollView({
     isValidElement(refreshControl) && (refreshControl as any).type === RefreshControl
       ? (refreshControl as any).props
       : {};
-  const content =
-    horizontal || contentContainerStyle != null
-      ? createElement(
-          View,
-          { style: [horizontal && { flexDirection: 'row', alignSelf: 'flex-start' }, contentContainerStyle] },
-          children,
-        )
-      : children;
+  const wrapsContent = horizontal || contentContainerStyle != null;
+  const content = wrapsContent
+    ? createElement(
+        View,
+        {
+          style: [horizontal && { flexDirection: 'row', alignSelf: 'flex-start' }, contentContainerStyle],
+          keyedChildren,
+        },
+        children,
+      )
+    : children;
   return createElement(
     'scroll-view',
     {
-      style: toMiniStyle(style, scrollDefaults),
+      baseClass: 'rnw-scroll',
+      style: toMiniStyle(style),
       testID: testID ?? nativeID,
+      keyedChildren: !wrapsContent && keyedChildren,
+      ...(isolate ? { isolate: true } : undefined),
+      ...(anim !== undefined && { anim }),
+      ...(onAnimEnd !== undefined && { onAnimEnd }),
       attributes: {
         'enable-flex': true,
         'scroll-x': horizontal && scrollEnabled,
@@ -291,6 +303,8 @@ export function Image({
   onError,
   onLoadEnd,
   onLayout,
+  anim,
+  onAnimEnd,
 }: any) {
   const { uri, width, height } = imageSource(src ?? source);
   const mode = resizeMode || StyleSheet.flatten(style)?.resizeMode || 'cover';
@@ -303,6 +317,8 @@ export function Image({
     pointerEvents,
     attributes: { src: uri ?? '', mode: imageModes[mode] ?? 'aspectFill', 'lazy-load': loading === 'lazy' },
     onLayout,
+    ...(anim !== undefined && { anim }),
+    ...(onAnimEnd !== undefined && { onAnimEnd }),
     events: {
       load(event: any) {
         onLoad?.(nativeEvent(event, { source: { uri, ...event.detail } }));
@@ -500,11 +516,22 @@ export function ActivityIndicator({
 
 export function ProgressBarAndroid({ progress = 0, indeterminate = true, color = '#1976d2', style, testID }: any) {
   if (indeterminate) return createElement(ActivityIndicator, { color, style, testID });
+  const percent = Math.max(0, Math.min(100, progress * 100));
+  if (typeof __RN_WEAPP_EXPERIMENTAL_SKYLINE__ !== 'undefined' && __RN_WEAPP_EXPERIMENTAL_SKYLINE__) {
+    return createElement(
+      View,
+      {
+        testID,
+        style: [{ height: 4, width: '100%', backgroundColor: '#ebebeb', overflow: 'hidden', borderRadius: 2 }, style],
+      },
+      createElement(View, { style: { height: '100%', width: `${percent}%`, backgroundColor: color } }),
+    );
+  }
   return createElement('progress', {
     style: toMiniStyle(style),
     testID,
     attributes: {
-      percent: Math.max(0, Math.min(100, progress * 100)),
+      percent,
       'stroke-width': 4,
       activeColor: color,
       backgroundColor: '#ebebeb',

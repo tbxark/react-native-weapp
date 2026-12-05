@@ -12,6 +12,8 @@ import { encodeKeyedChildren } from './keyed-children.js';
 
 const noop = () => {};
 const hostContext: Record<string, any> = {};
+const customHosts: Record<string, any> =
+  typeof __RN_WEAPP_CUSTOM_HOSTS__ !== 'undefined' && __RN_WEAPP_CUSTOM_HOSTS__ ? __RN_WEAPP_CUSTOM_HOSTS__ : {};
 const keyedChildrenEnabled = typeof __RN_WEAPP_KEYED_CHILDREN__ !== 'undefined' && __RN_WEAPP_KEYED_CHILDREN__;
 const keyedChildrenThreshold = 64;
 let priority = NoEventPriority;
@@ -54,6 +56,11 @@ function updateSegment(node: any, segments: any) {
 function updateLayout(node: any, layouts: any) {
   if (node.props.onLayout && !node.hidden) layouts.set(node.id, node);
   else layouts.delete(node.id);
+}
+
+function updateAnim(node: any, animNodes: any) {
+  if (node.props.onAnimEnd && !node.hidden) animNodes.set(node.id, node);
+  else animNodes.delete(node.id);
 }
 
 function layoutEvent(node: any, layout: any) {
@@ -154,6 +161,8 @@ function samePlainSnapshot(previous: any, next: any) {
     previous.style === next.style &&
     previous.hidden === next.hidden &&
     previous.cls === next.cls &&
+    previous.watchMove === next.watchMove &&
+    previous.anim === next.anim &&
     previous.segment === next.segment &&
     previous.attributes === next.attributes &&
     previous.children.length === next.children.length &&
@@ -161,9 +170,18 @@ function samePlainSnapshot(previous: any, next: any) {
   );
 }
 
-function serialize(node: any, events: any, depth: any, segments: any, owner: any = 0, insideText: any = false) {
+function serialize(
+  node: any,
+  events: any,
+  depth: number,
+  segments: any,
+  owner = 0,
+  insideText = false,
+  reuseListSnapshots = false,
+) {
   updateEvent(node, events);
   updateLayout(node, node.root.layouts);
+  updateAnim(node, node.root.animNodes);
   node.root.owners.set(node.id, owner);
   if (!node.dirty && node.cacheDepth === depth && node.cacheOwner === owner && node.cacheInsideText === insideText) {
     updateSegment(node, segments);
@@ -171,8 +189,19 @@ function serialize(node: any, events: any, depth: any, segments: any, owner: any
   }
   let children: any[] = [];
   let segment = false;
+  const atBoundary = depth % templateDepth === templateDepth - 1;
+  const isolateSegment = node.props.isolate === true && !insideText && node.type !== 'text';
+  const useKeyedChildren =
+    keyedChildrenEnabled &&
+    node.props.keyedChildren === true &&
+    !insideText &&
+    !atBoundary &&
+    !isolateSegment &&
+    (node.type === 'view' || node.type === 'scroll-view') &&
+    (node.children.length >= keyedChildrenThreshold || (node.children.length > 0 && Boolean(node.cache?.childRows)));
+  const reuseSnapshots = reuseListSnapshots || useKeyedChildren || isolateSegment;
   node.segmentChildren = undefined;
-  if (depth % templateDepth === templateDepth - 1 && node.children.length) {
+  if ((atBoundary || isolateSegment) && node.children.length) {
     if (node.type === 'text') {
       children = [
         { id: -node.id, type: '#text', testID: '', text: joinedText(node), style: '', hidden: false, children: [] },
@@ -180,25 +209,23 @@ function serialize(node: any, events: any, depth: any, segments: any, owner: any
     } else {
       segment = true;
       node.segmentChildren = node.children.map((child: any) =>
-        serialize(child, events, 0, segments, node.id, insideText),
+        serialize(child, events, 0, segments, node.id, insideText, reuseSnapshots),
       );
     }
   } else {
     children = node.children.map((child: any) =>
-      serialize(child, events, depth + 1, segments, owner, insideText || node.type === 'text'),
+      serialize(child, events, depth + 1, segments, owner, insideText || node.type === 'text', reuseSnapshots),
     );
   }
   if (node.classDirty) {
+    const base = node.props.baseClass ?? '';
     const layout = node.props.onLayout || node.layoutChildren ? `rn-l${node.id}` : '';
     const pointer = pointerClass(node.props.pointerEvents);
-    node.cls = layout && pointer ? `${layout} ${pointer}` : layout || pointer;
+    node.cls = [base, layout, pointer].filter(Boolean).join(' ');
     node.classDirty = false;
   }
-  const useKeyedChildren =
-    keyedChildrenEnabled &&
-    !insideText &&
-    (node.type === 'view' || node.type === 'scroll-view') &&
-    (children.length >= keyedChildrenThreshold || (children.length > 0 && node.cache?.childRows));
+  const watchMove = Boolean(node.props.events?.longpress || node.props.events?.touchmove);
+  const anim = node.props.anim ? { ...node.props.anim, nodeId: node.id } : node.props.anim;
   const cache = {
     id: node.id,
     type: node.type,
@@ -207,12 +234,14 @@ function serialize(node: any, events: any, depth: any, segments: any, owner: any
     style: node.props.style ?? '',
     hidden: node.hidden,
     cls: node.cls,
+    ...(watchMove && { watchMove: true }),
+    ...(anim !== undefined && { anim }),
     ...(node.props.attributes && { attributes: node.props.attributes }),
     ...(segment && { segment: true }),
     ...(useKeyedChildren ? encodeKeyedChildren(children) : { children }),
   };
   // Reuse unchanged serialized rows even when React has recomputed their props.
-  node.cache = keyedChildrenEnabled && samePlainSnapshot(node.cache, cache) ? node.cache : cache;
+  node.cache = reuseSnapshots && samePlainSnapshot(node.cache, cache) ? node.cache : cache;
   const shape = hostStaticIsland(node.props);
   const metrics = node.root.islandMetrics;
   const diagnostic: any = shape && metrics ? {} : undefined;
@@ -252,9 +281,11 @@ function remove(parent: any, child: any) {
     events.delete(node.id);
     child.root.segments.delete(node.id);
     child.root.layouts.delete(node.id);
+    child.root.animNodes.delete(node.id);
     child.root.owners.delete(node.id);
     child.root.layoutPending.delete(node.id);
   });
+  child.root.layoutDirty = true;
   markDirty(parent);
 }
 
@@ -271,9 +302,11 @@ function attach(parent: any, child: any, index: any) {
     updateEvent(node, events);
     updateSegment(node, child.root.segments);
     updateLayout(node, child.root.layouts);
+    updateAnim(node, child.root.animNodes);
     if (node.cacheOwner !== undefined) child.root.owners.set(node.id, node.cacheOwner);
     if (child.root.layouts.has(node.id)) child.root.layoutPending.add(node.id);
   });
+  child.root.layoutDirty = true;
   markDirty(parent);
 }
 
@@ -290,6 +323,7 @@ function insert(parent: any, child: any, sibling: any) {
 
 function setHidden(node: any, hidden: any) {
   node.hidden = hidden;
+  node.root.layoutDirty = true;
   markDirty(node);
   // Descendants can stay cached while an ancestor is hidden. Remeasure them
   // when it returns, even if a previous pending query was already consumed.
@@ -351,11 +385,16 @@ const renderer = Reconciler({
         fallbacks: islandMetrics.fallbacks,
       });
     }
-    container.write(tree, container.segments);
+    const layoutDirty = container.layoutDirty;
+    container.layoutDirty = false;
+    container.write(tree, container.segments, layoutDirty);
   },
   preparePortalMount: noop,
   createInstance(type: any, props: any, container: any) {
-    if (!Object.prototype.hasOwnProperty.call(hosts, type)) {
+    if (
+      !Object.prototype.hasOwnProperty.call(hosts, type) &&
+      !Object.prototype.hasOwnProperty.call(customHosts, type)
+    ) {
       throw new Error(`Unsupported react-native-weapp host element: ${type}`);
     }
     return createNode(container, type, props);
@@ -375,6 +414,7 @@ const renderer = Reconciler({
         container.events.delete(node.id);
         container.segments.delete(node.id);
         container.layouts.delete(node.id);
+        container.animNodes.delete(node.id);
         container.owners.delete(node.id);
         container.layoutPending.delete(node.id);
       });
@@ -385,16 +425,31 @@ const renderer = Reconciler({
   shouldSetTextContent: () => false,
   commitUpdate(instance: any, _type: any, _old: any, props: any) {
     const layoutChanged = Boolean(instance.props.onLayout) !== Boolean(props.onLayout);
-    if (layoutChanged || instance.props.pointerEvents !== props.pointerEvents) instance.classDirty = true;
+    if (
+      layoutChanged ||
+      instance.props.pointerEvents !== props.pointerEvents ||
+      instance.props.baseClass !== props.baseClass
+    )
+      instance.classDirty = true;
     if (layoutChanged && instance.parent && !instance.parent.isContainer) {
       instance.parent.layoutChildren += props.onLayout ? 1 : -1;
       instance.parent.classDirty = true;
+    }
+    if (
+      instance.props.style !== props.style ||
+      instance.props.attributes !== props.attributes ||
+      instance.props.baseClass !== props.baseClass ||
+      Boolean(instance.props.onLayout) !== Boolean(props.onLayout) ||
+      instance.props.children !== props.children
+    ) {
+      instance.root.layoutDirty = true;
     }
     instance.props = props;
     markDirty(instance);
   },
   commitTextUpdate(instance: any, _old: any, text: any) {
     instance.text = text;
+    instance.root.layoutDirty = true;
     markDirty(instance);
   },
   hideInstance: (node: any) => setHidden(node, true),
@@ -434,8 +489,10 @@ export function mount(element: any, write: any): any {
     events: new Map(),
     segments: new Map(),
     layouts: new Map(),
+    animNodes: new Map(),
     owners: new Map(),
     layoutPending: new Set(),
+    layoutDirty: true,
     write,
     isContainer: true,
   };
@@ -567,8 +624,11 @@ export function mount(element: any, write: any): any {
         // touch, even if that other touch ends before an identifier-less tap.
         if (touch !== defaultTouch && states.has(defaultTouch)) states.get(defaultTouch).ambiguous = true;
         const ambiguous = touch === defaultTouch && states.size > 0;
-        const state: any = { timer: null, fired: false, ended: false, ambiguous };
         const changedTouch = event.changedTouches?.find((item: any) => (item.identifier ?? defaultTouch) === touch);
+        const point = changedTouch ?? event.changedTouches?.[0] ?? event.touches?.[0];
+        const startX = point?.pageX ?? point?.clientX ?? point?.x;
+        const startY = point?.pageY ?? point?.clientY ?? point?.y;
+        const state: any = { timer: null, fired: false, ended: false, ambiguous, startX, startY };
         const sourceEvent = changedTouch ? { ...event, changedTouches: [changedTouch] } : event;
         state.timer = setTimeout(() => {
           if (states.get(touch) !== state || !isVisible(node)) return;
@@ -581,6 +641,26 @@ export function mount(element: any, write: any): any {
       return;
     }
     if (!states) return;
+    if (event.type === 'touchmove') {
+      for (const touch of new Set(touches)) {
+        const state = states.get(touch);
+        if (!state || state.timer === null || state.startX == null || state.startY == null) continue;
+        const point =
+          event.changedTouches?.find((item: any) => (item.identifier ?? defaultTouch) === touch) ??
+          event.touches?.find((item: any) => (item.identifier ?? defaultTouch) === touch) ??
+          event.changedTouches?.[0] ??
+          event.touches?.[0];
+        const moveX = point?.pageX ?? point?.clientX ?? point?.x;
+        const moveY = point?.pageY ?? point?.clientY ?? point?.y;
+        if (moveX != null && moveY != null && Math.hypot(moveX - state.startX, moveY - state.startY) > 10) {
+          clearTimeout(state.timer);
+          state.timer = null;
+          states.delete(touch);
+        }
+      }
+      if (!states.size) pressStates.delete(node);
+      return;
+    }
     // A tap without an identifier cannot be assigned to an identified touch:
     // another finger may have already ended and its state may have been removed.
     let suppress = false;
@@ -623,6 +703,7 @@ export function mount(element: any, write: any): any {
       if (!node || !isVisible(node)) return;
       if (
         event.type === 'touchstart' ||
+        event.type === 'touchmove' ||
         event.type === 'touchend' ||
         event.type === 'touchcancel' ||
         event.type === 'tap'
@@ -641,6 +722,10 @@ export function mount(element: any, write: any): any {
       priority = DiscreteEventPriority;
       try {
         handler(event);
+        if (event.type === 'load' && node.type === 'image' && container.layouts.size) {
+          container.layoutDirty = true;
+          container.onImageLoad?.(node);
+        }
         renderer.flushSyncWork();
         // A native input event can return the controlled value to WeChat.
         if (event.type === 'input' && node.props.controlled) return node.props.attributes.value;
@@ -728,6 +813,21 @@ export function mount(element: any, write: any): any {
         renderer.flushSyncWork();
       },
     },
+    animEnd(detail: any) {
+      const node = container.animNodes.get(Number(detail?.nodeId));
+      if (!node || !isVisible(node)) return;
+      const previous = priority;
+      priority = DiscreteEventPriority;
+      try {
+        node.props.onAnimEnd?.(detail);
+        renderer.flushSyncWork();
+      } finally {
+        priority = previous;
+      }
+    },
+    set onImageLoad(callback: any) {
+      container.onImageLoad = callback;
+    },
     unmount() {
       container.closed = true;
       container.cleanupPresses();
@@ -736,6 +836,7 @@ export function mount(element: any, write: any): any {
       container.events.clear();
       container.segments.clear();
       container.layouts.clear();
+      container.animNodes.clear();
       container.owners.clear();
       container.layoutPending.clear();
       renderer.updateContainerSync(null, root, null, null);

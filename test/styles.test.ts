@@ -270,19 +270,48 @@ test('JSON-equivalent keys cannot confuse null, undefined or non-finite numbers'
 test('style cache is bounded and retains scalar snapshots rather than input objects', () => {
   const { convert, caches } = isolatedStyles();
   const style = { width: 0 };
-  for (let width = 0; width < 200; width++) {
+  for (let width = 0; width < 600; width++) {
     style.width = width;
     assert.equal(convert(style), `width:${width}px`);
-    assert.ok(caches.every((cache) => cache.size <= 64));
+    assert.ok(caches.every((cache) => cache.size <= 512));
   }
   assert.equal(caches.length, 1);
-  assert.equal(caches[0].size, 64);
+  assert.equal(caches[0].size, 512);
   for (const entry of caches[0].values()) {
     assert.ok(entry.entries.every(([, value]) => value == null || typeof value !== 'object'));
     assert.notEqual(entry.entries, style);
   }
+  // Touch the oldest surviving entry (width: 88) to verify LRU promotion before evicting width: 89.
+  style.width = 88;
+  assert.equal(convert(style), 'width:88px');
+  style.width = 600;
+  assert.equal(convert(style), 'width:600px');
+  assert.equal(caches[0].size, 512);
+  const retainedWidths = new Set([...caches[0].values()].map((entry) => entry.css));
+  assert.ok(retainedWidths.has('width:88px'), 'LRU hit promotes entry past eviction');
+  assert.ok(!retainedWidths.has('width:89px'), 'oldest untouched entry is evicted');
   style.width = 0;
   assert.equal(convert(style), 'width:0px', 'an evicted entry converts normally');
+});
+
+test('StyleSheet.create uses WeakMap fast path and freezes entries in development', () => {
+  const sheet = StyleSheet.create({
+    card: { padding: 8, backgroundColor: '#ffffff' },
+    nested: { transform: [{ translateX: 4 }] },
+  });
+  assert.ok(Object.isFrozen(sheet));
+  assert.ok(Object.isFrozen(sheet.card));
+  assert.ok(Object.isFrozen(sheet.nested.transform[0]));
+  assert.equal(
+    toMiniStyle(sheet.card),
+    'background-color:#ffffff;padding-top:8px;padding-right:8px;padding-bottom:8px;padding-left:8px',
+  );
+  assert.equal(
+    toMiniStyle(sheet.card),
+    'background-color:#ffffff;padding-top:8px;padding-right:8px;padding-bottom:8px;padding-left:8px',
+  );
+  assert.equal(toMiniStyle({ flex: 0 }), 'flex:0;flex-shrink:0');
+  assert.equal(toMiniStyle({ flex: 1 }), 'flex:1');
 });
 
 test('style caches respect unit conversion and primitive-specific defaults and overrides', () => {
@@ -294,9 +323,11 @@ test('style caches respect unit conversion and primitive-specific defaults and o
     assert.match(rpx.convert(style), /width:3\.086rpx/);
   }
   const shared: any = { width: 20, flex: 1 };
-  const view = () => (View({ style: shared, pointerEvents: 'none' }).props as any).style;
+  const viewProps = () => View({ style: shared, pointerEvents: 'none' }).props as any;
+  const view = () => viewProps().style;
   const text = () => (Text({ style: shared, numberOfLines: 2 }).props as any).style;
-  assert.match(view(), /display:flex/);
+  assert.equal(viewProps().baseClass, 'rnw-view');
+  assert.doesNotMatch(view(), /display:flex/);
   assert.doesNotMatch(view(), /flex-shrink/);
   assert.match(view(), /pointer-events:none/);
   assert.match(text(), /display:-webkit-box/);

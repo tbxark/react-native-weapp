@@ -321,7 +321,7 @@ node --import tsx scripts/benchmark-rendering.ts --mode compare --iterations 100
 
 ## 长列表按宿主 ID 传输
 
-微信构建的 `renderOptimization: { keyedChildren: true }` 默认关闭。启用后，`View` 和 `ScrollView` 的普通宿主节点遇到至少 64 个直接子节点时，将顺序与子树分开传输。该表示在列表缩短时沿用，清空后回到普通数组。文本内部、直接交由 segment 渲染的根数组和 Web 预览沿用原表示。分段内部的普通 `View` 或 `ScrollView` 可独立使用该优化。
+微信构建的 `renderOptimization: { keyedChildren: true }` 默认关闭。构建开关开启时，只有显式设置 `keyedChildren` 属性的 `View` 或 `ScrollView` 会参与优化。用于滚动内容的内部 `View` 也接受外层 `ScrollView` 的标记。内容达到 64 个直接宿主子节点时，顺序与子树分开传输；列表缩短时沿用该表示，清空或撤销标记后回到普通数组。文本内部、直接交由 segment 渲染的根数组和 Web 预览沿用原表示。分段内部的 `View` 或 `ScrollView` 可独立标记。
 
 顺序数组只含宿主 ID。行数据按 ID 分入 127 个固定桶，WXML 的同一个 `wx:for` 用原宿主 ID 作为 key，按需取出节点。插入更新顺序和新增项，删除更新顺序并替换涉及的桶，清空桶时写 `null`。这使长期增删无需积累被删记录。大范围插删仍会传输与子节点数成正比的顺序数组。删除的补丁大小取决于桶内数据，某些宿主 ID 分布会提高碰撞率。首屏增加顺序数据和索引，WXML 查表与重新计算的设备成本待测。
 
@@ -332,9 +332,9 @@ node --import tsx scripts/benchmark-rendering.ts --mode compare --comparison key
   > /tmp/rnw-keyed-children-paired.json
 ```
 
-### Node VM 配对结果（2026-12-05）
+### 历史 Node VM 配对结果（构建级启用，2026-12-05）
 
-Darwin 27.2.0 arm64，Node 26.14.0，100 对交错样本。只有 `keyedChildren` 开关不同，静态岛和 React Compiler 均关闭。以下字节是 Page `setData` 补丁的 JSON UTF-8 估算，时间来自关闭埋点的 Node VM。原始报告为 `/tmp/rnw-keyed-children-paired-reuse.json`，源码 SHA-256 为 `8b37ad0b5cef3435cbfbfaaa2728a32ecd60fb2a3ff828957850cb137cd06ac4`。
+Darwin 27.2.0 arm64，Node 26.14.0，100 对交错样本。这批样本来自收窄启用范围前的旧实现，构建开关开启后会优化所有达到阈值的列表。静态岛和 React Compiler 均关闭。以下字节是 Page `setData` 补丁的 JSON UTF-8 估算，时间来自关闭埋点的 Node VM。原始报告为 `/tmp/rnw-keyed-children-paired-reuse.json`，源码 SHA-256 为 `8b37ad0b5cef3435cbfbfaaa2728a32ecd60fb2a3ff828957850cb137cd06ac4`。
 
 | 千行列表 | Page 字节 关→开 | 路径 关→开 | VM p50 ms 关→开 | VM p95 ms 关→开 |
 | --- | ---: | ---: | ---: | ---: |
@@ -346,3 +346,9 @@ Darwin 27.2.0 arm64，Node 26.14.0，100 对交错样本。只有 `keyedChildren
 中间插入和删除分别少传约 94.9% 和 96.6% 的 JSON 字节。每次操作仍为一次 Page 写入。首屏字节增加约 4.4%，首屏 VM p50 增加约 15.7%。开启时可复用内容未变的宿主快照，插入和交换的 diff p50 分别由 0.763、1.223 ms 降到 0.250、0.224 ms；删除由 0.006 ms 增至 0.224 ms。小窗口 `FlatList` 的补丁字节和路径一致。实验构建总字节由 410241 增至 412779。
 
 微信开发者工具基础库 3.18.1 验证了千行场景的中间插入、移除和相邻交换，按原生 selector 查询的行位置核对结果。另用开启静态岛的临时页面验证从 62 增至 64 个直接宿主子节点时，已输入的文本保留且按钮点击只触发一次，清空重挂后恢复初始值。深树中的分段增删均产生 segment 写入，新增行的 `onLayout` 高度从未测量更新为 16.5 px。相同 fixture 的 Web 构建在开关前后四个文件逐字节一致。iOS/Android 真机上的交互延迟、绘制和驻留内存仍待测，因此该功能作为可选实验交付。
+
+### 按列表启用的 Node VM 配对结果（2026-12-05）
+
+同环境、同命令复跑 100 对样本，只有千行 `keyed-list` 场景的列表标记了 `keyedChildren`。带标记的列表在开关关闭时使用普通数组。未标记的 `large-tree` 对照首屏各为 553,604 B／1 路径，更新各为 56 B／1 路径。窗口化 `FlatList` 的首屏、插入和删除补丁也一致。标记列表插入从 289,581 B／501 路径降至 14,662 B／2 路径，删除从 555,013 B／1 路径降至 18,600 B／2 路径，首屏从 555,194 B 增至 579,534 B。原始报告为 `/tmp/rnw-scoped-keyed-paired.json`，源码 SHA-256 为 `ffa671583876b17bced014c66b27af02203139d7e47c776a6ab21fa5d2b26d10`。
+
+生成产物的 Node VM 集成测试在同一页面检查了标记列表与未标记列表的实际数据格式，以及普通和横向 `ScrollView` 的标记位置。微信开发者工具基础库 3.18.1 验证了两张列表的插删、标记列表移动与切换标记后的输入值和计数保留，以及清空后重挂时恢复初始状态。真机性能仍待测。

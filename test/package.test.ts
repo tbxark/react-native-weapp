@@ -249,10 +249,12 @@ test('packed CLI, public entries and declarations work in a physical copy outsid
     'dist/index.js',
     'dist/web.js',
     'dist/wx.js',
+    'dist/config.js',
     'dist/cli.js',
     'types/index.d.ts',
     'types/web.d.ts',
     'types/wx.d.ts',
+    'types/config.d.ts',
   ]) {
     assert.ok(files.has(path), `Missing packed entry: ${path}`);
   }
@@ -537,6 +539,7 @@ test('CLI builds the shared dashboard and a second page with incremental updates
   assert.deepEqual(JSON.parse(await readFile(join(output, 'app.json'), 'utf8')), {
     pages: ['pages/home/index', 'pages/details/index'],
     window: config.window,
+    lazyCodeLoading: 'requiredComponents',
   });
   assert.match(await readFile(join(output, 'templates/node.wxml'), 'utf8'), /<scroll-view[^>]+scroll-y=/);
 
@@ -1233,6 +1236,8 @@ test('generated styles use RN font and box defaults and map pointerEvents classe
   const wxss = await readFile(join(output, 'app.wxss'), 'utf8');
   assert.match(wxss, /font-size:\s*14px/);
   assert.match(wxss, /box-sizing:\s*border-box/);
+  assert.match(wxss, /\.rnw-view \{ display: flex; flex-direction: column; flex-shrink: 0;/);
+  assert.match(wxss, /\.rnw-scroll \{ display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1;/);
   assert.match(wxss, /\.rnw-pe-none view \{/);
   assert.match(wxss, /\.rnw-box-none view \{/);
   assert.match(wxss, /\.rnw-box-only view \{/);
@@ -1243,12 +1248,410 @@ test('generated styles use RN font and box defaults and map pointerEvents classe
   const none = getNode(page, 'none');
   const boxOnly = getNode(page, 'box-only');
   const auto = getNode(page, 'auto');
+  assert.match(boxNone.cls, /rnw-view/);
   assert.match(boxNone.cls, /rnw-box-none/);
   assert.match(boxNone.style, /pointer-events:none/);
+  assert.match(none.cls, /rnw-view/);
   assert.match(none.cls, /rnw-pe-none/);
   assert.match(none.style, /pointer-events:none/);
+  assert.match(boxOnly.cls, /rnw-view/);
   assert.match(boxOnly.cls, /rnw-box-only/);
   assert.match(boxOnly.style, /pointer-events:auto/);
-  assert.equal(auto.cls, '');
+  assert.equal(auto.cls, 'rnw-view');
+  assert.equal(auto.style, '');
   assert.doesNotMatch(auto.style, /pointer-events/);
+});
+
+test('hosts pruning reduces node.wxml and splits WeappMap/WeappVideo/WeappWebView', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-hosts-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(
+    join(cwd, 'MapPage.tsx'),
+    `import { View, Text } from 'react-native';
+     import { WeappMap } from 'react-native-weapp/wx';
+     export default function Page() {
+       return <View><Text>map</Text><WeappMap attributes={{ latitude: 31.2, longitude: 121.5 }} /></View>;
+     }`,
+  );
+  const fullConfig = join(cwd, 'weapp.full.config.mjs');
+  const autoConfig = join(cwd, 'weapp.auto.config.mjs');
+  const explicitConfig = join(cwd, 'weapp.explicit.config.mjs');
+  await writeFile(
+    fullConfig,
+    `export default { pages: { 'pages/index/index': './MapPage.tsx' }, outDir: 'dist-full' };`,
+  );
+  await writeFile(
+    autoConfig,
+    `export default { pages: { 'pages/index/index': './MapPage.tsx' }, hosts: 'auto', outDir: 'dist-auto' };`,
+  );
+  await writeFile(
+    explicitConfig,
+    `export default { pages: { 'pages/index/index': './MapPage.tsx' }, hosts: ['view', 'text'], outDir: 'dist-explicit' };`,
+  );
+  await run(process.execPath, [cli, fullConfig]);
+  const autoBuild = await run(process.execPath, [cli, autoConfig]);
+  assert.match(autoBuild.stderr, /hosts: auto retained \[.*map.*\], pruned \[.*video.*\]/);
+  await run(process.execPath, [cli, explicitConfig]);
+
+  const fullWxml = await readFile(join(cwd, 'dist-full/templates/node.wxml'), 'utf8');
+  const autoWxml = await readFile(join(cwd, 'dist-auto/templates/node.wxml'), 'utf8');
+  const explicitWxml = await readFile(join(cwd, 'dist-explicit/templates/node.wxml'), 'utf8');
+  assert.ok(
+    autoWxml.length < fullWxml.length * 0.6,
+    `expected pruned WXML (${autoWxml.length}) << full (${fullWxml.length})`,
+  );
+  assert.match(autoWxml, /<map /);
+  assert.doesNotMatch(autoWxml, /<video /);
+  assert.doesNotMatch(autoWxml, /<web-view /);
+  assert.ok(explicitWxml.length < autoWxml.length);
+  assert.doesNotMatch(explicitWxml, /<map /);
+  const autoWxss = await readFile(join(cwd, 'dist-auto/app.wxss'), 'utf8');
+  assert.match(autoWxss, /map \{ box-sizing: border-box; \}/);
+  assert.doesNotMatch(autoWxss, /video \{ box-sizing: border-box; \}/);
+});
+
+test('subpackages, independent subpackages, preloadRule, and remote fonts build cleanly', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-subpkg-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(join(cwd, 'src/normal'), { recursive: true });
+  await mkdir(join(cwd, 'src/indep'), { recursive: true });
+  await writeFile(join(cwd, 'src/normal/shared.ts'), `export const sharedMsg = 'normal-sub-shared';`);
+  await writeFile(
+    join(cwd, 'src/Main.tsx'),
+    `import { Text } from 'react-native';
+     import largeFont from './big.ttf';
+     export default function Main() { return <Text>{largeFont}</Text>; }`,
+  );
+  await writeFile(join(cwd, 'src/big.ttf'), 'FONT_BYTES'.repeat(30));
+  await writeFile(
+    join(cwd, 'src/normal/One.tsx'),
+    `import { Text } from 'react-native'; import { sharedMsg } from './shared'; export default () => <Text>{sharedMsg + ':1'}</Text>;`,
+  );
+  await writeFile(
+    join(cwd, 'src/normal/Two.tsx'),
+    `import { Text } from 'react-native'; import { sharedMsg } from './shared'; export default () => <Text>{sharedMsg + ':2'}</Text>;`,
+  );
+  await writeFile(
+    join(cwd, 'src/indep/Page.tsx'),
+    `import { View, Text } from 'react-native'; export default () => <View><Text>indep-page</Text></View>;`,
+  );
+  const configFile = join(cwd, 'weapp.config.mjs');
+  await writeFile(
+    configFile,
+    `export default {
+      pages: { 'pages/index/index': './src/Main.tsx' },
+      subpackages: [
+        { root: 'pkgA', name: 'packA', pages: { 'one/index': './src/normal/One.tsx', 'two/index': './src/normal/Two.tsx' } },
+        { root: 'pkgIndep', pages: { 'home/index': './src/indep/Page.tsx' }, independent: true },
+      ],
+      preloadRule: { 'pages/index/index': { network: 'wifi', packages: ['packA'] } },
+      fonts: { mode: 'remote', publicBaseUrl: 'https://cdn.example.com/fonts/', inlineThresholdBytes: 100 },
+    };`,
+  );
+  await run(process.execPath, [cli, configFile]);
+
+  const out = join(cwd, 'dist-weapp');
+  const appJson = JSON.parse(await readFile(join(out, 'app.json'), 'utf8'));
+  assert.deepEqual(appJson.pages, ['pages/index/index']);
+  assert.deepEqual(appJson.subpackages, [
+    { root: 'pkgA', name: 'packA', pages: ['one/index', 'two/index'] },
+    { root: 'pkgIndep', pages: ['home/index'], independent: true },
+  ]);
+  assert.deepEqual(appJson.preloadRule, { 'pages/index/index': { network: 'wifi', packages: ['packA'] } });
+
+  // Normal subpackage pages use root templates; independent subpackage is self-contained.
+  assert.match(await readFile(join(out, 'pkgA/one/index.wxml'), 'utf8'), /src="\/templates\/node\.wxml"/);
+  assert.match(
+    await readFile(join(out, 'pkgIndep/home/index.wxml'), 'utf8'),
+    /src="\/pkgIndep\/templates\/node\.wxml"/,
+  );
+  const indepTemplates = await readFile(join(out, 'pkgIndep/templates/node.wxml'), 'utf8');
+  assert.match(indepTemplates, /<template name="node0">/);
+  const indepJs = await readFile(join(out, 'pkgIndep/home/index.js'), 'utf8');
+  assert.match(indepJs, /indep-page/);
+  assert.doesNotMatch(indepJs, /\.\.\/\.\.\/chunks\//, 'independent subpackage must not require main chunks');
+  assert.ok((await readdir(join(out, 'pkgIndep/chunks'))).length > 0, 'independent subpackage owns its own chunks');
+
+  // Remote font emitted to dist-fonts and resolved to CDN URL in main JS without base64.
+  const mainJs = await readFile(join(out, 'pages/index/index.js'), 'utf8');
+  assert.match(mainJs, /https:\/\/cdn\.example\.com\/fonts\/[\da-f]+-big\.ttf/);
+  assert.doesNotMatch(mainJs, /data:font\/ttf;base64/);
+  const remoteFonts = JSON.parse(await readFile(join(cwd, 'dist-fonts/remote-fonts.json'), 'utf8'));
+  assert.equal(remoteFonts.length, 1);
+  assert.match(remoteFonts[0].url, /^https:\/\/cdn\.example\.com\/fonts\/[\da-f]+-big\.ttf$/);
+});
+
+test('nativeComponents, plugins, WeappCustomComponent, and flowPackages work while unwhitelisted Flow stays fail-closed', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'react-native-weapp-custom-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(join(cwd, 'wx-comp/meter'), { recursive: true });
+  await writeFile(join(cwd, 'wx-comp/meter/index.json'), '{"component":true}');
+  await writeFile(join(cwd, 'wx-comp/meter/index.wxml'), '<view>{{value}}</view>');
+  await writeFile(join(cwd, 'wx-comp/meter/index.js'), 'Component({ properties: { value: Number } });');
+  await mkdir(join(cwd, 'node_modules/flow-allowed'), { recursive: true });
+  await writeFile(join(cwd, 'node_modules/flow-allowed/package.json'), '{"name":"flow-allowed","main":"index.js"}');
+  await writeFile(
+    join(cwd, 'node_modules/flow-allowed/index.js'),
+    'import type { X } from "./types"; export const flowVal: number = (7: any);',
+  );
+  await writeFile(
+    join(cwd, 'node_modules/flow-allowed/extra.mjs'),
+    'declare export * from "./types"; export const flowCheck = (x: any): boolean %checks => Boolean(x);',
+  );
+  await mkdir(join(cwd, 'node_modules/flow-blocked'), { recursive: true });
+  await writeFile(join(cwd, 'node_modules/flow-blocked/package.json'), '{"name":"flow-blocked","main":"index.js"}');
+  await writeFile(
+    join(cwd, 'node_modules/flow-blocked/index.js'),
+    '// @flow\nimport type { Y } from "./types"; export const blocked = 1;',
+  );
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `import { View, Text, requireNativeComponent } from 'react-native';
+     import { WeappCustomComponent } from 'react-native-weapp/wx';
+     import { flowVal } from 'flow-allowed';
+     import { flowCheck } from 'flow-allowed/extra.mjs';
+     const Legacy = requireNativeComponent('LegacyNative');
+     export default function App() {
+       return (
+         <View>
+           <Text>{String(flowVal) + ':' + String(flowCheck(1))}</Text>
+           <Legacy testID="legacy" />
+           <WeappCustomComponent tag="my-meter" attributes={{ value: 88 }} events={{ change: () => {} }} />
+           <WeappCustomComponent tag="my-plugin-card" attributes={{ title: 'hi' }} />
+         </View>
+       );
+     }`,
+  );
+  const configFile = join(cwd, 'weapp.config.mjs');
+  await writeFile(
+    configFile,
+    `export default {
+      pages: { 'pages/index/index': './App.tsx' },
+      web: true,
+      flowPackages: ['flow-allowed'],
+      plugins: { myPlugin: { version: '1.0.0', provider: 'wx123456' } },
+      nativeComponents: {
+        meter: { tag: 'my-meter', path: './wx-comp/meter', props: ['value'], events: ['change'] },
+        card: { tag: 'my-plugin-card', path: 'plugin://myPlugin/card', props: ['title'] },
+      },
+    };`,
+  );
+  await run(process.execPath, [cli, configFile]);
+
+  const out = join(cwd, 'dist-weapp');
+  const appJson = JSON.parse(await readFile(join(out, 'app.json'), 'utf8'));
+  assert.deepEqual(appJson.plugins, { myPlugin: { version: '1.0.0', provider: 'wx123456' } });
+  const pageJson = JSON.parse(await readFile(join(out, 'pages/index/index.json'), 'utf8'));
+  assert.equal(pageJson.usingComponents['my-meter'], '/wx-components/my-meter/index');
+  assert.equal(pageJson.usingComponents['my-plugin-card'], 'plugin://myPlugin/card');
+  const segJson = JSON.parse(await readFile(join(out, 'components/rn-segment/index.json'), 'utf8'));
+  assert.equal(segJson.usingComponents['my-meter'], '/wx-components/my-meter/index');
+  const wxml = await readFile(join(out, 'templates/node.wxml'), 'utf8');
+  assert.match(wxml, /<my-meter wx:elif="\{\{node\.type === 'my-meter'\}\}"/);
+  assert.match(wxml, /value="\{\{node\.attributes\['value'\]\}\}"/);
+  assert.match(wxml, /bindchange="onWeappEvent"/);
+  assert.match(wxml, /<my-plugin-card wx:elif="\{\{node\.type === 'my-plugin-card'\}\}"/);
+  assert.equal(await readFile(join(out, 'wx-components/my-meter/index.wxml'), 'utf8'), '<view>{{value}}</view>');
+
+  const webJs = await readFile(join(cwd, 'dist-web/app.js'), 'utf8');
+  assert.match(webJs, /data-weapp-custom-component/);
+
+  // Verify unwhitelisted Flow dependency remains fail-closed.
+  await writeFile(
+    join(cwd, 'Blocked.tsx'),
+    `import { Text } from 'react-native'; import { blocked } from 'flow-blocked'; export default () => <Text>{blocked}</Text>;`,
+  );
+  const blockedConfig = join(cwd, 'weapp.blocked.config.mjs');
+  await writeFile(blockedConfig, `export default { pages: { 'pages/index/index': './Blocked.tsx' } };`);
+  await assert.rejects(run(process.execPath, [cli, blockedConfig]), /Flow is not supported/);
+});
+
+test('defineConfig and standalone ESM multi-entrypoint bundle work cleanly', async (t) => {
+  const { defineConfig } = await import('../src/config.js');
+  const sample = { pages: { 'pages/index/index': './App.tsx' } };
+  assert.equal(defineConfig(sample), sample);
+
+  const cwd = await mkdtemp(join(tmpdir(), 'rnweapp-bundle-pkg-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL('../scripts/bundle-package.ts', import.meta.url));
+  await run(process.execPath, ['--import', 'tsx', script, cwd]);
+  const distFiles = new Set(await readdir(join(cwd, 'dist')));
+  for (const name of ['index.js', 'wx.js', 'web.js', 'config.js', 'cli.js']) {
+    assert.ok(distFiles.has(name), `missing bundled entrypoint: ${name}`);
+  }
+  const bundledConfig = await import(join(cwd, 'dist/config.js'));
+  assert.equal(bundledConfig.defineConfig(sample), sample);
+});
+
+test('glass-easel capability probing uses spliceArrayDataOnPath and experimental skyline configures app.json safely', async (t) => {
+  const { createPage } = await import('../packages/runtime/src/runtime/page.js');
+  const { runDiscreteWork } = await import('../packages/runtime/src/runtime/renderer.js');
+
+  let setRows: any;
+  function ListScreen() {
+    const [rows, update] = useState([
+      { id: 'a', label: 'A' },
+      { id: 'b', label: 'B' },
+      { id: 'c', label: 'C' },
+      { id: 'd', label: 'D' },
+    ]);
+    setRows = update;
+    return createElement(
+      'view',
+      { testID: 'list' },
+      rows.map((item) => createElement('text', { key: item.id, testID: `item-${item.id}` }, item.label)),
+    );
+  }
+
+  const splices: any[] = [];
+  let applyCount = 0;
+  const patches: any[] = [];
+  const dataState: any = { tree: [] };
+  const glassPage: any = {
+    ...createPage(ListScreen),
+    spliceArrayDataOnPath(path: any[], index: number, delCount: number, inserts: any[]) {
+      splices.push({ path, index, delCount, inserts });
+      const target = path.reduce((acc, part) => acc[part], dataState);
+      target.splice(index, delCount, ...structuredClone(inserts));
+    },
+    applyDataUpdates() {
+      applyCount++;
+    },
+    setData(patch: Record<string, any>, cb?: () => void) {
+      patches.push(patch);
+      for (const [path, val] of Object.entries(patch)) {
+        if (path === 'tree') {
+          dataState.tree = structuredClone(val);
+        } else {
+          const parts = path.match(/\w+/g)!;
+          const last = parts.pop()!;
+          const parent = parts.reduce((acc, part) => acc[part], dataState);
+          parent[last] = structuredClone(val);
+        }
+      }
+      cb?.();
+    },
+    createSelectorQuery: () => ({ select: () => ({ boundingClientRect: () => ({}) }), exec: (cb: any) => cb([]) }),
+  };
+
+  glassPage.onLoad();
+  t.after(() => glassPage.onUnload());
+  assert.equal(patches.length, 1);
+
+  runDiscreteWork(() =>
+    setRows([
+      { id: 'a', label: 'A' },
+      { id: 'c', label: 'C2' },
+      { id: 'd', label: 'D' },
+    ]),
+  );
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(splices.length, 1);
+  assert.deepEqual(splices[0], { path: ['tree', 0, 'children'], index: 1, delCount: 1, inserts: [] });
+  assert.equal(applyCount, 1);
+  const delta = patches[1];
+  assert.equal(
+    Object.hasOwn(delta, 'tree[0].children'),
+    false,
+    'must splice rather than replace entire children array',
+  );
+  assert.equal(delta['tree[0].children[1].children[0].text'], 'C2');
+  assert.deepEqual(
+    dataState.tree[0].children.map((c: any) => c.children[0].text),
+    ['A', 'C2', 'D'],
+  );
+
+  // Verify groupUpdates + replaceDataOnPath atomic batching submits zero patch keys via setData.
+  const { applyDiffUpdates, diffTree } = await import('../packages/runtime/src/runtime/diff.js');
+  let groupCount = 0;
+  let emptySetDataCount = 0;
+  const batchedData = {
+    tree: [
+      {
+        id: 1,
+        children: [
+          { id: 2, text: 'a' },
+          { id: 3, text: 'b' },
+          { id: 4, text: 'c' },
+        ],
+      },
+    ],
+  };
+  const nextTree = [
+    {
+      id: 1,
+      children: [
+        { id: 2, text: 'a' },
+        { id: 4, text: 'c2' },
+      ],
+    },
+  ];
+  const splicesList: any[] = [];
+  const batchPatch = diffTree(batchedData.tree, nextTree, 'tree', splicesList);
+  const batchedHost = {
+    groupUpdates(fn: () => void) {
+      groupCount++;
+      fn();
+    },
+    spliceArrayDataOnPath(path: (string | number)[], idx: number, del: number, ins: any[]) {
+      const target = path.reduce((acc: any, k) => acc[k], batchedData);
+      target.splice(idx, del, ...structuredClone(ins));
+    },
+    replaceDataOnPath(path: (string | number)[], val: any) {
+      const target = path.slice(0, -1).reduce((acc: any, k) => acc[k], batchedData);
+      target[path[path.length - 1]] = structuredClone(val);
+    },
+    applyDataUpdates() {},
+    setData(p: Record<string, any>) {
+      if (Object.keys(p).length === 0) emptySetDataCount++;
+      else throw new Error('expected groupUpdates + replaceDataOnPath to avoid field setData');
+    },
+  };
+  applyDiffUpdates(batchedHost, splicesList, batchPatch);
+  assert.equal(groupCount, 1);
+  assert.equal(emptySetDataCount, 0);
+  assert.deepEqual(
+    batchedData.tree[0].children.map((n: any) => n.text),
+    ['a', 'c2'],
+  );
+
+  // Build test for experimental: { renderer: 'skyline' } gate + ProgressBarAndroid View fallback
+  const cwd = await mkdtemp(join(tmpdir(), 'rnweapp-skyline-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'package.json'), '{"name":"skyline-app","private":true}');
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `import { ProgressBarAndroid, View } from 'react-native';
+     export default function App() {
+       return <View><ProgressBarAndroid indeterminate={false} progress={0.5} color="#07c160" /></View>;
+     }`,
+  );
+  const cfg = join(cwd, 'weapp.skyline.config.mjs');
+  await writeFile(
+    cfg,
+    `export default {
+      pages: { 'pages/index/index': './App.tsx' },
+      experimental: { renderer: 'skyline' },
+    };`,
+  );
+  await run(process.execPath, [cli, cfg]);
+  const out = join(cwd, 'dist-weapp');
+  const appJson = JSON.parse(await readFile(join(out, 'app.json'), 'utf8'));
+  assert.equal(appJson.componentFramework, 'glass-easel');
+  assert.equal(appJson.renderer, 'skyline');
+  assert.deepEqual(appJson.rendererOptions, { skyline: { defaultDisplayBlock: true } });
+
+  const pageRunner = loadProject(out);
+  const loaded = pageRunner('pages/index/index', {});
+  const progressBarContainer = loaded.page.data.tree[0].children[0];
+  assert.equal(
+    progressBarContainer.type,
+    'view',
+    'Skyline ProgressBarAndroid renders view track instead of <progress>',
+  );
+  assert.equal(progressBarContainer.children[0].type, 'view');
+  assert.match(progressBarContainer.children[0].style, /width:50%/);
+  loaded.page.onUnload();
 });

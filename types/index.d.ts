@@ -21,8 +21,55 @@ export interface RenderOptimizationOptions {
   metrics?: boolean;
 }
 
+export interface SubpackageConfig {
+  root: string;
+  name?: string;
+  pages: Record<string, string>;
+  independent?: boolean;
+}
+
+export interface PreloadRuleConfig {
+  network?: 'all' | 'wifi';
+  packages: string[];
+}
+
+export interface FontConfig {
+  mode?: 'inline' | 'remote';
+  publicBaseUrl?: string;
+  inlineThresholdBytes?: number;
+  outDir?: string;
+}
+
+export interface NativeComponentConfig {
+  tag?: string;
+  path: string;
+  props?: string[];
+  events?: string[];
+}
+
+export interface PluginConfig {
+  version: string;
+  provider: string;
+}
+
+export interface ExperimentalOptions {
+  /** Override WeChat component framework ('exparser' by default; 'glass-easel' enables spliceArrayDataOnPath when supported). */
+  componentFramework?: 'exparser' | 'glass-easel';
+  /** Experimental renderer ('webview' by default; 'skyline' requires real device verification). */
+  renderer?: 'webview' | 'skyline';
+  /** Forwarded rendererOptions in app.json when experimental.renderer is configured. */
+  rendererOptions?: Record<string, unknown>;
+}
+
 export interface WeappBuildConfig {
   pages?: Record<string, string>;
+  subpackages?: SubpackageConfig[];
+  preloadRule?: Record<string, PreloadRuleConfig>;
+  hosts?: string[] | 'auto';
+  fonts?: FontConfig;
+  flowPackages?: string[];
+  nativeComponents?: Record<string, NativeComponentConfig>;
+  plugins?: Record<string, PluginConfig>;
   outDir?: string;
   projectName?: string;
   appid?: string;
@@ -54,6 +101,7 @@ export interface WeappBuildConfig {
   optimizeImages?: true | { quality?: number; format?: 'keep' | 'webp' };
   reactCompiler?: boolean;
   renderOptimization?: RenderOptimizationOptions;
+  experimental?: ExperimentalOptions;
 }
 
 export interface LayoutRectangle {
@@ -70,6 +118,13 @@ export interface ViewProps {
   nativeID?: string;
   pointerEvents?: 'none' | 'auto' | 'box-none' | 'box-only';
   onLayout?: (event: LayoutEvent) => void;
+  /** Render children in an isolated rn-segment Custom Component subtree to localize setData updates. */
+  isolate?: boolean;
+}
+
+interface KeyedChildrenProps {
+  /** Use keyed transfer for this list when enabled in the WeChat build. */
+  keyedChildren?: boolean;
 }
 
 export interface NativeEvent<T> {
@@ -108,7 +163,7 @@ export interface ScrollViewHandle {
   scrollToEnd(options?: { animated?: boolean }): void;
 }
 
-export interface ScrollViewProps extends ViewProps {
+export interface ScrollViewProps extends ViewProps, KeyedChildrenProps {
   contentContainerStyle?: StyleProp;
   horizontal?: boolean;
   scrollEnabled?: boolean;
@@ -126,7 +181,7 @@ export interface ScrollViewProps extends ViewProps {
   ref?: Ref<ScrollViewHandle>;
 }
 
-export function View(props: ViewProps): ReactElement;
+export function View(props: ViewProps & KeyedChildrenProps): ReactElement;
 export function Text(props: TextProps): ReactElement;
 export function Pressable(props: PressableProps): ReactElement;
 export function ScrollView(props: ScrollViewProps): ReactElement;

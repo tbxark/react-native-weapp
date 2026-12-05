@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { rolldown } from 'rolldown';
+import { rolldown, watch } from 'rolldown';
 import { bundleConfig, writeBundle } from './bundle.js';
 import { createReactCompilerPlugin } from './react-compiler.js';
 import { environmentDefines } from './constants.js';
@@ -14,7 +14,7 @@ function escapeHtml(value: any) {
   );
 }
 
-export async function writeWebProject({
+export async function prepareWebProject({
   project,
   staging,
   cwd,
@@ -33,10 +33,15 @@ export async function writeWebProject({
   routeData,
   manifest,
   optimizeImages,
+  fonts,
+  remoteFontsDir,
+  remoteFonts,
+  flowPackages,
+  nativeComponents = [],
   reactCompiler,
   excludePaths,
 }: any) {
-  await mkdir(project);
+  await mkdir(project, { recursive: true });
   const entryFile = join(staging, 'web-entry.js');
   const parts = pages.map(([route, entry]: any, index: any) => {
     const data = routeData?.get(route);
@@ -75,40 +80,89 @@ export async function writeWebProject({
     __RN_WEAPP_RPX_RATIO__: '2',
     __RN_WEAPP_METRICS__: 'false',
     __RN_WEAPP_KEYED_CHILDREN__: 'false',
+    __RN_WEAPP_EXPERIMENTAL_SKYLINE__: 'false',
+    __RN_WEAPP_CUSTOM_HOSTS__: JSON.stringify(
+      Object.fromEntries(
+        nativeComponents.map((comp: any) => [
+          comp.tag,
+          { ...(comp.props ? { props: comp.props } : {}), ...(comp.events ? { events: comp.events } : {}) },
+        ]),
+      ),
+    ),
   };
   const reactCompilerPlugin = reactCompiler ? createReactCompilerPlugin({ cwd, excludePaths }) : undefined;
-  const bundle = await rolldown(
-    bundleConfig({
-      cwd,
-      input: { app: entryFile },
-      project,
-      platform: 'browser',
-      assetPrefix: 'assets/',
-      constants,
-      alias,
-      exclude,
-      unknownDeep,
-      missingExports,
-      shimAliases,
-      usedShims,
-      stubbedModules,
-      manifest,
-      optimizeImages,
-      reactCompilerPlugin,
-    }),
-  );
-  await writeBundle(bundle, {
+  const inputOptions = bundleConfig({
+    cwd,
+    input: { app: entryFile },
+    project,
+    platform: 'browser',
+    assetPrefix: 'assets/',
+    constants,
+    alias,
+    exclude,
+    unknownDeep,
+    missingExports,
+    shimAliases,
+    usedShims,
+    stubbedModules,
+    manifest,
+    optimizeImages,
+    fonts,
+    remoteFontsDir,
+    remoteFonts,
+    flowPackages,
+    reactCompilerPlugin,
+  });
+  const outputOptions = {
     dir: project,
     entryFileNames: '[name].js',
     format: 'iife',
     minify: true,
     codeSplitting: false,
+  };
+  const finalize = async () => {
+    await Promise.all([
+      writeFile(
+        join(project, 'index.html'),
+        `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${escapeHtml(title)}</title><div id="root"></div><script src="app.js"></script>\n`,
+      ),
+      writeFile(join(project, generatedMarker), ''),
+    ]);
+  };
+  return { inputOptions, outputOptions, finalize };
+}
+
+export async function writeWebProject(options: any) {
+  const { inputOptions, outputOptions, finalize } = await prepareWebProject(options);
+  const bundle = await rolldown(inputOptions);
+  await writeBundle(bundle, outputOptions);
+  await finalize();
+}
+
+export function watchWebProject(
+  prepared: Awaited<ReturnType<typeof prepareWebProject>>,
+  onReady: () => Promise<void>,
+  onError: (error: any) => void,
+) {
+  const watcher = watch({ ...prepared.inputOptions, output: prepared.outputOptions });
+  let queue = Promise.resolve();
+  watcher.on('event', (event: any) => {
+    if (event.code === 'BUNDLE_END') {
+      queue = queue
+        .then(async () => {
+          await event.result?.close?.();
+          await prepared.finalize();
+          await onReady();
+        })
+        .catch(onError);
+    } else if (event.code === 'ERROR') {
+      onError(event.error);
+    }
   });
-  await Promise.all([
-    writeFile(
-      join(project, 'index.html'),
-      `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${escapeHtml(title)}</title><div id="root"></div><script src="app.js"></script>\n`,
-    ),
-    writeFile(join(project, generatedMarker), ''),
-  ]);
+  return {
+    async close() {
+      await watcher.close();
+      await queue;
+    },
+  };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { buildWeapp } from '../dist/build.js';
+import { keyedChildrenBuckets } from '../packages/host-spec/src/host.js';
 
 async function project(t?): Promise<any> {
   const cwd = await mkdtemp(join(tmpdir(), 'weapp-static-islands-'));
@@ -30,7 +31,7 @@ async function project(t?): Promise<any> {
   return cwd;
 }
 
-function executePage(output?, wx = {}): any {
+function executePage(output?, wx = {}, query = {}): any {
   const modules = new Map<any, any>();
   let definition;
   function load(path?): any {
@@ -74,12 +75,17 @@ function executePage(output?, wx = {}): any {
       callback?.();
     },
   };
-  page.onLoad();
+  page.onLoad(query);
   return page;
 }
 
+function hostChildren(node): any[] {
+  const children = node.children ?? [];
+  return node.childRows ? children.map(({ id }) => node.childRows[id % keyedChildrenBuckets][`n${id}`]) : children;
+}
+
 function nodes(node?): any {
-  return [node, ...(node.children ?? []).flatMap(nodes)];
+  return [node, ...hostChildren(node).flatMap(nodes)];
 }
 
 function tap(page?, testID?): any {
@@ -92,6 +98,75 @@ function tap(page?, testID?): any {
     detail: {},
   });
 }
+
+test('keyed children require a local marker and preserve live rows when the marker changes', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'weapp-keyed-children-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await copyFile(fileURLToPath(new URL('./fixtures/keyed-children.tsx', import.meta.url)), join(cwd, 'App.tsx'));
+  await mkdir(join(cwd, 'node_modules'));
+  await symlink(fileURLToPath(new URL('../', import.meta.url)), join(cwd, 'node_modules/react-native-weapp'), 'dir');
+  const build = (keyedChildren: boolean) =>
+    buildWeapp(
+      {
+        pages: { 'pages/index/index': './App.tsx' },
+        outDir: keyedChildren ? 'enabled' : 'disabled',
+        renderOptimization: { keyedChildren },
+      },
+      cwd,
+    );
+
+  const [enabled, disabled] = await Promise.all([build(true), build(false)]);
+  const find = (page, id: string) => page.data.tree.flatMap(nodes).find((node) => node.testID === id);
+  const baseline = executePage(disabled);
+  assert.equal(find(baseline, 'keyed-list').childRows, undefined);
+  baseline.onUnload();
+
+  const page = executePage(enabled);
+  const list = () => find(page, 'keyed-list');
+  const row = () => find(page, 'keyed-row-0');
+  const count = () => find(page, 'keyed-count').children[0].text;
+  const initialId = row().id;
+  assert.ok(list().childRows);
+  assert.equal(find(page, 'plain-list').childRows, undefined);
+  assert.equal(hostChildren(find(page, 'plain-list')).length, 64);
+  tap(page, 'keyed-increment');
+  assert.equal(count(), '1');
+  tap(page, 'insert');
+  assert.equal(hostChildren(list())[0].testID, 'keyed-row--1');
+  assert.equal(hostChildren(find(page, 'plain-list'))[0].testID, 'plain-row--1');
+  assert.equal(row().id, initialId);
+  assert.equal(count(), '1');
+  tap(page, 'remove');
+  assert.equal(find(page, 'keyed-row--1'), undefined);
+  assert.equal(hostChildren(list())[1].testID, 'keyed-row-1');
+  tap(page, 'toggle');
+  assert.equal(list().childRows, undefined);
+  tap(page, 'toggle');
+  assert.ok(list().childRows);
+  assert.equal(row().id, initialId);
+  assert.equal(count(), '1');
+  tap(page, 'shrink');
+  assert.ok(list().childRows);
+  assert.equal(hostChildren(list()).length, 63);
+  tap(page, 'clear');
+  assert.equal(list().childRows, undefined);
+  assert.equal(row(), undefined);
+  tap(page, 'restore');
+  assert.ok(list().childRows);
+  assert.notEqual(row().id, initialId);
+  assert.equal(count(), '0');
+  page.onUnload();
+
+  for (const scroll of ['vertical', 'horizontal']) {
+    const scrolled = executePage(enabled, {}, { scroll });
+    const scrollView = find(scrolled, 'keyed-list');
+    const content = scroll === 'horizontal' ? hostChildren(scrollView)[0] : scrollView;
+    assert.ok(content.childRows, `${scroll} should mark the host that owns the rows`);
+    assert.equal(hostChildren(content).length, 64);
+    assert.equal(find(scrolled, 'plain-list').childRows, undefined);
+    scrolled.onUnload();
+  }
+});
 
 test('opt-in build emits WXML islands and preserves dynamic fallback and event flow', async (t) => {
   for (const reactCompiler of [false, true])
@@ -267,7 +342,7 @@ test('failed optimized builds preserve the previous complete output', async (t) 
   assert.ok(page.data.tree.flatMap(nodes).some((node) => node.shape));
 });
 
-test('tree-shaken shapes are reported conservatively and retained in WXML', async (t) => {
+test('tree-shaken shapes are pruned from emitted WXML', async (t) => {
   const cwd = await project(t);
   await writeFile(
     join(cwd, 'App.tsx'),
@@ -285,9 +360,9 @@ test('tree-shaken shapes are reported conservatively and retained in WXML', asyn
   const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
   const { stderr } = await promisify(execFile)(process.execPath, [cli, config]);
   assert.match(stderr, /2 candidates, 2 templates/);
-  assert.match(stderr, /1 templates absent from emitted JS literals \(estimate; retained\)/);
+  assert.match(stderr, /1 templates absent from emitted JS literals \(pruned\)/);
   const template = await readFile(join(cwd, 'dist-weapp/templates/node.wxml'), 'utf8');
-  assert.equal([...template.matchAll(/<template name="s[0-9a-f]+"/g)].length, 2);
+  assert.equal([...template.matchAll(/<template name="s[0-9a-f]+"/g)].length, 1);
   const page = executePage(join(cwd, 'dist-weapp'));
   t.after(() => page.onUnload());
   assert.equal(page.data.tree[0].slots[2].text, 'used');

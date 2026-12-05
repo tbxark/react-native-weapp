@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement, Fragment } from 'react';
+import { runInNewContext } from 'node:vm';
 import { Animated, Easing } from '../packages/components/src/components/animated.js';
+import { createPage } from '../packages/runtime/src/runtime/page.js';
 import { mount } from '../packages/runtime/src/runtime/renderer.js';
+import { animWxsSource } from '../packages/cli/src/build/template.js';
 
 function timers(t?): any {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
@@ -534,4 +537,149 @@ test('loop resets nested animations before each iteration by default', (t) => {
     animation.reset();
     assert.equal(value.getValue(), 3);
   }
+});
+
+test('JS animations pause when app moves to background and resume without skipping elapsed time', (t) => {
+  const clock = timers(t);
+  const previousWx = globalThis.wx;
+  const showListeners = new Set<() => void>();
+  const hideListeners = new Set<() => void>();
+  globalThis.wx = {
+    onAppShow: (fn: () => void) => showListeners.add(fn),
+    offAppShow: (fn: () => void) => showListeners.delete(fn),
+    onAppHide: (fn: () => void) => hideListeners.add(fn),
+    offAppHide: (fn: () => void) => hideListeners.delete(fn),
+  };
+  t.after(() => {
+    if (previousWx === undefined) delete globalThis.wx;
+    else globalThis.wx = previousWx;
+  });
+
+  const value = new Animated.Value(0);
+  const updates: number[] = [];
+  value.addListener(({ value: current }) => updates.push(current));
+  let finished: boolean | undefined;
+  Animated.timing(value, { toValue: 100, duration: 160, easing: Easing.linear }).start((result) => {
+    finished = result.finished;
+  });
+
+  advance(clock, 64);
+  const valueAtPause = value.getValue();
+  const countAtPause = updates.length;
+  assert.ok(valueAtPause > 0 && valueAtPause < 100);
+
+  for (const fn of hideListeners) fn();
+  advance(clock, 500);
+  assert.equal(updates.length, countAtPause, 'no animation frames run while backgrounded');
+  assert.equal(value.getValue(), valueAtPause);
+  assert.equal(finished, undefined);
+
+  for (const fn of showListeners) fn();
+  clock.tick(16);
+  assert.ok(value.getValue() < 100, 'resuming does not jump straight to completion');
+  advance(clock, 200);
+  assert.equal(value.getValue(), 100);
+  assert.equal(finished, true);
+  assert.equal(showListeners.size, 0, 'AppState listeners detach once no animations are active');
+  assert.equal(hideListeners.size, 0);
+});
+
+test('WXS view-layer driver executes native-driver animations with zero intermediate setData calls', async (t) => {
+  const clock = timers(t);
+  const previousWx = globalThis.wx;
+  globalThis.wx = { onAppShow() {}, offAppShow() {}, onAppHide() {}, offAppHide() {} };
+  t.after(() => {
+    if (previousWx === undefined) delete globalThis.wx;
+    else globalThis.wx = previousWx;
+  });
+
+  const value = new Animated.Value(0);
+  let completion: any;
+  function Screen() {
+    return createElement(Animated.View, {
+      testID: 'wxs-box',
+      style: {
+        backgroundColor: '#112233',
+        opacity: value,
+        transform: [{ translateX: value.interpolate({ inputRange: [0, 1], outputRange: [0, 80] }) }],
+      },
+    });
+  }
+  const writes: any[] = [];
+  const page = {
+    ...createPage(Screen),
+    data: { tree: [] },
+    setData(patch: any, cb?: any) {
+      writes.push(patch);
+      cb?.();
+    },
+  };
+  page.onLoad();
+  t.after(() => page.onUnload());
+  const mountWrites = writes.length;
+
+  Animated.timing(value, { toValue: 1, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }).start(
+    (result) => {
+      completion = result;
+    },
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(writes.length, mountWrites + 1, 'starting native-driver animation emits only 1 setData');
+  const startPatch = writes.at(-1);
+  const animDesc = Object.values(startPatch).find((v: any) => v && typeof v === 'object' && v.kind === 'timing') as any;
+  assert.ok(animDesc, 'setData patch includes WXS anim descriptor');
+  assert.equal(animDesc.easing.name, 'quad');
+  assert.equal(animDesc.easing.mode, 'out');
+  const styleUpdates = Object.entries(startPatch).filter(([k]) => k.endsWith('.style'));
+  for (const [, css] of styleUpdates) {
+    assert.doesNotMatch(String(css), /opacity|translateX/, 'animated keys stripped from node.style during WXS run');
+  }
+
+  // Advance timers: ZERO JS ticks or setData calls occur while WXS runs on view thread.
+  advance(clock, 160);
+  await Promise.resolve();
+  assert.equal(writes.length, mountWrites + 1, 'no intermediate frame setData calls');
+
+  // Execute the generated anim.wxs in a mock WXS environment to drive frames and emit onWeappAnimEnd.
+  const wxsExports: any = {};
+  const wxsModule = { exports: wxsExports };
+  let nowMs = 0;
+  const rafQueue: any[] = [];
+  const stylesSet: any[] = [];
+  const endCalls: any[] = [];
+  const instanceState: any = {};
+  const mockInstance = {
+    getState: () => instanceState,
+    setStyle: (style: any) => stylesSet.push(style),
+  };
+  const mockOwner = {
+    requestAnimationFrame: (cb: any) => rafQueue.push(cb),
+    callMethod: (name: string, detail: any) => endCalls.push([name, detail]),
+  };
+  runInNewContext(animWxsSource(), {
+    module: wxsModule,
+    exports: wxsExports,
+    getDate: () => ({ getTime: () => nowMs }),
+    Math,
+  });
+  wxsModule.exports.onAnim(animDesc, null, mockOwner, mockInstance);
+  assert.equal(stylesSet[0].opacity, 0);
+  assert.equal(stylesSet[0].transform, 'translateX(0px)');
+  nowMs = 100;
+  rafQueue.shift()();
+  assert.equal(stylesSet.at(-1).opacity, 0.75);
+  assert.equal(stylesSet.at(-1).transform, 'translateX(60px)');
+  nowMs = 200;
+  rafQueue.shift()();
+  assert.equal(stylesSet.at(-1).opacity, 1);
+  assert.equal(stylesSet.at(-1).transform, 'translateX(80px)');
+  assert.equal(endCalls.length, 1);
+  assert.equal(endCalls[0][0], 'onWeappAnimEnd');
+
+  page.onWeappAnimEnd(endCalls[0][1]);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(completion, { finished: true });
+  assert.equal(value.getValue(), 1);
 });

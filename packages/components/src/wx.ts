@@ -14,7 +14,11 @@ import type {
   SubscribeMessageResult,
   UpdateManager,
   WeappButtonProps,
+  WeappCustomComponentProps,
+  WeappMapProps,
   WeappNativeProps,
+  WeappVideoProps,
+  WeappWebViewProps,
 } from '../types/wx.js';
 
 function wxApi() {
@@ -279,19 +283,10 @@ function nativeAttribute(value: any, ancestors: Set<object>): any {
   }
 }
 
-export function WeappNative({
-  type,
-  attributes = {},
-  events = {},
-  style,
-  testID,
-  nativeID,
-  pointerEvents,
-  onLayout,
-  children,
-}: WeappNativeProps) {
-  if (type !== 'map' && type !== 'video' && type !== 'web-view')
-    throw new TypeError('WeappNative type must be map, video, or web-view.');
+function renderNativeHost(
+  type: 'map' | 'video' | 'web-view',
+  { attributes = {}, events = {}, style, testID, nativeID, pointerEvents, onLayout, children }: any,
+) {
   if (children != null) throw new TypeError('WeappNative hosts do not support children.');
   if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes))
     throw new TypeError('WeappNative attributes must be an object.');
@@ -326,3 +321,86 @@ export function WeappNative({
     events: handlers,
   });
 }
+
+export function WeappMap(props: WeappMapProps) {
+  return renderNativeHost('map', props);
+}
+
+export function WeappVideo(props: WeappVideoProps) {
+  return renderNativeHost('video', props);
+}
+
+export function WeappWebView(props: WeappWebViewProps) {
+  return renderNativeHost('web-view', props);
+}
+
+export function WeappNative({ type, ...rest }: WeappNativeProps) {
+  if (type !== 'map' && type !== 'video' && type !== 'web-view')
+    throw new TypeError('WeappNative type must be map, video, or web-view.');
+  return renderNativeHost(type, rest);
+}
+
+const declaredCustomHosts: Record<string, { props?: string[]; events?: string[] }> =
+  typeof __RN_WEAPP_CUSTOM_HOSTS__ !== 'undefined' && __RN_WEAPP_CUSTOM_HOSTS__ ? __RN_WEAPP_CUSTOM_HOSTS__ : {};
+
+export function WeappCustomComponent({
+  tag,
+  attributes = {},
+  events = {},
+  style,
+  testID,
+  nativeID,
+  pointerEvents,
+  onLayout,
+  children,
+}: WeappCustomComponentProps) {
+  if (typeof tag !== 'string' || !/^[a-z][a-z0-9-]*$/.test(tag)) {
+    throw new TypeError('WeappCustomComponent tag must be a lowercase custom tag name.');
+  }
+  if (children != null) {
+    throw new TypeError('WeappCustomComponent is a leaf component and does not support children.');
+  }
+  const spec = declaredCustomHosts[tag];
+  if (!spec) {
+    throw new TypeError(`Unregistered WeChat custom component "${tag}". Declare it under nativeComponents in config.`);
+  }
+  if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) {
+    throw new TypeError('WeappCustomComponent attributes must be an object.');
+  }
+  if (!events || typeof events !== 'object' || Array.isArray(events)) {
+    throw new TypeError('WeappCustomComponent events must be an object.');
+  }
+  const values: Record<string, any> = {};
+  for (const [name, value] of Object.entries(attributes)) {
+    if (spec.props && !spec.props.includes(name)) {
+      throw new TypeError(`Unsupported ${tag} attribute: ${name}.`);
+    }
+    if (value !== undefined) values[name] = nativeAttribute(value, new Set());
+  }
+  const handlers: Record<string, (event: any) => void> = {};
+  for (const [name, callback] of Object.entries(events)) {
+    if (spec.events && !spec.events.includes(name)) {
+      throw new TypeError(`Unsupported ${tag} event: ${name}.`);
+    }
+    if (callback === undefined) continue;
+    if (typeof callback !== 'function') {
+      throw new TypeError(`WeappCustomComponent ${tag} event ${name} must be a function.`);
+    }
+    handlers[name] = (event: any) => callback(nativeEvent(event));
+  }
+  return createElement(tag as any, {
+    style: toMiniStyle(style),
+    testID: testID ?? nativeID,
+    pointerEvents,
+    onLayout,
+    attributes: values,
+    events: handlers,
+  });
+}
+
+export {
+  createSharedContext,
+  SubNavigator,
+  useSubNavigation,
+  useSubRoute,
+} from '@react-native-weapp/runtime/router/shared';

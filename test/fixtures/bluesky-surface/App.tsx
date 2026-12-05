@@ -25,7 +25,8 @@ export default function App() {
     paste: () => debugSurface.Clipboard.getStringAsync(),
     location: () => deviceSurface.Location.getForegroundPermissionsAsync(),
     geocode: () => deviceSurface.Location.reverseGeocodeAsync({ latitude: 0, longitude: 0 }),
-    permissionHook: () => deviceSurface.createPermissionHook({}),
+    permissionHook: () =>
+      typeof deviceSurface.createPermissionHook({ getMethod: async () => ({}), requestMethod: async () => ({}) }),
     picker: () => pickerSurface.launchCameraAsync(cameraOptions),
     notifications: () => notificationSurface.Notifications.requestPermissionsAsync(),
     badgeGet: () => notificationSurface.getBadgeCountAsync(),

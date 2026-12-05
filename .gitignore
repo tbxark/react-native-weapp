@@ -168,6 +168,7 @@ dist
 /.grok/
 /.zcode/
 /.commandcode/
+/code_review/
 
 /dist-weapp-verify/
 /dist-weapp-static-islands/
@@ -184,3 +185,4 @@ dist
 /examples/expo-integration/dist-weapp/
 /examples/expo-integration/dist-web/
 /.qoder
+/code_review

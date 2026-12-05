@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
-import { buildWeapp } from '../dist/build.js';
+import { buildWeapp, watchWeapp } from '../dist/build.js';
 import { stubModuleCode } from '../packages/cli/src/build/stub.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
@@ -337,7 +337,12 @@ test('private API declarations are explicit, validated and preserved in app.json
   await run(process.execPath, [cli, configFile]);
   const output = join(cwd, 'dist-weapp/app.json');
   const original = JSON.parse(await readFile(output, 'utf8'));
-  assert.deepEqual(original, { pages: ['pages/index/index'], window: {}, ...declarations });
+  assert.deepEqual(original, {
+    pages: ['pages/index/index'],
+    window: {},
+    lazyCodeLoading: 'requiredComponents',
+    ...declarations,
+  });
   for (const requiredPrivateInfos of [null, 'getLocation', [42], ['']]) {
     await assert.rejects(buildWeapp({ ...base, requiredPrivateInfos }, cwd), /requiredPrivateInfos must be/);
   }
@@ -875,4 +880,81 @@ test('image optimization resolves sharp independently for each project', async (
       assert.equal(await readFile(join(assets, filename), 'utf8'), marker);
     }
   }
+});
+
+test('build resolves tsconfig paths, react-native entrypoints, and explicit dynamic app.config.ts', async (t) => {
+  const { cwd } = await fixture(
+    t,
+    {
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { baseUrl: '.', paths: { '@/*': ['src/*'] } },
+      }),
+      'app.config.ts': `export default { name: 'DynamicTS', version: '2.0.0' };`,
+      'src/label.ts': `export const label = 'from-tsconfig';`,
+      'node_modules/rn-entry-pkg/package.json': JSON.stringify({
+        name: 'rn-entry-pkg',
+        main: './browser.js',
+        module: './browser.js',
+        'react-native': './native.js',
+        exports: {
+          '.': {
+            'react-native': './native.js',
+            default: './browser.js',
+          },
+        },
+      }),
+      'node_modules/rn-entry-pkg/browser.js': `export const flavor = 'browser-wrong';`,
+      'node_modules/rn-entry-pkg/native.js': `export const flavor = 'rn-correct';`,
+      'App.tsx': `
+        import { Text } from 'react-native';
+        import Constants from 'expo-constants';
+        import { label } from '@/label';
+        import { flavor } from 'rn-entry-pkg';
+        export default function App() {
+          return <Text>{label + ':' + flavor + ':' + Constants.expoConfig?.name}</Text>;
+        }
+      `,
+    },
+    { pages: { 'pages/index/index': './App.tsx' }, expoConfig: './app.config.ts' },
+  );
+  await buildWeapp({ pages: { 'pages/index/index': './App.tsx' }, expoConfig: './app.config.ts' }, cwd);
+  const code = await readFile(join(cwd, 'dist-weapp/pages/index/index.js'), 'utf8');
+  assert.match(code, /from-tsconfig/);
+  assert.match(code, /rn-correct/);
+  assert.match(code, /DynamicTS/);
+  assert.doesNotMatch(code, /browser-wrong/);
+});
+
+test('watchWeapp incrementally updates changed outputs without replacing unchanged files', async (t) => {
+  const { cwd } = await fixture(
+    t,
+    {
+      'App.tsx': `import { Text } from 'react-native'; export default function App() { return <Text>v1</Text>; }`,
+    },
+    { pages: { 'pages/index/index': './App.tsx' } },
+  );
+  let builds = 0;
+  let resolveSecond!: () => void;
+  const secondBuild = new Promise<void>((resolve) => {
+    resolveSecond = resolve;
+  });
+  const handle = await watchWeapp({ pages: { 'pages/index/index': './App.tsx' } }, cwd, {
+    onBuild() {
+      builds++;
+      if (builds === 2) resolveSecond();
+    },
+  });
+  t.after(() => handle.close());
+  const output = handle.output;
+  assert.match(await readFile(join(output, 'pages/index/index.js'), 'utf8'), /v1/);
+  const wxmlStatBefore = await fs.stat(join(output, 'templates/node.wxml'));
+  await new Promise((r) => setTimeout(r, 30));
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `import { Text } from 'react-native'; export default function App() { return <Text>v2</Text>; }`,
+  );
+  await secondBuild;
+  assert.match(await readFile(join(output, 'pages/index/index.js'), 'utf8'), /v2/);
+  const wxmlStatAfter = await fs.stat(join(output, 'templates/node.wxml'));
+  assert.equal(wxmlStatAfter.mtimeMs, wxmlStatBefore.mtimeMs, 'unchanged templates keep their mtime in watch mode');
 });

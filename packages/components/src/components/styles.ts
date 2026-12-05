@@ -12,7 +12,23 @@ const unitless = new Set([
 const edges = ['Top', 'Right', 'Bottom', 'Left'];
 const unit = typeof __RN_WEAPP_UNIT__ === 'undefined' ? 'px' : __RN_WEAPP_UNIT__;
 const ratio = typeof __RN_WEAPP_RPX_RATIO__ === 'undefined' ? 2 : __RN_WEAPP_RPX_RATIO__;
+const STYLE_CACHE_LIMIT = 512;
 const styleCache = new Map<string, { entries: [string, unknown][]; css: string }>();
+const sheetObjects = new WeakSet<object>();
+const sheetPlainCache = new WeakMap<object, string>();
+const sheetDefaultsCache = new WeakMap<object, WeakMap<object, string>>();
+const isDev = typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production';
+
+function freezeDev(value: any, seen = new WeakSet<object>()) {
+  if (!isDev || !value || typeof value !== 'object' || seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) freezeDev(item, seen);
+  } else {
+    for (const item of Object.values(value)) freezeDev(item, seen);
+  }
+  Object.freeze(value);
+}
 
 function length(value: any) {
   return unit === 'px' ? `${value}px` : `${+(value * ratio).toFixed(3)}rpx`;
@@ -26,7 +42,18 @@ function flatten(style: any): any {
 const absoluteFill = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 };
 
 export const StyleSheet = {
-  create: (styles: any) => styles,
+  create: (styles: any) => {
+    if (styles && typeof styles === 'object' && !Array.isArray(styles)) {
+      for (const entry of Object.values(styles)) {
+        if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+          sheetObjects.add(entry);
+          freezeDev(entry);
+        }
+      }
+      if (isDev) Object.freeze(styles);
+    }
+    return styles;
+  },
   flatten,
   compose: (first: any, second: any) => (first && second ? [first, second] : first || second),
   absoluteFill,
@@ -140,24 +167,39 @@ function transformValue(value: any) {
     .join(' ');
 }
 
-export function toMiniStyle(style: any, defaults: any = {}) {
+export function toMiniStyle(style: any, defaults?: any) {
+  if (style == null && defaults == null) return '';
+  const isSheet = style != null && typeof style === 'object' && !Array.isArray(style) && sheetObjects.has(style);
+  if (isSheet) {
+    if (defaults === undefined) {
+      const hit = sheetPlainCache.get(style);
+      if (hit !== undefined) return hit;
+    } else if (defaults && typeof defaults === 'object') {
+      const hit = sheetDefaultsCache.get(style)?.get(defaults);
+      if (hit !== undefined) return hit;
+    }
+  }
   const values = flatten(style);
-  const input = { ...defaults, ...values };
+  const input = defaults ? { ...defaults, ...values } : { ...values };
   if (typeof values?.flex === 'number' && values.flex > 0 && values.flexShrink === undefined) {
     delete input.flexShrink;
+  } else if (defaults === undefined && values?.flex === 0 && values.flexShrink === undefined) {
+    input.flexShrink = 0;
   }
 
   // Nested values remain mutable, so only scalar snapshots can reuse CSS.
-  const entries = Object.entries(input);
-  const cacheKey = entries.every(
-    ([, value]) =>
-      value == null ||
-      typeof value === 'string' ||
-      typeof value === 'boolean' ||
-      (typeof value === 'number' && Number.isFinite(value)),
-  )
-    ? JSON.stringify(entries)
-    : undefined;
+  const entries = isSheet ? [] : Object.entries(input);
+  const cacheKey =
+    !isSheet &&
+    entries.every(
+      ([, value]) =>
+        value == null ||
+        typeof value === 'string' ||
+        typeof value === 'boolean' ||
+        (typeof value === 'number' && Number.isFinite(value)),
+    )
+      ? JSON.stringify(entries)
+      : undefined;
   if (cacheKey !== undefined) {
     const cached = styleCache.get(cacheKey);
     if (
@@ -165,8 +207,11 @@ export function toMiniStyle(style: any, defaults: any = {}) {
       entries.every(
         ([name, value], index) => name === cached.entries[index][0] && Object.is(value, cached.entries[index][1]),
       )
-    )
+    ) {
+      styleCache.delete(cacheKey);
+      styleCache.set(cacheKey, cached);
       return cached.css;
+    }
   }
 
   for (const property of ['margin', 'padding']) {
@@ -274,8 +319,20 @@ export function toMiniStyle(style: any, defaults: any = {}) {
       return `${property}:${cssValue}`;
     })
     .join(';');
+  if (isSheet) {
+    if (defaults === undefined) {
+      sheetPlainCache.set(style, css);
+    } else if (defaults && typeof defaults === 'object') {
+      let nestedMap = sheetDefaultsCache.get(style);
+      if (!nestedMap) {
+        nestedMap = new WeakMap();
+        sheetDefaultsCache.set(style, nestedMap);
+      }
+      nestedMap.set(defaults, css);
+    }
+  }
   if (cacheKey !== undefined) {
-    if (styleCache.size >= 64) styleCache.delete(styleCache.keys().next().value!);
+    if (styleCache.size >= STYLE_CACHE_LIMIT) styleCache.delete(styleCache.keys().next().value!);
     styleCache.set(cacheKey, { entries, css });
   }
   return css;

@@ -13,7 +13,7 @@ import { renderToHTML } from '../src/web.js';
 
 test('every host attribute and event is generated at every WXML depth', () => {
   const wxml = templatesSource();
-  for (const [name, { attributes = [], events = [] }] of Object.entries(hosts)) {
+  for (const [name, { attributes = [], events = [], optionalEvents = [] }] of Object.entries(hosts)) {
     const elements = [...wxml.matchAll(new RegExp(`<${name}\\s[^>]*>`, 'g'))];
     assert.equal(elements.length, templateDepth, name);
     for (const [element] of elements) {
@@ -28,6 +28,11 @@ test('every host attribute and event is generated at every WXML depth', () => {
       for (const event of events) {
         assert.ok(element.includes(` bind${event}="onWeappEvent"`), `${name}.${event}`);
         assert.ok(element.includes(' data-node-id="{{node.id}}"'), `${name} event target`);
+      }
+      for (const event of optionalEvents) {
+        if (event === 'touchmove') {
+          assert.ok(element.includes(` bindtouchmove="{{node.watchMove ? 'onWeappEvent' : ''}}"`), `${name}.${event}`);
+        }
       }
     }
   }
@@ -54,6 +59,32 @@ test('the Web tag mapping explicitly covers every host and renders its mapped el
     const html = renderToHTML([{ id: 1, type: name, attributes: {}, children: [] }]);
     assert.match(html, new RegExp(`^<${tags.get(name)}(?:\\s|>)`), name);
   }
+  const webSource = readFileSync(path, 'utf8');
+  // Verify every host-specific attribute category and event dispatch path is handled in packages/web.
+  for (const expectedCase of [
+    "node.type === 'image'",
+    "node.type === 'input'",
+    "node.type === 'textarea'",
+    "node.type === 'switch'",
+    "node.type === 'picker'",
+    "node.type === 'button'",
+    "node.type === 'camera'",
+    "node.type === 'map' || node.type === 'web-view'",
+    "node.type === 'video'",
+    "node.type === 'progress'",
+    "node.type === 'scroll-view'",
+  ]) {
+    assert.ok(webSource.includes(expectedCase), `Missing Web describe branch: ${expectedCase}`);
+  }
+  const imageHtml = renderToHTML([
+    { id: 2, type: 'image', attributes: { src: '/a.png', mode: 'aspectFit', 'lazy-load': true }, children: [] },
+  ]);
+  assert.match(imageHtml, /object-fit:contain/);
+  assert.match(imageHtml, /loading="lazy"/);
+  const scrollHtml = renderToHTML([
+    { id: 3, type: 'scroll-view', attributes: { 'scroll-x': true, 'scroll-y': false }, children: [] },
+  ]);
+  assert.match(scrollHtml, /overflow-x:auto;overflow-y:hidden/);
 });
 
 test('all runtime value exports have public declarations', () => {

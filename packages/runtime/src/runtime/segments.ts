@@ -1,4 +1,4 @@
-import { diffTree } from './diff.js';
+import { applyDiffUpdates, type DataSplice, diffTree, supportsArraySplice } from './diff.js';
 import { emitMetric, metricBytes, metricObserver, metricTime } from './metrics.js';
 
 export const registry = new Map();
@@ -13,6 +13,13 @@ function measureItems(holder: any, owner: any, instance: any, items: any, curren
         ...(item.parent != null && item.parentOwner === owner ? [item.parent] : []),
       ]),
     ),
+  ];
+  const crossParents = [
+    ...new Map(
+      items
+        .filter((item: any) => item.parent != null && item.parentOwner !== owner)
+        .map((item: any) => [item.parent, item.parentOwner]),
+    ).entries(),
   ];
   let reports: any;
   let sequence: any;
@@ -46,6 +53,23 @@ function measureItems(holder: any, owner: any, instance: any, items: any, curren
   try {
     const query = instance.createSelectorQuery();
     for (const id of selectorIds) query.select(`.rn-l${id}`).boundingClientRect();
+    const canCrossQuery = crossParents.length > 0 && typeof query.in === 'function';
+    const crossIds: any[] = [];
+    if (canCrossQuery) {
+      for (const [parentId, parentOwner] of crossParents) {
+        const parentInstance = parentOwner === 0 ? holder.page : registry.get(parentOwner)?.instance;
+        const parentQuery =
+          parentOwner === 0
+            ? holder.page?.createSelectorQuery?.()
+            : parentInstance && typeof query.in === 'function'
+              ? (holder.page?.createSelectorQuery?.()?.in?.(parentInstance) ?? parentInstance.createSelectorQuery?.())
+              : undefined;
+        if (parentQuery) {
+          crossIds.push([parentId, parentQuery]);
+          parentQuery.select(`.rn-l${parentId}`).boundingClientRect();
+        }
+      }
+    }
     reports = measureReports.get(holder);
     if (!reports) {
       reports = { sequence: 0, items: new Map() };
@@ -59,7 +83,7 @@ function measureItems(holder: any, owner: any, instance: any, items: any, curren
       report.active++;
       registered.push([item.id, report]);
     }
-    query.exec((results: any) =>
+    const finishResults = (results: any, crossRects: Map<any, any>) =>
       complete(() => {
         if (!current() || !Array.isArray(results)) return;
         const rects = new Map(selectorIds.map((id: any, index: any) => [id, results[index]]));
@@ -82,11 +106,29 @@ function measureItems(holder: any, owner: any, instance: any, items: any, curren
             continue;
           report.latest = sequence;
           // Missing parent rectangles intentionally fall back to viewport coordinates.
-          const parentRect = item.parent != null && item.parentOwner === owner ? rects.get(item.parent) : undefined;
+          const parentRect =
+            item.parent != null
+              ? item.parentOwner === owner
+                ? rects.get(item.parent)
+                : crossRects.get(item.parent)
+              : undefined;
           holder.layout.report(item.id, rect, parentRect);
         }
-      }),
-    );
+      });
+    query.exec((results: any) => {
+      if (!crossIds.length || !Array.isArray(results) || !current()) {
+        finishResults(results, new Map());
+        return;
+      }
+      const crossRects = new Map<any, any>();
+      let remaining = crossIds.length;
+      for (const [parentId, parentQuery] of crossIds) {
+        parentQuery.exec((parentResults: any) => {
+          if (Array.isArray(parentResults) && parentResults[0]) crossRects.set(parentId, parentResults[0]);
+          if (--remaining === 0) finishResults(results, crossRects);
+        });
+      }
+    });
   } catch (error: any) {
     // A synchronous query failure must not release a later query started by a callback.
     try {
@@ -243,13 +285,23 @@ export function publish(holder: any, segments: any, owned: any): any {
       const latest = entry.latest;
       const observer = metricObserver();
       const started = observer ? metricTime() : 0;
-      const patch = diffTree(shown, latest, 'tree');
+      const splices: DataSplice[] | undefined = supportsArraySplice(instance) ? [] : undefined;
+      const patch = diffTree(shown, latest, 'tree', splices);
       if (observer) emitMetric(observer, { kind: 'diff', scope: 'segment', durationMs: metricTime() - started });
       const paths = Object.keys(patch).length;
-      if (paths) {
-        if (observer) emitMetric(observer, { kind: 'setData', scope: 'segment', paths, bytes: metricBytes(patch) });
+      const spliceCount = splices?.length ?? 0;
+      if (paths || spliceCount) {
+        if (observer)
+          emitMetric(observer, {
+            kind: 'setData',
+            scope: 'segment',
+            paths: paths + spliceCount,
+            bytes: metricBytes(patch) + (spliceCount ? metricBytes(splices) : 0),
+          });
         const measurement = segmentMeasurement(holder, id, attachment);
-        instance.setData(patch, () => measureSegmentAndPage(entry, holder, id, instance, attachment, measurement));
+        applyDiffUpdates(instance, splices ?? [], patch, () =>
+          measureSegmentAndPage(entry, holder, id, instance, attachment, measurement),
+        );
       }
       if (entry.shown === shown && isCurrentSegment(entry, holder, id, instance, attachment)) entry.shown = latest;
     }
@@ -291,6 +343,14 @@ export function createSegmentComponent(): any {
       onWeappEvent(this: any, event: any) {
         const entry = registry.get(this.properties.segment);
         return entry?.mount?.dispatch(event.currentTarget.dataset.nodeId, event);
+      },
+      onWeappAnimEnd(this: any, detail: any) {
+        const entry = registry.get(this.properties.segment);
+        try {
+          return entry?.mount?.page?.weappRoot?.animEnd?.(detail);
+        } finally {
+          entry?.mount?.flush?.();
+        }
       },
     },
   };

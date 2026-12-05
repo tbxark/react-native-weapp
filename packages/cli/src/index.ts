@@ -1,1 +1,1 @@
-export { buildWeapp } from './build.js';
+export { buildWeapp, watchWeapp } from './build.js';

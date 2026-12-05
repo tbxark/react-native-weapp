@@ -720,6 +720,9 @@ test('keyed children comparison preserves fixture order and reduces large list p
   }
   const windowed = report.scenarios.on.list;
   assert.deepEqual(windowed.optimized.insert.page, windowed.baseline.insert.page);
+  const unmarked = report.scenarios.on['large-tree'];
+  assert.deepEqual(unmarked.optimized.initial.page, unmarked.baseline.initial.page);
+  assert.deepEqual(unmarked.optimized.update.page, unmarked.baseline.update.page);
 });
 
 test('react compiler comparison runs paired generated workloads without static islands', async () => {

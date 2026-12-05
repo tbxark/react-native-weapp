@@ -1,8 +1,22 @@
-import { useEffect, useRef, useState, createElement } from 'react';
+import { useLayoutEffect, useRef, useState, createElement } from 'react';
+import { AppState } from '../apis/apis.js';
 import { Image, ScrollView, Text, View } from './primitives.js';
 
 const numberSource = /-?\d*\.?\d+(?:e[-+]?\d+)?/i;
 const numberPattern = () => new RegExp(numberSource, 'gi');
+const animUnit = typeof __RN_WEAPP_UNIT__ === 'undefined' ? 'px' : __RN_WEAPP_UNIT__;
+const animRatio = typeof __RN_WEAPP_RPX_RATIO__ === 'undefined' ? 2 : __RN_WEAPP_RPX_RATIO__;
+let nextNativeAnimId = 1;
+
+function tagEasing(fn: any, desc: any) {
+  fn.__rnwEasing = desc;
+  return fn;
+}
+
+function canUseWxsDriver() {
+  if (typeof __RN_WEAPP_WEB__ !== 'undefined' && __RN_WEAPP_WEB__) return false;
+  return typeof wx !== 'undefined';
+}
 
 function cubicBezier(x1: any, y1: any, x2: any, y2: any) {
   const sample = (a: any, b: any, t: any) => ((1 - 3 * b + 3 * a) * t + (3 * b - 6 * a)) * t * t + 3 * a * t;
@@ -29,27 +43,36 @@ function bounceOut(t: any) {
 }
 
 export const Easing = {
-  linear: (t: any) => t,
-  ease: cubicBezier(0.42, 0, 1, 1),
-  quad: (t: any) => t * t,
-  cubic: (t: any) => t * t * t,
-  poly: (n: any) => (t: any) => t ** n,
-  sin: (t: any) => 1 - Math.cos((t * Math.PI) / 2),
-  circle: (t: any) => 1 - Math.sqrt(1 - t * t),
-  exp: (t: any) => (t === 1 ? 1 : 1 - 2 ** (-10 * t)),
-  elastic:
-    (bounciness: any = 1) =>
-    (t: any) =>
-      t === 0 || t === 1 ? t : -(2 ** (10 * (t - 1)) * Math.cos(((t - 1 - 0.075 / bounciness) * (2 * Math.PI)) / 0.3)),
-  back:
-    (s: any = 1.70158) =>
-    (t: any) =>
-      t * t * ((s + 1) * t - s),
-  bounce: bounceOut,
-  bezier: cubicBezier,
-  in: (easing: any) => easing,
-  out: (easing: any) => (t: any) => 1 - easing(1 - t),
-  inOut: (easing: any) => (t: any) => (t < 0.5 ? easing(t * 2) / 2 : 1 - easing((1 - t) * 2) / 2),
+  linear: tagEasing((t: any) => t, { name: 'linear' }),
+  ease: tagEasing(cubicBezier(0.42, 0, 1, 1), { name: 'ease' }),
+  quad: tagEasing((t: any) => t * t, { name: 'quad' }),
+  cubic: tagEasing((t: any) => t * t * t, { name: 'cubic' }),
+  poly: (n: any) => tagEasing((t: any) => t ** n, { name: 'poly', n }),
+  sin: tagEasing((t: any) => 1 - Math.cos((t * Math.PI) / 2), { name: 'sin' }),
+  circle: tagEasing((t: any) => 1 - Math.sqrt(1 - t * t), { name: 'circle' }),
+  exp: tagEasing((t: any) => (t === 1 ? 1 : 1 - 2 ** (-10 * t)), { name: 'exp' }),
+  elastic: (bounciness: any = 1) =>
+    tagEasing(
+      (t: any) =>
+        t === 0 || t === 1
+          ? t
+          : -(2 ** (10 * (t - 1)) * Math.cos(((t - 1 - 0.075 / bounciness) * (2 * Math.PI)) / 0.3)),
+      { name: 'elastic', bounciness },
+    ),
+  back: (s: any = 1.70158) => tagEasing((t: any) => t * t * ((s + 1) * t - s), { name: 'back', s }),
+  bounce: tagEasing(bounceOut, { name: 'bounce' }),
+  bezier: (x1: any, y1: any, x2: any, y2: any) =>
+    tagEasing(cubicBezier(x1, y1, x2, y2), { name: 'bezier', x1, y1, x2, y2 }),
+  in: (easing: any) =>
+    easing?.__rnwEasing ? tagEasing((t: any) => easing(t), { ...easing.__rnwEasing, mode: 'in' }) : easing,
+  out: (easing: any) => {
+    const fn = (t: any) => 1 - easing(1 - t);
+    return easing?.__rnwEasing ? tagEasing(fn, { ...easing.__rnwEasing, mode: 'out' }) : fn;
+  },
+  inOut: (easing: any) => {
+    const fn = (t: any) => (t < 0.5 ? easing(t * 2) / 2 : 1 - easing((1 - t) * 2) / 2);
+    return easing?.__rnwEasing ? tagEasing(fn, { ...easing.__rnwEasing, mode: 'inOut' }) : fn;
+  },
   step0: (t: any) => (t >= 1 ? 1 : 0),
   step1: (t: any) => (t > 0 ? 1 : 0),
 };
@@ -105,21 +128,50 @@ export class AnimatedValue extends AnimatedNode {
   declare initialValue: any;
   declare notify: any;
   declare offset: any;
+  declare nativeBindings: Set<any>;
+  declare nativeAnim: any;
+  declare externalListeners: number;
   constructor(initial: any) {
     super();
     this.initialValue = initial;
     this.baseValue = initial;
     this.offset = 0;
     this.animation = undefined;
+    this.nativeBindings = new Set();
+    this.nativeAnim = undefined;
+    this.externalListeners = 0;
+  }
+  addListener(callback: any) {
+    this.externalListeners++;
+    return super.addListener(callback);
+  }
+  removeListener(id: any) {
+    if (this.listeners.has(String(id))) this.externalListeners = Math.max(0, this.externalListeners - 1);
+    super.removeListener(id);
+  }
+  removeAllListeners() {
+    this.externalListeners = 0;
+    super.removeAllListeners();
+  }
+  addNativeBinding(binding: any) {
+    this.nativeBindings.add(binding);
+    return () => {
+      this.nativeBindings.delete(binding);
+    };
+  }
+  notifyNativeBindings() {
+    for (const binding of [...this.nativeBindings]) binding();
   }
   setValue(value: any) {
     this.baseValue = value;
     this.animation?.finish(false);
     this.notify();
+    this.notifyNativeBindings();
   }
   updateBaseValue(value: any) {
     this.baseValue = value;
     this.notify();
+    this.notifyNativeBindings();
   }
   getValue() {
     return this.baseValue + this.offset;
@@ -135,6 +187,9 @@ export class AnimatedValue extends AnimatedNode {
     this.offset = 0;
   }
   stopAnimation(callback: any) {
+    if (this.nativeAnim) {
+      this.baseValue = this.nativeAnim.sampleAt(Date.now());
+    }
     this.animation?.finish(false);
     callback?.(this.getValue());
   }
@@ -146,9 +201,48 @@ export class AnimatedValue extends AnimatedNode {
 
 const frames = new Set<any>();
 let timer: any;
+let paused = false;
+let pausedAt: number | undefined;
+let pausedOffset = 0;
+let appStateSubscription: { remove(): void } | undefined;
+
+function syncAppStateSubscription() {
+  if (frames.size > 0 && !appStateSubscription) {
+    paused = AppState.currentState === 'background';
+    pausedAt = paused ? Date.now() : undefined;
+    pausedOffset = 0;
+    appStateSubscription = AppState.addEventListener('change', (state: any) => {
+      if (state === 'background') {
+        if (!paused) {
+          paused = true;
+          pausedAt = Date.now();
+          if (timer !== undefined) {
+            clearTimeout(timer);
+            timer = undefined;
+          }
+        }
+      } else if (state === 'active' && paused) {
+        paused = false;
+        if (pausedAt !== undefined) {
+          pausedOffset += Math.max(0, Date.now() - pausedAt);
+          pausedAt = undefined;
+        }
+        requestFrame();
+      }
+    });
+  } else if (!frames.size && appStateSubscription) {
+    appStateSubscription.remove();
+    appStateSubscription = undefined;
+    paused = false;
+    pausedAt = undefined;
+    pausedOffset = 0;
+  }
+}
+
 function tick() {
   timer = undefined;
-  const now = Date.now();
+  if (paused) return;
+  const now = Date.now() - pausedOffset;
   try {
     for (const frame of [...frames]) frame(now);
   } finally {
@@ -157,12 +251,38 @@ function tick() {
 }
 
 function requestFrame() {
-  if (frames.size && timer === undefined) timer = setTimeout(tick, 16);
+  syncAppStateSubscription();
+  if (!paused && frames.size && timer === undefined) timer = setTimeout(tick, 16);
 }
 
-function valueAnimation(value: any, createStep: any) {
+function valueAnimation(value: any, createStep: any, wxsSpec?: any) {
   return composite(
     (run: any) => {
+      if (wxsSpec && canUseWxsDriver() && value.nativeBindings.size > 0 && value.externalListeners === 0) {
+        const nativeRun = {
+          id: nextNativeAnimId++,
+          run,
+          from: value.baseValue,
+          startTime: Date.now(),
+          ...wxsSpec.descriptor(value.baseValue),
+          sampleAt: wxsSpec.sampleAt(value.baseValue, Date.now()),
+        };
+        const previous = value.animation;
+        value.animation = run;
+        value.nativeAnim = nativeRun;
+        run.dispose = () => {
+          if (value.animation === run) value.animation = undefined;
+          if (value.nativeAnim === nativeRun) {
+            value.nativeAnim = undefined;
+            value.notifyNativeBindings();
+          }
+        };
+        previous?.finish(false);
+        if (run.active) {
+          value.notifyNativeBindings();
+        }
+        return;
+      }
       const step = createStep();
       const frame = (now: any) => {
         if (run.active && step(now)) run.finish(true);
@@ -174,6 +294,7 @@ function valueAnimation(value: any, createStep: any) {
           clearTimeout(timer);
           timer = undefined;
         }
+        syncAppStateSubscription();
       };
       const previous = value.animation;
       value.animation = run;
@@ -306,19 +427,45 @@ export class AnimatedValueXY {
   }
 }
 
-function timing(value: any, { toValue, duration = 500, easing = Easing.inOut(Easing.ease), delay = 0 }: any) {
-  return valueAnimation(value, () => {
-    let startTime: any;
-    const from = value.baseValue;
-    return (now: any) => {
-      startTime ??= now;
-      const elapsed = now - startTime - delay;
-      if (elapsed < 0) return false;
-      const progress = duration <= 0 ? 1 : Math.min(1, elapsed / duration);
-      value.updateBaseValue(from + (toValue - from) * easing(progress));
-      return progress >= 1;
-    };
-  });
+function timing(
+  value: any,
+  { toValue, duration = 500, easing = Easing.inOut(Easing.ease), delay = 0, useNativeDriver = false }: any,
+) {
+  const wxsSpec =
+    useNativeDriver && easing?.__rnwEasing
+      ? {
+          descriptor: (from: number) => ({
+            kind: 'timing',
+            from,
+            toValue,
+            duration,
+            delay,
+            easing: easing.__rnwEasing,
+          }),
+          sampleAt: (from: number, startTime: number) => (now: number) => {
+            const elapsed = now - startTime - delay;
+            if (elapsed <= 0) return from;
+            const progress = duration <= 0 ? 1 : Math.min(1, elapsed / duration);
+            return from + (toValue - from) * easing(progress);
+          },
+        }
+      : undefined;
+  return valueAnimation(
+    value,
+    () => {
+      let startTime: any;
+      const from = value.baseValue;
+      return (now: any) => {
+        startTime ??= now;
+        const elapsed = now - startTime - delay;
+        if (elapsed < 0) return false;
+        const progress = duration <= 0 ? 1 : Math.min(1, elapsed / duration);
+        value.updateBaseValue(from + (toValue - from) * easing(progress));
+        return progress >= 1;
+      };
+    },
+    wxsSpec,
+  );
 }
 
 function origamiStiffness(value: any) {
@@ -357,49 +504,96 @@ function spring(value: any, config: any) {
   const { stiffness, damping, mass } = springConstants(config);
   const restDisplacement = config.restDisplacementThreshold ?? 0.001;
   const restSpeed = config.restSpeedThreshold ?? 0.001;
-  return valueAnimation(value, () => {
-    let lastTime: any;
-    let startTime: any;
-    let position = value.baseValue;
-    const startPosition = position;
-    let velocity = config.velocity ?? 0;
-    return (now: any) => {
-      startTime ??= now;
-      if (now - startTime < (config.delay ?? 0)) return false;
-      lastTime ??= now;
-      let dt = Math.min(0.064, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
-      const steps = Math.max(1, Math.ceil(dt / 0.008));
-      dt /= steps;
-      for (let index = 0; index < steps; index++) {
-        const force = -stiffness * (position - config.toValue) - damping * velocity;
-        velocity += (force / mass) * dt;
-        position += velocity * dt;
+  const wxsSpec = config.useNativeDriver
+    ? {
+        descriptor: (from: number) => ({
+          kind: 'spring',
+          from,
+          toValue: config.toValue,
+          delay: config.delay ?? 0,
+          spring: {
+            stiffness,
+            damping,
+            mass,
+            velocity: config.velocity ?? 0,
+            overshootClamping: Boolean(config.overshootClamping),
+            restDisplacementThreshold: restDisplacement,
+            restSpeedThreshold: restSpeed,
+          },
+        }),
+        sampleAt: (from: number, startTime: number) => (now: number) => {
+          const elapsed = now - startTime - (config.delay ?? 0);
+          if (elapsed <= 0) return from;
+          return from;
+        },
       }
-      if (config.overshootClamping) {
-        const forward = config.toValue >= startPosition;
-        if ((forward && position > config.toValue) || (!forward && position < config.toValue)) {
-          position = config.toValue;
-          velocity = 0;
+    : undefined;
+  return valueAnimation(
+    value,
+    () => {
+      let lastTime: any;
+      let startTime: any;
+      let position = value.baseValue;
+      const startPosition = position;
+      let velocity = config.velocity ?? 0;
+      return (now: any) => {
+        startTime ??= now;
+        if (now - startTime < (config.delay ?? 0)) return false;
+        lastTime ??= now;
+        let dt = Math.min(0.064, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+        const steps = Math.max(1, Math.ceil(dt / 0.008));
+        dt /= steps;
+        for (let index = 0; index < steps; index++) {
+          const force = -stiffness * (position - config.toValue) - damping * velocity;
+          velocity += (force / mass) * dt;
+          position += velocity * dt;
         }
-      }
-      value.updateBaseValue(position);
-      return Math.abs(position - config.toValue) <= restDisplacement && Math.abs(velocity) <= restSpeed;
-    };
-  });
+        if (config.overshootClamping) {
+          const forward = config.toValue >= startPosition;
+          if ((forward && position > config.toValue) || (!forward && position < config.toValue)) {
+            position = config.toValue;
+            velocity = 0;
+          }
+        }
+        value.updateBaseValue(position);
+        return Math.abs(position - config.toValue) <= restDisplacement && Math.abs(velocity) <= restSpeed;
+      };
+    },
+    wxsSpec,
+  );
 }
 
-function decay(value: any, { velocity, deceleration = 0.998 }: any) {
-  return valueAnimation(value, () => {
-    let startTime: any;
-    const from = value.baseValue;
-    return (now: any) => {
-      startTime ??= now;
-      const elapsed = now - startTime;
-      value.updateBaseValue(from + (velocity * (1 - deceleration ** elapsed)) / (1 - deceleration));
-      return Math.abs(velocity * deceleration ** elapsed) < 0.1;
-    };
-  });
+function decay(value: any, { velocity, deceleration = 0.998, useNativeDriver = false }: any) {
+  const wxsSpec = useNativeDriver
+    ? {
+        descriptor: (from: number) => ({
+          kind: 'decay',
+          from,
+          toValue: from,
+          delay: 0,
+          decay: { velocity, deceleration },
+        }),
+        sampleAt: (from: number, startTime: number) => (now: number) => {
+          const elapsed = Math.max(0, now - startTime);
+          return from + (velocity * (1 - deceleration ** elapsed)) / (1 - deceleration);
+        },
+      }
+    : undefined;
+  return valueAnimation(
+    value,
+    () => {
+      let startTime: any;
+      const from = value.baseValue;
+      return (now: any) => {
+        startTime ??= now;
+        const elapsed = now - startTime;
+        value.updateBaseValue(from + (velocity * (1 - deceleration ** elapsed)) / (1 - deceleration));
+        return Math.abs(velocity * deceleration ** elapsed) < 0.1;
+      };
+    },
+    wxsSpec,
+  );
 }
 
 function composite(execute: any, reset?: any) {
@@ -557,12 +751,94 @@ function flattenStyle(style: any): any {
   return style || undefined;
 }
 
+function extractWxsBinding(flatStyle: any) {
+  if (!flatStyle || typeof flatStyle !== 'object') return null;
+  let driver: AnimatedValue | undefined;
+  const bindings: any[] = [];
+  const registerInput = (node: any) => {
+    if (node instanceof AnimatedValue) {
+      if (driver && driver !== node) return null;
+      driver = node;
+      return { offset: node.offset };
+    }
+    if (
+      node instanceof AnimatedInterpolation &&
+      node.parent instanceof AnimatedValue &&
+      node.config.outputRange.every((item: any) => typeof item === 'number')
+    ) {
+      if (driver && driver !== node.parent) return null;
+      driver = node.parent;
+      return {
+        offset: node.parent.offset,
+        inputRange: node.config.inputRange,
+        outputRange: node.config.outputRange,
+        extrapolateLeft: node.config.extrapolateLeft ?? node.config.extrapolate ?? 'extend',
+        extrapolateRight: node.config.extrapolateRight ?? node.config.extrapolate ?? 'extend',
+      };
+    }
+    return null;
+  };
+
+  let unsupported = false;
+  for (const [key, value] of Object.entries(flatStyle)) {
+    if (key === 'opacity' && value instanceof AnimatedNode) {
+      const info = registerInput(value);
+      if (!info) {
+        unsupported = true;
+        break;
+      }
+      bindings.push({ prop: 'opacity', ...info });
+    } else if (key === 'transform' && Array.isArray(value)) {
+      for (const entry of value) {
+        if (!entry || typeof entry !== 'object') continue;
+        for (const [fn, amount] of Object.entries(entry)) {
+          if (amount instanceof AnimatedNode) {
+            const info = registerInput(amount);
+            if (!info) {
+              unsupported = true;
+              break;
+            }
+            const needsLength = /^(translate|perspective)/.test(fn);
+            bindings.push({
+              prop: 'transform',
+              fn,
+              unit: needsLength ? animUnit : '',
+              ratio: needsLength && animUnit === 'rpx' ? animRatio : 1,
+              ...info,
+            });
+          } else {
+            unsupported = true;
+            break;
+          }
+        }
+        if (unsupported) break;
+      }
+    } else {
+      const check = new Set();
+      collectNodes(value, check);
+      if (check.size > 0) {
+        unsupported = true;
+        break;
+      }
+    }
+  }
+  if (unsupported || !driver || !bindings.length) return null;
+  return { driver, bindings };
+}
+
 function createAnimatedComponent(Component: any) {
+  const wxsHostSupported = Component === View || Component === Text || Component === Image || Component === ScrollView;
   return function AnimatedComponent(props: any) {
     const [, bump] = useState(0);
+    const flat = flattenStyle(props.style);
+    const wxs = wxsHostSupported && canUseWxsDriver() ? extractWxsBinding(flat) : null;
     const nodes = new Set();
     collectNodes(props.style, nodes);
-    useEffect(() => {
+    useLayoutEffect(() => {
+      if (wxs) {
+        const detachNative = wxs.driver.addNativeBinding(() => bump((value: any) => value + 1));
+        return () => detachNative();
+      }
       const subscriptions = [...nodes].map((node: any) => [
         node,
         node.addListener(() => bump((value: any) => value + 1)),
@@ -571,8 +847,50 @@ function createAnimatedComponent(Component: any) {
         for (const [node, id] of subscriptions) node.removeListener(id);
       };
     });
-    const style = resolveAnimated(flattenStyle(props.style));
-    return createElement(Component, { ...props, style });
+    const nativeAnim = wxs?.driver.nativeAnim;
+    let resolvedInput = flat;
+    let animProp: any;
+    let onAnimEnd: any;
+    if (wxs && nativeAnim) {
+      // Omit WXS-driven properties from static node.style so concurrent parent
+      // setData commits cannot overwrite instance.setStyle() in the view layer.
+      const stripped: Record<string, any> = {};
+      for (const [k, v] of Object.entries(flat ?? {})) {
+        if (k === 'opacity' && wxs.bindings.some((b) => b.prop === 'opacity')) continue;
+        if (k === 'transform' && wxs.bindings.some((b) => b.prop === 'transform')) continue;
+        stripped[k] = v;
+      }
+      resolvedInput = stripped;
+      animProp = {
+        id: nativeAnim.id,
+        kind: nativeAnim.kind,
+        from: nativeAnim.from,
+        toValue: nativeAnim.toValue,
+        duration: nativeAnim.duration,
+        delay: nativeAnim.delay,
+        easing: nativeAnim.easing,
+        spring: nativeAnim.spring,
+        decay: nativeAnim.decay,
+        bindings: wxs.bindings,
+      };
+      onAnimEnd = (detail: any) => {
+        const current = wxs.driver.nativeAnim;
+        if (!current || current.id !== detail?.id) return;
+        wxs.driver.baseValue = detail.value;
+        wxs.driver.nativeAnim = undefined;
+        current.run.finish(true);
+        wxs.driver.notifyNativeBindings();
+      };
+    } else if (wxsHostSupported && canUseWxsDriver()) {
+      animProp = null;
+    }
+    const style = resolveAnimated(resolvedInput);
+    return createElement(Component, {
+      ...props,
+      style,
+      ...(animProp !== undefined && { anim: animProp }),
+      ...(onAnimEnd && { onAnimEnd }),
+    });
   };
 }
 

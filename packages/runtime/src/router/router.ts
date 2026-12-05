@@ -292,26 +292,60 @@ function tabTarget(page: any) {
   return (manifest.tabs ?? []).includes(page);
 }
 
-function switchToTab(w: any, resolved: any) {
-  // The unique params object is also this request's identity. A delayed failure
-  // must not delete a newer request or parameters already consumed by a page.
+const tabQueues = new Map<string, { active: boolean; next?: { w: any; resolved: any } }>();
+
+function dispatchTabSwitch(w: any, resolved: any, queue: { active: boolean; next?: { w: any; resolved: any } }) {
+  // Serialize switchTab per target tab so overlapping calls cannot misassociate
+  // pending params when WeChat delivers a zero-argument Page.onShow().
+  queue.active = true;
   const request = { ...resolved.params, ...resolved.restParams };
   pendingParams[resolved.page] = request;
   const clearRequest = () => {
     if (pendingParams[resolved.page] === request) delete pendingParams[resolved.page];
   };
+  let settled = false;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    queue.active = false;
+    const next = queue.next;
+    queue.next = undefined;
+    if (next) dispatchTabSwitch(next.w, next.resolved, queue);
+    else if (!queue.active) tabQueues.delete(resolved.page);
+  };
   try {
     w.switchTab({
       url: `/${resolved.page}`,
+      success() {
+        finish();
+      },
       fail: (error: any) => {
         clearRequest();
         failure(error);
+        finish();
+      },
+      complete() {
+        finish();
       },
     });
   } catch (error: any) {
     clearRequest();
+    finish();
     throw error;
   }
+}
+
+function switchToTab(w: any, resolved: any) {
+  let queue = tabQueues.get(resolved.page);
+  if (!queue) {
+    queue = { active: false };
+    tabQueues.set(resolved.page, queue);
+  }
+  if (queue.active) {
+    queue.next = { w, resolved };
+    return;
+  }
+  dispatchTabSwitch(w, resolved, queue);
 }
 
 function goTo(href: any, mode: any) {

@@ -181,7 +181,9 @@ test(
       const manifest = JSON.parse(await readFile(join(cwd, 'source.json'), 'utf8'));
       const original = join(cwd, 'unadapted.config.mjs');
       await writeFile(original, 'export default { pages: { "pages/index/index": "./App.tsx" } };');
-      await assert.rejects(run(process.execPath, [cli, original]), /Could not resolve/);
+      if (manifest.unregisteredSpecifiers.length) {
+        await assert.rejects(run(process.execPath, [cli, original]), /Could not resolve/);
+      }
       for (const module of manifest.unregisteredSpecifiers) {
         await writeFile(
           join(cwd, 'unresolved.tsx'),
@@ -256,7 +258,7 @@ test(
         await app.click('picker', '{"canceled":true,"assets":null}');
         for (const [id, code] of [
           ['geocode', 'ERR_LOCATION_UNAVAILABLE'],
-          ['permissionHook', 'RNW_CORPUS_ADAPTER_UNAVAILABLE'],
+          ['permissionHook', '"function"'],
           ['notifications', 'ERR_NOTIFICATIONS_UNAVAILABLE'],
           ['badgeGet', 'ERR_NOTIFICATIONS_UNAVAILABLE'],
           ['badgeSet', 'ERR_NOTIFICATIONS_UNAVAILABLE'],
@@ -335,7 +337,7 @@ test(
               ['location', 'ERR_LOCATION_UNAVAILABLE'],
               ['picker', 'ERR_IMAGE_PICKER_UNAVAILABLE'],
               ['available', 'false'],
-              ['permissionHook', 'RNW_CORPUS_ADAPTER_UNAVAILABLE'],
+              ['permissionHook', '"function"'],
               ['notifications', 'ERR_NOTIFICATIONS_UNAVAILABLE'],
               ['badgeGet', 'ERR_NOTIFICATIONS_UNAVAILABLE'],
               ['badgeSet', 'ERR_NOTIFICATIONS_UNAVAILABLE'],

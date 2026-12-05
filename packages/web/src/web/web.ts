@@ -28,7 +28,7 @@ const objectFit: Record<string, string> = {
 const voidTags = new Set(['img', 'input']);
 const pressTypes = new Set(['tap', 'longpress', 'touchstart', 'touchend', 'touchcancel']);
 const stylesheet =
-  'div,span,img,input,textarea,button,progress{box-sizing:border-box}html,body,#root{height:100%;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px}button{font:inherit}button[data-weapp-open-type]::after{display:block;content:"微信能力仅在小程序中可用";font-size:12px;font-weight:normal}input,textarea{font:inherit;margin:0}.rnw-pe-none,.rnw-pe-none *{pointer-events:none!important}.rnw-box-none *{pointer-events:auto}.rnw-box-only *{pointer-events:none!important}@keyframes rn-weapp-spin{to{transform:rotate(360deg)}}span{display:inline}';
+  'div,span,img,input,textarea,button,progress{box-sizing:border-box}html,body,#root{height:100%;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px}button{font:inherit}button[data-weapp-open-type]::after{display:block;content:"微信能力仅在小程序中可用";font-size:12px;font-weight:normal}input,textarea{font:inherit;margin:0}.rnw-view{display:flex;flex-direction:column;flex-shrink:0;min-height:0;min-width:0;position:relative}.rnw-scroll{display:flex;flex-direction:column;flex-grow:1;flex-shrink:1;min-height:0;min-width:0;position:relative}.rnw-pe-none,.rnw-pe-none *{pointer-events:none!important}.rnw-box-none *{pointer-events:auto}.rnw-box-only *{pointer-events:none!important}@keyframes rn-weapp-spin{to{transform:rotate(360deg)}}span{display:inline}';
 
 function escapeText(value: any) {
   return String(value).replace(
@@ -125,6 +125,10 @@ function describe(node: any, assetBase: any) {
     const x = Boolean(attributes['scroll-x']);
     const y = Boolean(attributes['scroll-y']);
     style = css(style, `overflow-x:${x ? 'auto' : 'hidden'};overflow-y:${y ? 'auto' : 'hidden'}`);
+  } else if (!Object.prototype.hasOwnProperty.call(tags, node.type)) {
+    attrs.role = 'note';
+    attrs['data-weapp-custom-component'] = node.type;
+    content = `微信自定义组件 ${node.type} 在 Web 预览不可用`;
   }
   return { tag, attrs, style, content };
 }

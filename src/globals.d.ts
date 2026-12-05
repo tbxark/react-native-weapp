@@ -15,5 +15,7 @@ declare var __RN_WEAPP_KEYED_CHILDREN__: boolean;
 declare var __RN_WEAPP_WEB__: boolean;
 declare var __RN_WEAPP_EXPO_CONFIG__: any;
 declare var __RN_WEAPP_CUSTOM_NAV__: any;
+declare var __RN_WEAPP_CUSTOM_HOSTS__: Record<string, { props?: string[]; events?: string[] }> | undefined;
+declare var __RN_WEAPP_EXPERIMENTAL_SKYLINE__: boolean;
 // Virtual module injected by the build pipeline.
 declare module 'react-native-weapp:router-manifest';

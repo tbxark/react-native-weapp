@@ -2,9 +2,13 @@ export const templateDepth = 16;
 export const keyedChildrenBuckets = 127;
 
 // WXML names are static; templates bind only the listed attributes and events.
-export const hosts: Record<string, { attributes?: string[]; events?: string[] }> = {
-  view: { events: ['tap', 'touchstart', 'touchend', 'touchcancel'] },
-  text: { events: ['tap', 'touchstart', 'touchend', 'touchcancel'], attributes: ['selectable'] },
+export const hosts: Record<string, { attributes?: string[]; events?: string[]; optionalEvents?: string[] }> = {
+  view: { events: ['tap', 'touchstart', 'touchend', 'touchcancel'], optionalEvents: ['touchmove'] },
+  text: {
+    events: ['tap', 'touchstart', 'touchend', 'touchcancel'],
+    optionalEvents: ['touchmove'],
+    attributes: ['selectable'],
+  },
   image: { attributes: ['src', 'mode', 'lazy-load'], events: ['load', 'error'] },
   input: {
     attributes: [

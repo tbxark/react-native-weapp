@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ComponentType, ReactElement, ReactNode } from 'react';
 import type { NativeEvent, PressEvent, ViewProps } from './index.js';
 
 export type WeappOpenType =
@@ -186,13 +186,34 @@ export interface WeappNativeWebViewEvents {
 export interface WeappNativeBaseProps extends Omit<ViewProps, 'children'> {
   children?: never;
 }
+export type WeappMapProps = WeappNativeBaseProps & {
+  attributes: WeappNativeMapAttributes;
+  events?: WeappNativeMapEvents;
+};
+export type WeappVideoProps = WeappNativeBaseProps & {
+  attributes?: WeappNativeVideoAttributes;
+  events?: WeappNativeVideoEvents;
+};
+export type WeappWebViewProps = WeappNativeBaseProps & {
+  attributes?: WeappNativeWebViewAttributes;
+  events?: WeappNativeWebViewEvents;
+};
 export type WeappNativeProps = WeappNativeBaseProps &
   (
     | { type: 'map'; attributes: WeappNativeMapAttributes; events?: WeappNativeMapEvents }
     | { type: 'video'; attributes?: WeappNativeVideoAttributes; events?: WeappNativeVideoEvents }
     | { type: 'web-view'; attributes?: WeappNativeWebViewAttributes; events?: WeappNativeWebViewEvents }
   );
+export type WeappCustomComponentProps = WeappNativeBaseProps & {
+  tag: string;
+  attributes?: Record<string, unknown>;
+  events?: Record<string, (event: WeappNativeEvent) => void>;
+};
+export function WeappMap(props: WeappMapProps): ReactElement;
+export function WeappVideo(props: WeappVideoProps): ReactElement;
+export function WeappWebView(props: WeappWebViewProps): ReactElement;
 export function WeappNative(props: WeappNativeProps): ReactElement;
+export function WeappCustomComponent(props: WeappCustomComponentProps): ReactElement;
 
 export interface ShareMessageEvent {
   from: 'button' | 'menu';
@@ -263,3 +284,38 @@ export interface LoginOptions {
 export function WeappButton(props: WeappButtonProps): ReactElement;
 export function login(options?: LoginOptions): Promise<string>;
 export function checkSession(): Promise<void>;
+
+export interface SharedContext<T> {
+  get: () => T;
+  set: (next: T | ((previous: T) => T)) => void;
+  reset: () => void;
+  subscribe: (listener: () => void) => () => void;
+  useSharedState: () => [T, (next: T | ((previous: T) => T)) => void];
+  useValue: () => T;
+  Provider: (props: { value?: T; children?: ReactNode }) => ReactElement | null;
+}
+export function createSharedContext<T>(initialValue: T | (() => T)): SharedContext<T>;
+
+export interface SubRouteEntry {
+  key: string;
+  name: string;
+  params: Record<string, unknown>;
+}
+export interface SubNavigationApi {
+  current: SubRouteEntry;
+  stack: readonly SubRouteEntry[];
+  push: (name: string, params?: Record<string, unknown>) => void;
+  replace: (name: string, params?: Record<string, unknown>) => void;
+  back: () => boolean;
+  popToTop: () => void;
+  canGoBack: () => boolean;
+}
+export interface SubNavigatorProps {
+  screens?: Record<string, ComponentType<{ route: SubRouteEntry; params: Record<string, unknown> }>>;
+  initialRoute?: string;
+  initialParams?: Record<string, unknown>;
+  renderScreen?: (entry: SubRouteEntry) => ReactElement | null;
+}
+export function SubNavigator(props: SubNavigatorProps): ReactElement;
+export function useSubNavigation(): SubNavigationApi;
+export function useSubRoute(): SubRouteEntry;

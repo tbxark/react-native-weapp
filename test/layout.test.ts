@@ -10,7 +10,7 @@ import {
   publish,
   registry,
 } from '../packages/runtime/src/runtime/segments.js';
-import { View, Text } from '../packages/components/src/components/primitives.js';
+import { ScrollView, View, Text } from '../packages/components/src/components/primitives.js';
 import { markStaticIsland } from '../packages/runtime/src/runtime/static-islands.js';
 
 function find(node?, testID?): any {
@@ -1917,4 +1917,235 @@ test('unload cancels delayed writes, measurements and in-flight layout reports',
   assert.equal(segment.writes.length, writesBeforeUnload);
   assert.equal(segment.queries.length, 1);
   assert.equal(page.queries.length, 1);
+});
+
+test('touchmove beyond 10px cancels pending onLongPress without emitting watchMove on regular views', (t) => {
+  const clock = t.mock.timers;
+  clock.enable({ apis: ['setTimeout'] });
+  let longPressed = 0;
+  let tapped = 0;
+  const { api, tree } = mountTree(
+    (createElement as any)(
+      'view',
+      { testID: 'plain' },
+      (createElement as any)('view', {
+        testID: 'pressable',
+        events: {
+          tap: () => {
+            tapped++;
+          },
+          longpress: () => {
+            longPressed++;
+          },
+        },
+      }),
+    ),
+  );
+  t.after(() => api.unmount());
+  const plain = find(tree()[0], 'plain');
+  const pressable = find(tree()[0], 'pressable');
+  assert.equal(plain.watchMove, undefined);
+  assert.equal(pressable.watchMove, true);
+
+  // Small jitter (<= 10px) keeps longpress armed.
+  api.dispatch(pressable.id, {
+    type: 'touchstart',
+    timeStamp: 1,
+    target: { dataset: { nodeId: String(pressable.id) } },
+    changedTouches: [{ identifier: 1, pageX: 10, pageY: 10 }],
+  });
+  api.dispatch(pressable.id, {
+    type: 'touchmove',
+    timeStamp: 2,
+    target: { dataset: { nodeId: String(pressable.id) } },
+    changedTouches: [{ identifier: 1, pageX: 14, pageY: 14 }],
+  });
+  clock.tick(500);
+  assert.equal(longPressed, 1);
+
+  // Displacement > 10px cancels longpress before timer fires.
+  api.dispatch(pressable.id, {
+    type: 'touchstart',
+    timeStamp: 3,
+    target: { dataset: { nodeId: String(pressable.id) } },
+    changedTouches: [{ identifier: 2, pageX: 10, pageY: 10 }],
+  });
+  api.dispatch(pressable.id, {
+    type: 'touchmove',
+    timeStamp: 4,
+    target: { dataset: { nodeId: String(pressable.id) } },
+    changedTouches: [{ identifier: 2, pageX: 30, pageY: 10 }],
+  });
+  clock.tick(600);
+  assert.equal(longPressed, 1);
+  assert.equal(tapped, 0);
+});
+
+test('event-only updates skip layout remeasurement while image load triggers it', () => {
+  let setCount: any;
+  const layouts: any[] = [];
+  function Screen(): any {
+    const [count, update] = useState(0);
+    setCount = update;
+    return (createElement as any)(
+      'view',
+      {
+        testID: 'box',
+        onLayout: (event: any) => layouts.push(event.nativeEvent.layout),
+      },
+      (createElement as any)('image', {
+        testID: 'img',
+        events: { load: () => {} },
+      }),
+      (createElement as any)('view', {
+        testID: 'btn',
+        events: { tap: () => count },
+      }),
+    );
+  }
+  const page = { ...createPage(Screen), ...deferredHost() };
+  page.onLoad();
+  page.writes[0].callback();
+  completeQuery(page.queries[0], 50);
+  assert.equal(page.queries.length, 1);
+  assert.equal(layouts.length, 1);
+
+  // Event-only prop update creates a dirty commit (new events closure), yet layoutDirty stays false.
+  runDiscreteWork(() => setCount(1));
+  assert.equal(page.queries.length, 1, 'event-only update does not re-query layout');
+
+  // Native image load triggers remeasurement when page has confirmed layouts.
+  const imgNode = find(page.writes[0].patch.tree[0], 'img');
+  page.onWeappEvent({
+    type: 'load',
+    timeStamp: 10,
+    currentTarget: { dataset: { nodeId: String(imgNode.id) } },
+    detail: { width: 100, height: 80 },
+  });
+  assert.equal(page.queries.length, 2, 'image load re-triggers layout measurement');
+  page.onUnload();
+});
+
+test('cross-segment parent measurement uses query.in when available to compute relative coordinates', (t) => {
+  const layouts: any[] = [];
+  function Screen(): any {
+    let deep = (createElement as any)('view', {
+      onLayout: (event: any) => layouts.push(event.nativeEvent.layout),
+    });
+    for (let i = 0; i < 15; i++) deep = (createElement as any)('view', null, deep);
+    return (createElement as any)('view', { testID: 'root' }, deep);
+  }
+  function inCapableHost(rect: any): any {
+    const host: any = {
+      writes: [] as any[],
+      queries: [] as any[],
+      setData(patch: any, callback?: any) {
+        this.writes.push({ patch, callback });
+      },
+      createSelectorQuery() {
+        const selectors: string[] = [];
+        const query: any = {
+          in: () => query,
+          select(selector: string) {
+            selectors.push(selector);
+            return query;
+          },
+          boundingClientRect: () => query,
+          exec: (callback: any) => host.queries.push({ selectors, callback, rect }),
+        };
+        return query;
+      },
+    };
+    return host;
+  }
+  const page = { ...createPage(Screen), ...inCapableHost({ left: 20, top: 30, width: 200, height: 200 }) };
+  page.onLoad();
+  t.after(() => page.onUnload());
+  page.writes[0].callback();
+  const [segId] = page.weappOwnedSegments;
+  const seg = { ...inCapableHost({ left: 50, top: 80, width: 60, height: 40 }), properties: { segment: segId } };
+  createSegmentComponent().lifetimes.attached.call(seg);
+  seg.writes[0].callback();
+  assert.equal(seg.queries.length, 1);
+  // First complete segment query (returns segment rect); cross-parent query on page executes next.
+  seg.queries[0].callback([{ left: 50, top: 80, width: 60, height: 40 }]);
+  assert.equal(page.queries.length, 1);
+  page.queries[0].callback([{ left: 20, top: 30, width: 200, height: 200 }]);
+  assert.deepEqual(layouts, [{ x: 30, y: 50, width: 60, height: 40 }]);
+});
+
+test('shallow view with isolate moves children into rn-segment and isolates updates from page setData', async (t) => {
+  let setCount: any;
+  function Counter() {
+    const [count, next] = useState(0);
+    setCount = next;
+    return (createElement as any)('view', { testID: 'inner' }, String(count));
+  }
+  function Screen() {
+    return (createElement as any)(
+      'view',
+      { testID: 'page-root' },
+      (createElement as any)('view', { testID: 'isolated', isolate: true }, createElement(Counter)),
+    );
+  }
+  const page = { ...createPage(Screen), ...deferredHost() };
+  page.onLoad();
+  t.after(() => page.onUnload());
+  const rootNode = page.writes[0].patch.tree[0];
+  const isolatedNode = rootNode.children[0];
+  assert.equal(isolatedNode.segment, true);
+  assert.deepEqual(isolatedNode.children, []);
+  const [segId] = page.weappOwnedSegments;
+  assert.equal(segId, isolatedNode.id);
+
+  const segment = { ...deferredHost(), properties: { segment: segId } };
+  createSegmentComponent().lifetimes.attached.call(segment);
+  assert.equal(segment.writes.length, 1);
+  assert.equal(segment.writes[0].patch.tree[0].children[0].text, '0');
+
+  runDiscreteWork(() => setCount(1));
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  // Page setData was not called for the inner isolated update; only the segment updated.
+  assert.equal(page.writes.length, 1);
+  assert.equal(segment.writes.length, 2);
+});
+
+test('ScrollView with isolate forwards segment isolation across direct and contentContainerStyle modes', async (t) => {
+  let setCount: any;
+  function Inner() {
+    const [count, next] = useState(0);
+    setCount = next;
+    return createElement(View, { testID: 'sv-inner' }, createElement(Text, null, String(count)));
+  }
+  function Screen() {
+    return createElement(
+      View,
+      null,
+      createElement(ScrollView, { testID: 'sv-direct', isolate: true }, createElement(Inner)),
+      createElement(
+        ScrollView,
+        { testID: 'sv-wrapped', isolate: true, contentContainerStyle: { padding: 4 } },
+        createElement(View, { testID: 'sv-wrapped-child' }),
+      ),
+    );
+  }
+  const page = { ...createPage(Screen), ...deferredHost() };
+  page.onLoad();
+  t.after(() => page.onUnload());
+  const rootChildren = page.writes[0].patch.tree[0].children;
+  assert.equal(rootChildren[0].segment, true);
+  assert.equal(rootChildren[1].segment, true);
+  assert.equal(page.weappOwnedSegments.size, 2);
+
+  const [directId] = page.weappOwnedSegments;
+  const segment = { ...deferredHost(), properties: { segment: directId } };
+  createSegmentComponent().lifetimes.attached.call(segment);
+  assert.equal(segment.writes.length, 1);
+
+  runDiscreteWork(() => setCount(1));
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(page.writes.length, 1);
+  assert.equal(segment.writes.length, 2);
 });

@@ -62,7 +62,7 @@
       "reexports": { "expo-media-library": ["Album", "Asset", "requestPermissionsAsync", "usePermissions"] }
     }
   ],
-  "unregisteredSpecifiers": ["expo-modules-core"],
+  "unregisteredSpecifiers": [],
   "omittedCustomNativeSpecifiers": [
     "@bsky.app/expo-background-notification-handler",
     "@bsky.app/expo-image-crop-tool",
@@ -70,7 +70,7 @@
   ],
   "adaptations": [
     "Only the listed RN/Expo imports and media-library re-export are extracted; React, other third-party dependencies, local imports and original business code are not copied.",
-    "expo-modules-core remains imported; an explicit user alias throws RNW_CORPUS_ADAPTER_UNAVAILABLE when createPermissionHook is called.",
+    "expo-modules-core now resolves to the shipped expo-modules-core shim (including createPermissionHook); custom native @bsky.app packages remain omitted.",
     "ImagePickerOptions is type-only and erased; the chooser probe uses supported options, unlike the original crop/quality workflow.",
     "The original custom native packages, authentication, network services and application are not validated.",
     "Export presence is not capability equivalence: notifications, sharing, browser sessions, geocoding and media-library identities fail closed."

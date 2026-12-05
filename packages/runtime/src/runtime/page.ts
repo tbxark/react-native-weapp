@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { diffTree } from './diff.js';
+import { applyDiffUpdates, type DataSplice, diffTree, supportsArraySplice } from './diff.js';
 import { mount } from './renderer.js';
 import { PageContext } from './page-context.js';
 import { measureAllLayouts, measureLayouts, publish, registry } from './segments.js';
@@ -27,25 +27,37 @@ export function createPage(Screen: any, options: any = {}): any {
       // otherwise cross to the render layer once per commit. The initial
       // render and the end of every dispatched event flush at once; commits
       // that come from timers or promises flush in a microtask.
-      let pending: [any, any] | null = null;
+      let pending: [any, any, boolean] | null = null;
       let queued = false;
       let mounted = false;
-      const commit = (next: any, segments: any) => {
+      const commit = (next: any, segments: any, layoutDirty = true) => {
         const flushSegments = publish(holder, segments, owned);
         const observer = metricObserver();
         const started = observer ? metricTime() : 0;
-        const patch = diffTree(previous, next, 'tree');
+        const splices: DataSplice[] | undefined = supportsArraySplice(this) ? [] : undefined;
+        const patch = diffTree(previous, next, 'tree', splices);
         if (observer) emitMetric(observer, { kind: 'diff', scope: 'page', durationMs: metricTime() - started });
         const paths = Object.keys(patch).length;
-        if (paths) {
-          if (observer) emitMetric(observer, { kind: 'setData', scope: 'page', paths, bytes: metricBytes(patch) });
-          const measurement = { sequence: ++holder.pageLayout.write, items: holder.layout.all(0) };
-          this.setData(patch, () => {
-            if (holder.closed || measurement.sequence < holder.pageLayout.completed) return;
-            holder.pageLayout.completed = measurement.sequence;
-            holder.pageLayout.snapshot = measurement.items;
-            measureLayouts(holder, 0, this);
-          });
+        const spliceCount = splices?.length ?? 0;
+        if (paths || spliceCount) {
+          if (observer)
+            emitMetric(observer, {
+              kind: 'setData',
+              scope: 'page',
+              paths: paths + spliceCount,
+              bytes: metricBytes(patch) + (spliceCount ? metricBytes(splices) : 0),
+            });
+          if (layoutDirty) {
+            const measurement = { sequence: ++holder.pageLayout.write, items: holder.layout.all(0) };
+            applyDiffUpdates(this, splices ?? [], patch, () => {
+              if (holder.closed || measurement.sequence < holder.pageLayout.completed) return;
+              holder.pageLayout.completed = measurement.sequence;
+              holder.pageLayout.snapshot = measurement.items;
+              measureLayouts(holder, 0, this);
+            });
+          } else {
+            applyDiffUpdates(this, splices ?? [], patch);
+          }
         }
         flushSegments();
         previous = next;
@@ -74,8 +86,8 @@ export function createPage(Screen: any, options: any = {}): any {
           { value: this },
           createElement(Screen, { query, ...(options.extraProps ? options.extraProps(this) : {}) }),
         ),
-        (next: any, segments: any) => {
-          pending = [next, segments];
+        (next: any, segments: any, layoutDirty = true) => {
+          pending = pending ? [next, segments, pending[2] || layoutDirty] : [next, segments, layoutDirty];
           if (mounted && !queued) {
             queued = true;
             Promise.resolve().then(flush);
@@ -83,6 +95,9 @@ export function createPage(Screen: any, options: any = {}): any {
         },
       );
       holder.layout = this.weappRoot.layout;
+      this.weappRoot.onImageLoad = () => {
+        if (!holder.closed && holder.pageLayout.completed > 0) measureAllLayouts(holder, this);
+      };
       mounted = true;
       flush();
       if (typeof wx !== 'undefined' && typeof wx.onWindowResize === 'function') {
@@ -92,6 +107,13 @@ export function createPage(Screen: any, options: any = {}): any {
     },
     onWeappEvent(this: any, event: any) {
       return this.weappHolder?.dispatch(event.currentTarget.dataset.nodeId, event);
+    },
+    onWeappAnimEnd(this: any, detail: any) {
+      try {
+        return this.weappRoot?.animEnd?.(detail);
+      } finally {
+        this.weappHolder?.flush?.();
+      }
     },
     onUnload(this: any) {
       if (this.weappHolder) {

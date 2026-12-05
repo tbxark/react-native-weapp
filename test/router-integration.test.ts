@@ -976,6 +976,9 @@ export default function Pets() {
   home.onShow();
   press(home, 'again');
   press(home, 'reset');
+  assert.equal(requests.length, 8, 'queued reset waits for in-flight again to settle');
+  requests[7].fail();
+  assert.equal(requests.length, 9, 'queued reset dispatches once again settles');
   home.onHide();
   freshPets.onShow();
   requests[8].success?.();
@@ -983,7 +986,7 @@ export default function Pets() {
   freshPets.onHide();
   home.onShow();
   press(home, 'home');
-  requests[7].fail(); // A much older failure arrives after another switch succeeded.
+  requests[7].fail(); // An extra/stale failure on an already settled switch cannot clear the new switch.
   home.onHide();
   freshPets.onShow();
   requests[9].success?.();
@@ -992,7 +995,7 @@ export default function Pets() {
   home.onUnload();
 });
 
-test('overlapping tab callbacks cannot be correlated with onLoad or onShow', async (t) => {
+test('per-tab serialization prevents overlapping tab switch callbacks from corrupting pending params', async (t) => {
   const { cwd, configFile } = await fixture(t, {
     'app/(tabs)/index.tsx': `
 import { Text, Pressable } from 'react-native';
@@ -1018,11 +1021,13 @@ export default function Pets() { return <Text testID="params">{JSON.stringify(us
   const loadPage = loadProject(join(cwd, 'dist-weapp'), wx, []);
   const home = loadPage('pages/index/index');
 
-  // A newer failure after an older success removes the only pending object;
-  // onLoad has no request ID with which to recover the older parameters.
+  // Serialized per target tab: second waits until first settles, so first's
+  // success and second's later failure never race or drop params.
   press(home, 'first');
   press(home, 'second');
+  assert.equal(requests.length, 1);
   requests[0].success?.();
+  assert.equal(requests.length, 2);
   requests[1].fail();
   home.onHide();
   const pets = loadPage('pages/pets/index', { source: 'a%2Fb' });
@@ -1030,8 +1035,8 @@ export default function Pets() { return <Text testID="params">{JSON.stringify(us
   await tick();
   assert.deepEqual(JSON.parse(textOf(pets, 'params')), { source: 'a/b' });
 
-  // If onShow arrives before either result, the same observable lifecycle can
-  // later mean either request succeeded. Current behavior delivers the latest.
+  // When onShow arrives while first is active, first delivers its params cleanly;
+  // second is queued and fails safely without clobbering first.
   pets.onHide();
   home.onShow();
   press(home, 'first');
@@ -1040,33 +1045,36 @@ export default function Pets() { return <Text testID="params">{JSON.stringify(us
   pets.onShow();
   requests[2].success?.();
   requests[3].fail();
-  await waitForText(pets, 'params', '{"source":"a/b","from":"second"}');
+  await waitForText(pets, 'params', '{"source":"a/b","from":"first"}');
 
+  // Multiple queued switches to the same tab coalesce to the latest target params.
   pets.onHide();
   home.onShow();
   press(home, 'first');
   press(home, 'second');
   press(home, 'third');
+  assert.equal(requests.length, 5);
   requests[4].fail();
-  requests[5].fail();
+  assert.equal(requests.length, 6, 'second was superseded by third in the per-tab queue');
   home.onHide();
   pets.onShow();
-  requests[6].success?.();
+  requests[5].success?.();
   await waitForText(pets, 'params', '{"source":"a/b","from":"third"}');
   pets.onHide();
   pets.onUnload();
 
-  // The same ambiguity exists when onLoad precedes both callbacks.
+  // When onLoad precedes completion of the first request, first's params are already mounted;
+  // second is dispatched only after first settles and fails independently.
   home.onShow();
   press(home, 'first');
   press(home, 'second');
   home.onHide();
   const freshPets = loadPage('pages/pets/index');
-  assert.deepEqual(JSON.parse(textOf(freshPets, 'params')), { from: 'second' });
-  requests[7].success?.();
-  requests[8].fail();
+  assert.deepEqual(JSON.parse(textOf(freshPets, 'params')), { from: 'first' });
+  requests[6].success?.();
+  requests[7].fail();
   await tick();
-  assert.deepEqual(JSON.parse(textOf(freshPets, 'params')), { from: 'second' });
+  assert.deepEqual(JSON.parse(textOf(freshPets, 'params')), { from: 'first' });
   freshPets.onUnload();
   home.onUnload();
 });

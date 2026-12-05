@@ -21,7 +21,7 @@ Bluesky 的选取文件为 `DebugFieldDisplay.tsx`、`geolocation/device.ts`、`
 
 - Camera 的 `@expo/vector-icons/AntDesign`、`/Feather`、`/FontAwesome6` 没有内置 adapter。样本保留三个真实导入，并显式 alias 到调用时抛出 `RNW_CORPUS_ADAPTER_UNAVAILABLE` 的模块，**不伪造图标绘制成功**。这不是安装真实 vector-icons 包后必然无法打包的结论；其原生字体渲染仍需另行验证。
 - Camera 的原屏幕不直接复用：微信原始拍照需 `skipProcessing: true`，录制需显式时限，`responsiveOrientationWhenOrientationLocked` 无等价实现。样本不挂载 camera，只展示导入、权限探测和不可用边界；自动权限查询关闭，点击才执行操作。不能据此宣称原应用无需修改或拍摄可用。
-- Bluesky 保留 `expo-modules-core.createPermissionHook` 的真实导入，但该模块未适配，配置显式 alias 到调用即抛错的测试模块。其他直接导入的已登记 shim 不使用用户替身。
+- Bluesky 保留 `expo-modules-core.createPermissionHook` 的真实导入，现已解析到内置的 `expo-modules-core` hybrid shim；其余直接导入同样解析到内置已登记 shim。
 - 原 Bluesky 还依赖 `@bsky.app/expo-background-notification-handler`、`@bsky.app/expo-image-crop-tool`、`@bsky.app/expo-bluesky-swiss-army`；这些自定义原生包没有复制到样本，不属于已验证范围。chooser 探测使用微信可支持的选项，不复用原裁剪/精确压缩流程。
 - 移除 alias 时，完整提取面构建失败；测试还逐个构建每个未登记 specifier，确认未解析模块仍是硬错误。添加 alias 后仅代表**已声明适配的提取面**可构建。用户 alias 不算项目已提供的 shim。
 
@@ -30,7 +30,7 @@ Bluesky 的选取文件为 `DebugFieldDisplay.tsx`、`geolocation/device.ts`、`
 | 样本 | 已声明适配后的实际 CLI 输出 | 缺失导出 | 运行验证 |
 | --- | --- | --- | --- |
 | Camera | 小程序和 Web；解析 2 个 shim | 0 | VM 权限读取/请求验证真实回调契约；系统可用性与图标替身明确抛错；Web 4 个操作和计数器可用 |
-| Bluesky | 小程序和 Web；解析 9 个 shim | 0 | VM 纯文本读写、权限、拍摄取消，以及 12 个非等价接口/替身结果；Web 16 个操作和计数器可用 |
+| Bluesky | 小程序和 Web；解析 10 个 shim | 0 | VM 纯文本读写、权限、拍摄取消、`createPermissionHook` 与 11 个非等价接口结果；Web 16 个操作和计数器可用 |
 | PawDays | 小程序；解析 23 个 shim | 0 | 原有路由、segment、字体、组件及非等价相册权限错误边界回归保留 |
 
 VM 中 `wx` 是显式 mock，只证明导出、回调和渲染契约，不证明微信系统能力。两份新增 Web 产物还通过真实浏览器运行：Camera 图片加载成功、camera 未挂载，两个计数器均为 `1`；操作结果与各接口的 Web 不可用契约一致；注入的 `wx` 能力接口及 `window.open` 调用数均为 `0`，没有未捕获异常。截图留在本机临时目录，未放入发布包。
@@ -63,7 +63,7 @@ node --import tsx scripts/report-compatibility.ts \
 { "samples": ["bluesky", "expo-camera", "pawdays"], "missingExports": [] }
 ```
 
-因此当前**没有真实的缺失导出频率排期项**，不捏造高频 API。下一步兼容工作应另外追踪未登记依赖和运行时能力差距：vector-icons 三个入口与 expo-modules-core 各出现于一个选取应用；它们是解析/适配问题，不是本报告的缺失导出统计。通知、分享、浏览器、相册身份与 geocoding 即使导出存在仍会报错，不能被空缺口报告掩盖。
+因此当前**没有真实的缺失导出频率排期项**，不捏造高频 API。`expo-modules-core` 现已内置为混合适配层，下一步兼容工作应继续追踪其余未登记依赖（如 vector-icons 三个入口）和运行时能力差距。通知、分享、浏览器、相册身份与 geocoding 即使导出存在仍会报错，不能被空缺口报告掩盖。
 
 Flow 解析和未解析模块仍终止构建，不用空实现让失败变成绿色。缺口只覆盖静态依赖图中的导入；动态路径、已存在但不可用的导出、权限/隐私准入和原生插件不由这份 JSON 认证。
 

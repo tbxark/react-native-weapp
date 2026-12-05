@@ -20,6 +20,10 @@
     "./wx": {
       "types": "./types/wx.d.ts",
       "default": "./dist/wx.js"
+    },
+    "./config": {
+      "types": "./types/config.d.ts",
+      "default": "./dist/config.js"
     }
   },
   "bin": {
@@ -33,6 +37,7 @@
     "build:example": "node dist/cli.js weapp.config.mjs",
     "build:components": "node dist/cli.js weapp.components.config.mjs",
     "build:showcase": "node dist/cli.js weapp.showcase.config.mjs",
+    "build:bundle": "node --import tsx scripts/bundle-package.ts",
     "test": "pnpm run build && node --import tsx --test test/*.test.ts",
     "test:types": "tsc --noEmit --strict --module NodeNext --lib ES2022,DOM --jsx react-jsx --ignoreConfig test/types.test.tsx",
     "lint": "oxlint .",

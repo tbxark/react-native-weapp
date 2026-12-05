@@ -5458,3 +5458,44 @@ test('expo-av audio throwing consumer callbacks cannot prevent acknowledgements 
     assert.ok(logged.every((args) => args[1] === failure));
   });
 });
+
+test('expo-modules-core provides NativeModule, EventEmitter, registerWebModule, createPermissionHook and fail-closed require', async () => {
+  const core = await import('../packages/shims/src/shims/expo-modules-core.js');
+  assert.throws(() => core.requireNativeModule('MissingModule'), core.UnavailabilityError);
+  assert.equal(core.requireOptionalNativeModule('MissingModule'), null);
+
+  class CustomModule extends core.NativeModule<{ ping: (value: number) => void }> {
+    ping() {
+      return 'pong';
+    }
+  }
+  const mod = core.registerWebModule(CustomModule, 'TestCustomModule');
+  assert.equal(core.requireNativeModule('TestCustomModule'), mod);
+  assert.equal(core.requireOptionalNativeModule('TestCustomModule').ping(), 'pong');
+
+  const emitter = new core.EventEmitter(mod);
+  const seen: number[] = [];
+  const sub = emitter.addListener('ping', (value: number) => seen.push(value));
+  mod.emit('ping', 42);
+  sub.remove();
+  mod.emit('ping', 99);
+  assert.deepEqual(seen, [42]);
+
+  let current = { granted: false, status: 'undetermined' };
+  const usePerms = core.createPermissionHook({
+    getMethod: async () => current,
+    requestMethod: async () => (current = { granted: true, status: 'granted' }),
+  });
+  let hookResult: any;
+  function Probe() {
+    hookResult = usePerms();
+    return null;
+  }
+  const handle = mount((createElement as any)(Probe), () => {});
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(hookResult[0], { granted: false, status: 'undetermined' });
+  await hookResult[1]();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(hookResult[0], { granted: true, status: 'granted' });
+  handle.unmount();
+});

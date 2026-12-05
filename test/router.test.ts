@@ -21,6 +21,12 @@ import {
   pendingParamsStore,
   RouteContext,
 } from '../packages/runtime/src/router/page.js';
+import {
+  createSharedContext,
+  SubNavigator,
+  useSubNavigation,
+  useSubRoute,
+} from '../packages/runtime/src/router/shared.js';
 
 async function appFixture(t?, files?): Promise<any> {
   const cwd = await mkdtemp(join(tmpdir(), 'rnweapp-scan-'));
@@ -667,4 +673,125 @@ test('normalizePath handles empty relative and grouped input', () => {
     buildWeappUrl({ page: 'pages/pet/_id_', params: { id: 'a b', x: '1' } }),
     '/pages/pet/_id_?id=a%20b&x=1',
   );
+});
+
+test('createSharedContext synchronizes state reactively across independent mounted page roots', async () => {
+  const CounterContext = createSharedContext({ count: 0 });
+  const snapshotsA: number[] = [];
+  const snapshotsB: number[] = [];
+  let updateFromB: (next: { count: number } | ((prev: { count: number }) => { count: number })) => void;
+
+  function PageA() {
+    const value = CounterContext.useValue();
+    snapshotsA.push(value.count);
+    return (createElement as any)('view', { testID: 'a' }, String(value.count));
+  }
+  function PageB() {
+    const [value, setValue] = CounterContext.useSharedState();
+    updateFromB = setValue;
+    snapshotsB.push(value.count);
+    return (createElement as any)('view', { testID: 'b' }, String(value.count));
+  }
+
+  const rootA = mount(createElement(PageA), () => {});
+  const rootB = mount(createElement(PageB), () => {});
+  assert.deepEqual(snapshotsA, [0]);
+  assert.deepEqual(snapshotsB, [0]);
+
+  updateFromB!((prev) => ({ count: prev.count + 1 }));
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(snapshotsA, [0, 1]);
+  assert.deepEqual(snapshotsB, [0, 1]);
+
+  CounterContext.reset();
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(CounterContext.get().count, 0);
+  assert.equal(snapshotsA.at(-1), 0);
+
+  rootA.unmount();
+  rootB.unmount();
+});
+
+test('SubNavigator maintains in-page push, replace, back, and popToTop stack transitions', async () => {
+  let nav!: ReturnType<typeof useSubNavigation>;
+  const rendered: Array<[string, Record<string, any>]> = [];
+
+  function Step({ name }: { name: string }) {
+    nav = useSubNavigation();
+    const route = useSubRoute();
+    rendered.push([name, route.params]);
+    return (createElement as any)('view', { testID: name }, route.name);
+  }
+
+  const root = mount(
+    createElement(SubNavigator, {
+      initialRoute: 'step1',
+      initialParams: { step: 1 },
+      screens: {
+        step1: () => createElement(Step, { name: 'step1' }),
+        step2: () => createElement(Step, { name: 'step2' }),
+        step3: () => createElement(Step, { name: 'step3' }),
+      },
+    }),
+    () => {},
+  );
+
+  assert.equal(nav.canGoBack(), false);
+  assert.equal(nav.back(), false);
+
+  nav.push('step2', { id: 42 });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(nav.canGoBack(), true);
+  assert.deepEqual(rendered.at(-1), ['step2', { id: 42 }]);
+
+  nav.replace('step3', { final: true });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(nav.stack.length, 2);
+  assert.deepEqual(rendered.at(-1), ['step3', { final: true }]);
+
+  assert.equal(nav.back(), true);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(nav.current.name, 'step1');
+  assert.equal(nav.canGoBack(), false);
+
+  nav.push('step2');
+  nav.push('step3');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(nav.stack.length, 3);
+  nav.popToTop();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(nav.stack.length, 1);
+  assert.equal(nav.current.name, 'step1');
+
+  root.unmount();
+});
+
+test('createSharedContext Provider initializes unmutated stores without clobbering updates on remount', async () => {
+  const Shared = createSharedContext({ count: 1 });
+  const seen: number[] = [];
+  function PageA() {
+    const val = Shared.useValue();
+    seen.push(val.count);
+    return createElement(
+      Shared.Provider,
+      { value: { count: 10 } },
+      (createElement as any)('view', null, String(val.count)),
+    );
+  }
+  const firstMount = mount(createElement(PageA), () => {});
+  await new Promise((r) => setImmediate(r));
+  assert.equal(Shared.get().count, 10);
+
+  // Another page updates the store.
+  Shared.set({ count: 99 });
+  firstMount.unmount();
+
+  // Remounting PageA with its initial value={...} object literal must not overwrite 99 with 10.
+  const secondMount = mount(createElement(PageA), () => {});
+  await new Promise((r) => setImmediate(r));
+  assert.equal(Shared.get().count, 99);
+  assert.equal(seen.at(-1), 99);
+  secondMount.unmount();
 });

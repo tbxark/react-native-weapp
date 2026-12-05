@@ -1,9 +1,11 @@
 import { fileURLToPath } from 'node:url';
 
-const shim = (name: any) => fileURLToPath(new URL(`./${name}.js`, import.meta.url));
+const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
+const shim = (name: any) => fileURLToPath(new URL(`./${name}.${extension}`, import.meta.url));
 
 export const shimMap = {
   expo: shim('expo'),
+  'expo-modules-core': shim('expo-modules-core'),
   'expo-asset': shim('expo-asset'),
   'expo-constants': shim('expo-constants'),
   'expo-clipboard': shim('expo-clipboard'),

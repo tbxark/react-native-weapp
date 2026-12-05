@@ -5,6 +5,7 @@
 | 包 | 微信端映射与已知差距 |
 | --- | --- |
 | `expo` | `useEvent`/`useEventListener` 订阅支持的媒体事件并清理监听；`registerRootComponent`/`reloadAppAsync` 为空操作，`isRunningInExpoGo()` 为 false。`expo/<subpath>` 导入替换为调用时抛错的桩。 |
+| `expo-modules-core` | 提供 `NativeModule`、`EventEmitter`、`CodedError`、`UnavailabilityError`、`registerWebModule`、`requireNativeModule`、`requireOptionalNativeModule`、`createPermissionHook`、`SharedObject`/`useReleasingSharedObject` 与 `Platform`；未注册模块在 `requireNativeModule` 时显式抛 `UnavailabilityError`。 |
 | `expo-asset` | 已打包资源直接可用。微信网络资源通过 `wx.downloadFile` 下载，`localUri` 指向临时文件，相同 URL 的并发下载共用请求。`useAssets` 返回加载结果或错误，以首次渲染的资源列表为准。浏览器预览沿用资源 URL。 |
 | `expo-constants` | `expoConfig` 来自编译期注入；`statusBarHeight` 读 `wx.getWindowInfo`；其余为静态占位。 |
 | `expo-clipboard` | `getStringAsync`/`setStringAsync` 映射 `wx.getClipboardData`/`wx.setClipboardData`，只支持纯文本，写入仅在原生成功回调后返回 true。`hasStringAsync` 实际读取文本并判断非空，不是无读取的类型检测。HTML、敏感内容保护、图片、类型化 URL、同步写入和监听订阅会报错；不会静默降级或模拟成功。`isPasteButtonAvailable` 为 false，PasteButton 不渲染。Web 预览和缺失 wx API 均报错，真机未验证。 |

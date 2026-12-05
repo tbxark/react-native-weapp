@@ -11,6 +11,7 @@ import {
   type WeappBuildConfig,
 } from 'react-native-weapp';
 import { mountDom } from 'react-native-weapp/web';
+import { defineConfig } from 'react-native-weapp/config';
 import {
   WeappButton,
   WeappNative,
@@ -23,22 +24,34 @@ import {
   getLaunchOptionsSync,
   getUpdateManager,
   LaunchScene,
+  createSharedContext,
+  SubNavigator,
+  useSubNavigation,
+  useSubRoute,
   type WeappOpenType,
 } from 'react-native-weapp/wx';
 
-const locationConfig: WeappBuildConfig = {
+const locationConfig: WeappBuildConfig = defineConfig({
   pages: { 'pages/index/index': './App.tsx' },
   reactCompiler: true,
   requiredPrivateInfos: ['getLocation'],
   permission: { 'scope.userLocation': { desc: '用于显示附近门店' } },
-};
+  experimental: { componentFramework: 'glass-easel', renderer: 'webview' },
+});
 void locationConfig;
+// @ts-expect-error defineConfig checks WeappBuildConfig keys strictly.
+void defineConfig({ reactCompiler: 'true' });
+// @ts-expect-error experimental.renderer only accepts webview or skyline.
+void defineConfig({ experimental: { renderer: 'canvas' } });
 // @ts-expect-error Permission descriptions must be strings.
 const invalidPermissionConfig: WeappBuildConfig = { permission: { 'scope.userLocation': { desc: 42 } } };
 void invalidPermissionConfig;
 // @ts-expect-error React Compiler only accepts a boolean switch.
 const invalidCompilerConfig: WeappBuildConfig = { reactCompiler: 'true' };
 void invalidCompilerConfig;
+
+<View keyedChildren />;
+<ScrollView keyedChildren contentContainerStyle={{ padding: 4 }} />;
 
 const phoneOpenType: WeappOpenType = 'getPhoneNumber|agreePrivacyAuthorization';
 <WeappButton
@@ -168,6 +181,22 @@ Animated.timing(opacity, { toValue: 1, useNativeDriver: false }).start();
 <Animated.ScrollView ref={scrollRef} style={{ opacity }} />;
 const AnimatedView = Animated.createAnimatedComponent(View);
 <AnimatedView testID="animated" style={{ opacity }} />;
+<View isolate testID="isolated" />;
+
+const shared = createSharedContext({ count: 0 });
+const [sharedValue, setSharedValue] = shared.useSharedState();
+void sharedValue.count;
+setSharedValue((prev) => ({ count: prev.count + 1 }));
+<shared.Provider value={{ count: 2 }}>{null}</shared.Provider>;
+<SubNavigator
+  initialRoute="home"
+  screens={{
+    home: ({ params }) => <Text>{String(params.tab ?? '')}</Text>,
+  }}
+/>;
+const subNav = useSubNavigation();
+const subRoute = useSubRoute();
+subNav.push('home', { tab: subRoute.name });
 
 // @ts-expect-error Plain views take resolved style values.
 <View style={{ opacity }} />;
