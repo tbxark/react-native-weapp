@@ -26,8 +26,10 @@ const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const run = promisify(execFile);
 const nativeCallbacks = {
   getphonenumber: 'onGetPhoneNumber',
+  getrealtimephonenumber: 'onGetRealtimePhoneNumber',
   getuserinfo: 'onGetUserInfo',
   chooseavatar: 'onChooseAvatar',
+  agreeprivacyauthorization: 'onAgreePrivacyAuthorization',
   contact: 'onContact',
   launchapp: 'onLaunchApp',
   opensetting: 'onOpenSetting',
@@ -44,6 +46,7 @@ const buttonAttributes = {
   'send-message-img': '/assets/message.png',
   'show-message-card': true,
   'app-parameter': 'private-app-parameter-sentinel',
+  'phone-number-no-quota-toast': false,
 };
 
 const appSource = `
@@ -74,7 +77,7 @@ const appSource = `
         disabled={disabled} hoverClass="custom-hover" openType={open ? 'getPhoneNumber|agreePrivacyAuthorization' : undefined}
         lang="zh_CN" sessionFrom="private-session-sentinel" sendMessageTitle="Message title"
         sendMessagePath="/pages/index/index" sendMessageImg="/assets/message.png" showMessageCard
-        appParameter="private-app-parameter-sentinel" onPress={press} {...callbacks}>
+        appParameter="private-app-parameter-sentinel" phoneNumberNoQuotaToast={false} onPress={press} {...callbacks}>
         <Text>Authorize child</Text>
       </WeappButton>
       <WeappButton testID="disabled" title="Disabled" disabled openType="getPhoneNumber" onPress={press} {...callbacks} />
@@ -245,6 +248,10 @@ test('external CLI wx fixture preserves native behavior and fails closed on Web'
         iv: 'iv',
         cloudID: 'cloud',
       },
+      getrealtimephonenumber: {
+        errMsg: 'getRealtimePhoneNumber:ok',
+        code: 'realtime-phone-credential',
+      },
       getuserinfo: {
         errMsg: 'getUserInfo:ok',
         userInfo: { nickName: 'Fixture' },
@@ -254,6 +261,7 @@ test('external CLI wx fixture preserves native behavior and fails closed on Web'
         iv: 'iv',
       },
       chooseavatar: { avatarUrl: 'wxfile://tmp/avatar.png' },
+      agreeprivacyauthorization: { referrer: 'privacy' },
       contact: { path: 'pages/index/index', query: { from: 'contact' } },
       launchapp: { errMsg: 'launchApp:ok', extraData: { retained: true } },
       opensetting: { authSetting: { 'scope.userInfo': false } },
@@ -270,13 +278,13 @@ test('external CLI wx fixture preserves native behavior and fails closed on Web'
       assert.equal(typeof received.event.preventDefault, 'function');
       assert.equal(typeof received.event.persist, 'function');
     }
-    assert.equal(probe.nativeEvents.length, 7);
+    assert.equal(probe.nativeEvents.length, 9);
     const decline = { errMsg: 'getPhoneNumber:fail user deny' };
     send('auth', 'getphonenumber', decline);
-    assert.equal(probe.nativeEvents.length, 8);
+    assert.equal(probe.nativeEvents.length, 10);
     assert.equal(probe.nativeEvents.at(-1).event.nativeEvent, decline);
     assert.deepEqual(Object.keys(probe.nativeEvents.at(-1).event.nativeEvent), ['errMsg']);
-    assert.equal(textOf(nodeFor(page, 'native-count')), '8');
+    assert.equal(textOf(nodeFor(page, 'native-count')), '10');
 
     send('auth', 'tap', { x: 10, y: 20 });
     send('auth', 'tap', { x: 1, y: 2 }, { changedTouches: [{ pageX: 30, pageY: 40 }] });
@@ -300,7 +308,7 @@ test('external CLI wx fixture preserves native behavior and fails closed on Web'
     for (const testID of ['auth', 'disabled']) {
       for (const event of ['tap', ...Object.keys(nativeCallbacks)]) send(testID, event, { code: 'must-not-forward' });
     }
-    assert.equal(probe.nativeEvents.length, 8);
+    assert.equal(probe.nativeEvents.length, 10);
     assert.equal(probe.presses.length, 2);
     assert.equal(patches.length, before);
     send('toggle-disabled', 'tap');

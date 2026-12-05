@@ -44,9 +44,13 @@ async function prepareBuild(config: any, cwd: any) {
     router,
     optimizeImages,
     reactCompiler = false,
+    initialRenderingCache,
     renderOptimization = {},
     experimental = {},
   } = config;
+  if (initialRenderingCache != null && initialRenderingCache !== 'static' && initialRenderingCache !== 'dynamic') {
+    throw new Error(`Invalid initialRenderingCache: ${String(initialRenderingCache)}.`);
+  }
   if (experimental != null && (typeof experimental !== 'object' || Array.isArray(experimental))) {
     throw new Error('experimental must be an object.');
   }
@@ -338,12 +342,12 @@ async function prepareBuild(config: any, cwd: any) {
     Array.isArray(renderOptimization) ||
     Object.entries(renderOptimization).some(
       ([key, value]) =>
-        !['staticIslands', 'keyedChildren', 'metrics'].includes(key) ||
+        !['staticIslands', 'keyedChildren', 'metrics', 'suspendHiddenUpdates'].includes(key) ||
         (value !== undefined && typeof value !== 'boolean'),
     )
   ) {
     throw new Error(
-      'renderOptimization must be an object with optional boolean staticIslands, keyedChildren and metrics.',
+      'renderOptimization must be an object with optional boolean staticIslands, keyedChildren, metrics and suspendHiddenUpdates.',
     );
   }
   if (shims !== true && shims !== false && (typeof shims !== 'object' || Array.isArray(shims) || !shims))
@@ -494,6 +498,7 @@ async function prepareBuild(config: any, cwd: any) {
       flowPackages,
       nativeComponents,
       reactCompiler,
+      initialRenderingCache,
       renderOptimization,
       experimental,
       excludePaths: [staging, output, ...(webOutput ? [webOutput] : []), ...(fontsOutDir ? [fontsOutDir] : [])],

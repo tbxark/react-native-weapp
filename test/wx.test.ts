@@ -514,3 +514,27 @@ test('WeappButton forwards native details, including refusal, without treating t
     undefined,
   );
 });
+
+test('WeappButton forwards realtime phone number and privacy authorization attributes and events', () => {
+  const received: any[] = [];
+  const props = WeappButton({
+    openType: 'getRealtimePhoneNumber|agreePrivacyAuthorization',
+    phoneNumberNoQuotaToast: false,
+    onGetRealtimePhoneNumber: (event) => received.push(event),
+    onAgreePrivacyAuthorization: (event) => received.push(event),
+  }).props as any;
+  assert.equal(props.attributes['open-type'], 'getRealtimePhoneNumber|agreePrivacyAuthorization');
+  assert.equal(props.attributes['phone-number-no-quota-toast'], false);
+  props.events.getrealtimephonenumber({
+    type: 'getrealtimephonenumber',
+    timeStamp: 1,
+    detail: { code: 'rt-code', errMsg: 'getRealtimePhoneNumber:ok' },
+  });
+  props.events.agreeprivacyauthorization({
+    type: 'agreeprivacyauthorization',
+    timeStamp: 2,
+    detail: { referrer: 'privacy' },
+  });
+  assert.equal(received[0].nativeEvent.code, 'rt-code');
+  assert.equal(received[1].nativeEvent.referrer, 'privacy');
+});

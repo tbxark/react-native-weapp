@@ -26,3 +26,12 @@ export function emitMetric(observer: any, record: any) {
     .then(() => observer(record))
     .catch(() => {});
 }
+
+export function attachNativeUpdateMetrics(instance: any, scope: 'page' | 'segment') {
+  if (!enabled || typeof instance?.setUpdatePerformanceListener !== 'function') return;
+  if (!metricObserver()) return;
+  instance.setUpdatePerformanceListener({ withDataPaths: true }, (res: any) => {
+    const current = metricObserver();
+    if (current) emitMetric(current, { kind: 'native-update', scope, ...res });
+  });
+}

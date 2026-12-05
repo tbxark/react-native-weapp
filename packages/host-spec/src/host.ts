@@ -7,9 +7,12 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[]; o
   text: {
     events: ['tap', 'touchstart', 'touchend', 'touchcancel'],
     optionalEvents: ['touchmove'],
-    attributes: ['selectable'],
+    attributes: ['user-select', 'selectable', 'max-lines', 'overflow'],
   },
-  image: { attributes: ['src', 'mode', 'lazy-load'], events: ['load', 'error'] },
+  image: {
+    attributes: ['src', 'mode', 'lazy-load', 'webp', 'show-menu-by-longpress', 'fade-in'],
+    events: ['load', 'error'],
+  },
   input: {
     attributes: [
       'value',
@@ -24,8 +27,14 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[]; o
       'confirm-hold',
       'adjust-position',
       'cursor-spacing',
+      'hold-keyboard',
+      'cursor-color',
+      'cursor',
+      'selection-start',
+      'selection-end',
+      'always-embed',
     ],
-    events: ['input', 'focus', 'blur', 'confirm', 'keyboardheightchange'],
+    events: ['input', 'focus', 'blur', 'confirm', 'keyboardheightchange', 'nicknamereview'],
   },
   textarea: {
     attributes: [
@@ -41,6 +50,12 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[]; o
       'cursor-spacing',
       'show-confirm-bar',
       'disable-default-padding',
+      'hold-keyboard',
+      'cursor-color',
+      'cursor',
+      'selection-start',
+      'selection-end',
+      'auto-height',
     ],
     events: ['input', 'focus', 'blur', 'confirm', 'keyboardheightchange'],
   },
@@ -58,8 +73,20 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[]; o
       'send-message-img',
       'show-message-card',
       'app-parameter',
+      'phone-number-no-quota-toast',
     ],
-    events: ['tap', 'getphonenumber', 'getuserinfo', 'chooseavatar', 'contact', 'launchapp', 'opensetting', 'error'],
+    events: [
+      'tap',
+      'getphonenumber',
+      'getrealtimephonenumber',
+      'getuserinfo',
+      'chooseavatar',
+      'agreeprivacyauthorization',
+      'contact',
+      'launchapp',
+      'opensetting',
+      'error',
+    ],
   },
   camera: { attributes: ['mode', 'device-position', 'flash'], events: ['initdone', 'error', 'stop', 'rendererror'] },
   map: {
@@ -187,6 +214,7 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[]; o
   },
   'web-view': { attributes: ['src'], events: ['message', 'load', 'error'] },
   progress: { attributes: ['percent', 'stroke-width', 'activeColor', 'backgroundColor', 'show-info'] },
+  'root-portal': { attributes: ['enable'] },
   'scroll-view': {
     attributes: [
       'enable-flex',
@@ -194,7 +222,10 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[]; o
       'scroll-y',
       'scroll-top',
       'scroll-left',
+      'scroll-into-view',
       'scroll-with-animation',
+      'scroll-anchoring',
+      'enable-back-to-top',
       'lower-threshold',
       'refresher-enabled',
       'refresher-triggered',
@@ -205,6 +236,6 @@ export const hosts: Record<string, { attributes?: string[]; events?: string[]; o
       'bounces',
       'paging-enabled',
     ],
-    events: ['scroll', 'scrolltolower', 'refresherrefresh'],
+    events: ['scroll', 'scrolltolower', 'refresherrefresh', 'dragstart', 'dragging', 'dragend'],
   },
 };

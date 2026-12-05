@@ -102,6 +102,7 @@ async function prepareBundleTarget({
   flowPackages,
   nativeComponents = [],
   reactCompiler,
+  initialRenderingCache,
   renderOptimization,
   experimental = {},
   excludePaths,
@@ -154,6 +155,10 @@ Component(createSegmentComponent());
     await mkdir(dirname(page), { recursive: true });
     let entryCode: any;
     const data = routeData?.get(route);
+    const pageRuntimeCache =
+      initialRenderingCache === 'dynamic' && experimental?.renderer !== 'skyline' ? 'dynamic' : undefined;
+    const suspendFlag = renderOptimization?.suspendHiddenUpdates === true;
+    const extraPageOpts = `${pageRuntimeCache ? `, initialRenderingCache: ${JSON.stringify(pageRuntimeCache)}` : ''}${suspendFlag ? ', suspendHiddenUpdates: true' : ''}`;
     if (data) {
       const record = JSON.stringify({
         name: data.record.name,
@@ -166,14 +171,19 @@ Component(createSegmentComponent());
         .map((layout: any, index: any) => `import Layout${index} from ${JSON.stringify(layout)};`)
         .join('\n');
       const layoutList = data.record.layouts.map((layout: any, index: any) => `Layout${index}`).join(',');
-      entryCode = `import Screen from ${JSON.stringify(data.record.file)};\n${layoutImports}\nimport 'react-native-weapp:router-manifest';\nimport { createRoutePage } from ${JSON.stringify(routerPageRuntime)};\nPage(createRoutePage({ route: ${record}, layouts: [${layoutList}], Screen, share: ${JSON.stringify(share)} }));\n`;
+      entryCode = `import Screen from ${JSON.stringify(data.record.file)};\n${layoutImports}\nimport 'react-native-weapp:router-manifest';\nimport { createRoutePage } from ${JSON.stringify(routerPageRuntime)};\nPage(createRoutePage({ route: ${record}, layouts: [${layoutList}], Screen, share: ${JSON.stringify(share)}${extraPageOpts} }));\n`;
     } else {
-      entryCode = `import Screen from ${JSON.stringify(resolve(cwd, entry))};\nimport { createPage } from ${JSON.stringify(pageRuntime)};\nPage(createPage(Screen, { share: ${JSON.stringify(share)} }));\n`;
+      entryCode = `import Screen from ${JSON.stringify(resolve(cwd, entry))};\nimport { createPage } from ${JSON.stringify(pageRuntime)};\nPage(createPage(Screen, { share: ${JSON.stringify(share)}${extraPageOpts} }));\n`;
     }
+    const pageCacheConfig =
+      initialRenderingCache && experimental?.renderer !== 'skyline' ? { initialRenderingCache } : {};
     await Promise.all([
       writeFile(entryFile, entryCode),
       writeFile(`${page}.wxml`, template),
-      json(`${page}.json`, { usingComponents: { 'rn-segment': segmentUsingPath, ...usingComponents } }),
+      json(`${page}.json`, {
+        usingComponents: { 'rn-segment': segmentUsingPath, ...usingComponents },
+        ...pageCacheConfig,
+      }),
     ]);
     entryFiles[outRoute] = entryFile;
   }

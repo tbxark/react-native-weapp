@@ -19,6 +19,7 @@ export interface RenderOptimizationOptions {
   staticIslands?: boolean;
   keyedChildren?: boolean;
   metrics?: boolean;
+  suspendHiddenUpdates?: boolean;
 }
 
 export interface SubpackageConfig {
@@ -100,6 +101,7 @@ export interface WeappBuildConfig {
   };
   optimizeImages?: true | { quality?: number; format?: 'keep' | 'webp' };
   reactCompiler?: boolean;
+  initialRenderingCache?: 'static' | 'dynamic';
   renderOptimization?: RenderOptimizationOptions;
   experimental?: ExperimentalOptions;
 }
@@ -178,6 +180,12 @@ export interface ScrollViewProps extends ViewProps, KeyedChildrenProps {
   showsHorizontalScrollIndicator?: boolean;
   bounces?: boolean;
   pagingEnabled?: boolean;
+  scrollIntoView?: string;
+  scrollAnchoring?: boolean;
+  enableBackToTop?: boolean;
+  maintainVisibleContentPosition?: { minIndexForVisible?: number; autoscrollToTopThreshold?: number };
+  onScrollBeginDrag?: (event: NativeEvent<Record<string, unknown>>) => void;
+  onScrollEndDrag?: (event: NativeEvent<Record<string, unknown>>) => void;
   ref?: Ref<ScrollViewHandle>;
 }
 
@@ -195,8 +203,11 @@ export interface ImageSource {
 export interface ImageProps extends Omit<ViewProps, 'children'> {
   source?: ImageSource | readonly ImageSource[] | string | number;
   src?: string;
-  resizeMode?: 'cover' | 'contain' | 'stretch' | 'center' | 'repeat';
+  resizeMode?: 'cover' | 'contain' | 'stretch' | 'center' | 'repeat' | 'widthFix' | 'heightFix';
   loading?: 'eager' | 'lazy';
+  webp?: boolean;
+  showMenuByLongpress?: boolean;
+  fadeIn?: boolean;
   onLoadStart?: () => void;
   onLoad?: (event: NativeEvent<{ source: ImageSource }>) => void;
   onError?: (event: NativeEvent<{ error: string }>) => void;
@@ -226,6 +237,12 @@ export interface TextInputProps extends Omit<ViewProps, 'children'> {
   enterKeyHint?: string;
   maxLength?: number;
   autoFocus?: boolean;
+  cursorColor?: string;
+  selectionColor?: string;
+  selection?: { start: number; end?: number };
+  holdKeyboard?: boolean;
+  alwaysEmbed?: boolean;
+  autoHeight?: boolean;
   /** `false` keeps the keyboard open after the return key (WeChat `confirm-hold`). */
   blurOnSubmit?: boolean;
   submitBehavior?: 'submit' | 'blurAndSubmit' | 'newline';
@@ -236,6 +253,7 @@ export interface TextInputProps extends Omit<ViewProps, 'children'> {
   onSubmitEditing?: (event: TextInputEvent) => void;
   onEndEditing?: (event: TextInputEvent) => void;
   onKeyboardHeightChange?: (event: NativeEvent<{ height: number; duration?: number }>) => void;
+  onNicknameReview?: (event: NativeEvent<{ pass: boolean; timeout?: boolean }>) => void;
   ref?: Ref<TextInputHandle>;
 }
 export function TextInput(props: TextInputProps): ReactElement;

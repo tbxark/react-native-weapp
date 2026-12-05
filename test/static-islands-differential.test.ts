@@ -16,6 +16,22 @@ const shape = {
   ],
 };
 
+function canonicalTree(nodes: any[]): any[] {
+  return nodes.map((node) => {
+    const out: any = { ...node };
+    if (out.testID === '') delete out.testID;
+    if (out.text === '') delete out.text;
+    if (out.style === '') delete out.style;
+    if (out.cls === '') delete out.cls;
+    if (out.hidden === false) delete out.hidden;
+    if (Array.isArray(out.children)) {
+      if (out.children.length === 0) delete out.children;
+      else out.children = canonicalTree(out.children);
+    }
+    return out;
+  });
+}
+
 function patchTree(previous?, next?): any {
   const data = { tree: structuredClone(previous) };
   for (const [path, value] of Object.entries<any>(diffTree(previous, next, 'tree'))) {
@@ -24,7 +40,7 @@ function patchTree(previous?, next?): any {
     for (const part of parts.slice(0, -1)) target = target[part];
     target[parts.at(-1)!] = structuredClone(value);
   }
-  assert.deepEqual(data.tree, next);
+  assert.deepEqual(canonicalTree(data.tree), canonicalTree(next));
 }
 
 function normalizedNode(node?, segments?): any {
@@ -57,7 +73,7 @@ function normalizedNode(node?, segments?): any {
     text: node.text ?? '',
     style: node.style ?? '',
     cls: (node.cls ?? '').replace(/rn-l\d+/g, 'rn-l'),
-    hidden: node.hidden,
+    hidden: Boolean(node.hidden),
     attributes: node.attributes ?? {},
     children: (children ?? []).map((child) => normalizedNode(child, segments)),
   };

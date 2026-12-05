@@ -253,7 +253,7 @@ test('Suspense hiding an ancestor cancels a press, but restored nodes can be pre
   assert.equal(longPresses, 0);
   api.dispatch(id('restore'), pressEvent('tap', 12));
   assert.equal(id('press'), pressId);
-  assert.equal(findTestID(tree()[0], 'hidden-ancestor').hidden, false);
+  assert.equal(Boolean(findTestID(tree()[0], 'hidden-ancestor').hidden), false);
   api.dispatch(pressId, pressEvent('touchstart', 13));
   t.mock.timers.tick(500);
   assert.equal(longPresses, 1);

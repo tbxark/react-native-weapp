@@ -95,22 +95,25 @@ function diffNode(before: any, after: any, nodePath: any, patch: any, splices?: 
     return;
   }
   for (const field of fields) {
-    if (field === 'segment') {
-      if (Boolean(before.segment) !== Boolean(after.segment)) patch[`${nodePath}.segment`] = Boolean(after.segment);
-    } else if (field === 'watchMove') {
-      if (Boolean(before.watchMove) !== Boolean(after.watchMove))
-        patch[`${nodePath}.watchMove`] = Boolean(after.watchMove);
+    if (field === 'segment' || field === 'watchMove' || field === 'hidden') {
+      if (Boolean(before[field]) !== Boolean(after[field])) patch[`${nodePath}.${field}`] = Boolean(after[field]);
     } else if (field === 'anim') {
       if (before.anim !== after.anim) patch[`${nodePath}.anim`] = after.anim ?? null;
-    } else if (before[field] !== after[field]) {
-      patch[`${nodePath}.${field}`] = after[field];
+    } else {
+      const prevVal = before[field] ?? '';
+      const nextVal = after[field] ?? '';
+      if (prevVal !== nextVal) patch[`${nodePath}.${field}`] = nextVal;
     }
   }
   if (attributesChanged(before.attributes ?? {}, after.attributes ?? {})) {
     patch[`${nodePath}.attributes`] = after.attributes ?? {};
   }
   if (after.childRows) diffKeyedChildren(before, after, nodePath, patch, splices);
-  else diffChildren(before.children, after.children, `${nodePath}.children`, patch, splices);
+  else if (!before.children && after.children) patch[`${nodePath}.children`] = after.children;
+  else if (before.children && !after.children) patch[`${nodePath}.children`] = [];
+  else if (before.children && after.children) {
+    diffChildren(before.children, after.children, `${nodePath}.children`, patch, splices);
+  }
 }
 
 function diffOrder(previous: { id: number }[], next: { id: number }[], path: string, patch: Record<string, any>) {
@@ -138,7 +141,7 @@ function diffKeyedChildren(
   patch: Record<string, any>,
   splices?: DataSplice[],
 ) {
-  diffOrder(before.children, after.children, `${nodePath}.children`, patch);
+  diffOrder(before.children ?? [], after.children ?? [], `${nodePath}.children`, patch);
   for (let index = 0; index < after.childRows.length; index++) {
     const previous = before.childRows[index];
     const next = after.childRows[index];

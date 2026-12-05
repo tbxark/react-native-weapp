@@ -1,5 +1,5 @@
 import { applyDiffUpdates, type DataSplice, diffTree, supportsArraySplice } from './diff.js';
-import { emitMetric, metricBytes, metricObserver, metricTime } from './metrics.js';
+import { attachNativeUpdateMetrics, emitMetric, metricBytes, metricObserver, metricTime } from './metrics.js';
 
 export const registry = new Map();
 const measureStates = new WeakMap();
@@ -324,6 +324,7 @@ export function createSegmentComponent(): any {
         entry.attachment = attachment;
         entry.shown = entry.latest;
         holder.layout?.invalidate?.(id);
+        attachNativeUpdateMetrics(this, 'segment');
         const patch = { tree: entry.latest };
         const observer = metricObserver();
         if (observer) emitMetric(observer, { kind: 'setData', scope: 'segment', paths: 1, bytes: metricBytes(patch) });

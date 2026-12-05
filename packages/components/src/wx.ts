@@ -199,10 +199,13 @@ export function WeappButton({
   sendMessageImg,
   showMessageCard,
   appParameter,
+  phoneNumberNoQuotaToast,
   onPress,
   onGetPhoneNumber,
+  onGetRealtimePhoneNumber,
   onGetUserInfo,
   onChooseAvatar,
+  onAgreePrivacyAuthorization,
   onContact,
   onLaunchApp,
   onOpenSetting,
@@ -227,6 +230,7 @@ export function WeappButton({
         'send-message-img': sendMessageImg,
         'show-message-card': showMessageCard,
         'app-parameter': appParameter,
+        ...(phoneNumberNoQuotaToast !== undefined && { 'phone-number-no-quota-toast': phoneNumberNoQuotaToast }),
       },
       events: disabled
         ? undefined
@@ -243,8 +247,10 @@ export function WeappButton({
                 );
               }),
             getphonenumber: handler(onGetPhoneNumber),
+            getrealtimephonenumber: handler(onGetRealtimePhoneNumber),
             getuserinfo: handler(onGetUserInfo),
             chooseavatar: handler(onChooseAvatar),
+            agreeprivacyauthorization: handler(onAgreePrivacyAuthorization),
             contact: handler(onContact),
             launchapp: handler(onLaunchApp),
             opensetting: handler(onOpenSetting),

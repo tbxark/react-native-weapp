@@ -15,7 +15,9 @@ test('every host attribute and event is generated at every WXML depth', () => {
   const wxml = templatesSource();
   for (const [name, { attributes = [], events = [], optionalEvents = [] }] of Object.entries(hosts)) {
     const elements = [...wxml.matchAll(new RegExp(`<${name}\\s[^>]*>`, 'g'))];
-    assert.equal(elements.length, templateDepth, name);
+    const hasTouchmoveBranch = optionalEvents.includes('touchmove');
+    assert.equal(elements.length, hasTouchmoveBranch ? templateDepth * 2 : templateDepth, name);
+    let touchmoveCount = 0;
     for (const [element] of elements) {
       assert.equal([...element.matchAll(/(?:^|\s)id="/g)].length, 1, `${name} has one id`);
       for (const attribute of attributes) {
@@ -29,12 +31,14 @@ test('every host attribute and event is generated at every WXML depth', () => {
         assert.ok(element.includes(` bind${event}="onWeappEvent"`), `${name}.${event}`);
         assert.ok(element.includes(' data-node-id="{{node.id}}"'), `${name} event target`);
       }
-      for (const event of optionalEvents) {
-        if (event === 'touchmove') {
-          assert.ok(element.includes(` bindtouchmove="{{node.watchMove ? 'onWeappEvent' : ''}}"`), `${name}.${event}`);
-        }
+      if (element.includes(' bindtouchmove="onWeappEvent"')) {
+        assert.ok(element.includes(`node.type === '${name}' && node.watchMove`), `${name}.touchmove watch branch`);
+        touchmoveCount++;
+      } else {
+        assert.equal(element.includes('bindtouchmove'), false, `${name} avoids empty bindtouchmove expressions`);
       }
     }
+    if (hasTouchmoveBranch) assert.equal(touchmoveCount, templateDepth, `${name} touchmove branch count`);
   }
 });
 
@@ -72,7 +76,9 @@ test('the Web tag mapping explicitly covers every host and renders its mapped el
     "node.type === 'map' || node.type === 'web-view'",
     "node.type === 'video'",
     "node.type === 'progress'",
+    "node.type === 'root-portal'",
     "node.type === 'scroll-view'",
+    "node.type === 'text'",
   ]) {
     assert.ok(webSource.includes(expectedCase), `Missing Web describe branch: ${expectedCase}`);
   }

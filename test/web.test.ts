@@ -992,3 +992,32 @@ test('web keep-alive pushes fresh frames and reuses cached frames on hashchange 
   dom.window.dispatchEvent(new HashChangeEvent('hashchange'));
   assert.equal(document.querySelector('[data-testid="inc-a"] span')!.textContent, '1');
 });
+
+test('renderToHTML aligns text, cursor-color, nickname input, and root-portal parity', () => {
+  const html = renderToHTML([
+    {
+      id: 1,
+      type: 'root-portal',
+      attributes: { enable: true },
+      children: [
+        {
+          id: 2,
+          type: 'text',
+          attributes: { 'user-select': true, 'max-lines': 2 },
+          children: [{ id: 3, type: '#text', text: 'hello' }],
+        },
+        {
+          id: 4,
+          type: 'input',
+          attributes: { type: 'nickname', 'cursor-color': '#123456' },
+          children: [],
+        },
+      ],
+    },
+  ]);
+  assert.match(html, /^<div[^>]*style="display:contents"/);
+  assert.match(html, /user-select:text/);
+  assert.match(html, /-webkit-line-clamp:2/);
+  assert.match(html, /caret-color:#123456/);
+  assert.match(html, /type="text"/);
+});

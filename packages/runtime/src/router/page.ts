@@ -168,6 +168,8 @@ export function createRoutePage(definition: any) {
   const RouteRoot = createRouteScreen(definition);
   const base = createPage(RouteRoot, {
     share: definition.share,
+    ...(definition.initialRenderingCache ? { initialRenderingCache: definition.initialRenderingCache } : {}),
+    ...(definition.suspendHiddenUpdates ? { suspendHiddenUpdates: true } : {}),
     extraProps(instance: any) {
       instance.weappFocusStore = createFocusStore();
       instance.weappVisible = true;
@@ -178,6 +180,7 @@ export function createRoutePage(definition: any) {
     ...base,
     onShow(this: any) {
       this.weappVisible = true;
+      base.onShow?.call(this);
       showRoute(this);
       const pending = pendingParamsStore[definition.route.page];
       const entry = currentRoute.pages.get(this);
@@ -195,6 +198,7 @@ export function createRoutePage(definition: any) {
     },
     onHide(this: any) {
       this.weappVisible = false;
+      base.onHide?.call(this);
       hideRoute(this);
       this.weappFocusStore?.set(false);
     },

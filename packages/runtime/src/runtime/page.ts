@@ -3,7 +3,7 @@ import { applyDiffUpdates, type DataSplice, diffTree, supportsArraySplice } from
 import { mount } from './renderer.js';
 import { PageContext } from './page-context.js';
 import { measureAllLayouts, measureLayouts, publish, registry } from './segments.js';
-import { emitMetric, metricBytes, metricObserver, metricTime } from './metrics.js';
+import { attachNativeUpdateMetrics, emitMetric, metricBytes, metricObserver, metricTime } from './metrics.js';
 
 export function createPage(Screen: any, options: any = {}): any {
   return {
@@ -21,7 +21,13 @@ export function createPage(Screen: any, options: any = {}): any {
     onLoad(this: any, query: any = {}) {
       let previous: any = [];
       const owned = new Set();
-      const holder: any = { page: this, closed: false, pageLayout: { write: 0, completed: 0, snapshot: [] } };
+      const holder: any = {
+        page: this,
+        closed: false,
+        hidden: false,
+        suspendedLayout: false,
+        pageLayout: { write: 0, completed: 0, snapshot: [] },
+      };
       // Commits of one turn are applied together: an effect that sets state
       // right after a commit, or several updates inside one event, would
       // otherwise cross to the render layer once per commit. The initial
@@ -30,6 +36,7 @@ export function createPage(Screen: any, options: any = {}): any {
       let pending: [any, any, boolean] | null = null;
       let queued = false;
       let mounted = false;
+      let initialCached = false;
       const commit = (next: any, segments: any, layoutDirty = true) => {
         const flushSegments = publish(holder, segments, owned);
         const observer = metricObserver();
@@ -59,27 +66,39 @@ export function createPage(Screen: any, options: any = {}): any {
             applyDiffUpdates(this, splices ?? [], patch);
           }
         }
+        if (
+          !initialCached &&
+          options.initialRenderingCache === 'dynamic' &&
+          typeof this.setInitialRenderingCache === 'function'
+        ) {
+          initialCached = true;
+          this.setInitialRenderingCache({ tree: next });
+        }
         flushSegments();
         previous = next;
       };
-      const flush = () => {
+      const flush = (): boolean => {
         queued = false;
+        if (holder.closed || holder.hidden) return false;
         const args = pending;
         pending = null;
-        if (args && !holder.closed) commit(...args);
+        if (!args) return false;
+        commit(...args);
+        return Boolean(args[2]);
       };
       holder.flush = flush;
       holder.dispatch = (id: any, event: any) => {
         try {
           return this.weappRoot?.dispatch(id, event);
         } finally {
-          if (pending) flush();
+          if (pending && !holder.hidden) flush();
         }
       };
       this.weappHolder = holder;
       this.weappShareOptions = options.share ?? {};
       this.weappShareHandlers = { message: new Map(), timeline: new Map() };
       this.weappOwnedSegments = owned;
+      attachNativeUpdateMetrics(this, 'page');
       this.weappRoot = mount(
         createElement(
           PageContext.Provider,
@@ -88,7 +107,7 @@ export function createPage(Screen: any, options: any = {}): any {
         ),
         (next: any, segments: any, layoutDirty = true) => {
           pending = pending ? [next, segments, pending[2] || layoutDirty] : [next, segments, layoutDirty];
-          if (mounted && !queued) {
+          if (mounted && !queued && !holder.hidden) {
             queued = true;
             Promise.resolve().then(flush);
           }
@@ -96,14 +115,38 @@ export function createPage(Screen: any, options: any = {}): any {
       );
       holder.layout = this.weappRoot.layout;
       this.weappRoot.onImageLoad = () => {
-        if (!holder.closed && holder.pageLayout.completed > 0) measureAllLayouts(holder, this);
+        if (holder.closed || holder.pageLayout.completed <= 0) return;
+        if (holder.hidden) {
+          holder.suspendedLayout = true;
+          return;
+        }
+        measureAllLayouts(holder, this);
       };
       mounted = true;
       flush();
       if (typeof wx !== 'undefined' && typeof wx.onWindowResize === 'function') {
-        this.weappResizeHandler = () => measureAllLayouts(holder, this);
+        this.weappResizeHandler = () => {
+          if (holder.hidden) {
+            holder.suspendedLayout = true;
+            return;
+          }
+          measureAllLayouts(holder, this);
+        };
         wx.onWindowResize(this.weappResizeHandler);
       }
+    },
+    onShow(this: any) {
+      const holder = this.weappHolder;
+      if (!holder || holder.closed) return;
+      holder.hidden = false;
+      const layoutFlushed = holder.flush?.();
+      if (holder.suspendedLayout) {
+        holder.suspendedLayout = false;
+        if (!layoutFlushed && holder.pageLayout.completed > 0) measureAllLayouts(holder, this);
+      }
+    },
+    onHide(this: any) {
+      if (options.suspendHiddenUpdates && this.weappHolder) this.weappHolder.hidden = true;
     },
     onWeappEvent(this: any, event: any) {
       return this.weappHolder?.dispatch(event.currentTarget.dataset.nodeId, event);

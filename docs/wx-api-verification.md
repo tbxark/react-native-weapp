@@ -89,9 +89,8 @@ export function AccountActions({ submitLoginCode, submitPhoneCode, reportFailure
 `error` 在官方文档中仅适用于 `launchApp`，不是所有授权失败的统一入口；
 应在各能力回调的 `nativeEvent` 中判断结果。`share` 提供按钮入口，页面内容由显式配置开启的 `useShareMessage` / `useShareTimeline` 提供，见[分享与业务能力指南](weapp-native-capabilities.md)；普通 tap 不代表分享成功。
 
-另外仅支持官方[隐私授权文档](https://developers.weixin.qq.com/miniprogram/dev/framework/user-privacy/PrivacyAuthorize.md)
-明确列出的 `getPhoneNumber|agreePrivacyAuthorization` 和
-`getUserInfo|agreePrivacyAuthorization` 两种组合，均从 **2.32.3** 起支持，沿用对应能力回调。
+另外支持官方[隐私授权文档](https://developers.weixin.qq.com/miniprogram/dev/framework/user-privacy/PrivacyAuthorize.md)
+明确列出的独立 `agreePrivacyAuthorization`、实时手机号 `getRealtimePhoneNumber`（2.21.2 起）、以及 `getPhoneNumber|agreePrivacyAuthorization`、`getRealtimePhoneNumber|agreePrivacyAuthorization` 和 `getUserInfo|agreePrivacyAuthorization` 组合（2.32.3 起），并提供 `phoneNumberNoQuotaToast`、`onGetRealtimePhoneNumber` 与 `onAgreePrivacyAuthorization` 回调。
 不支持任意 `openType` 拼接；组合也不免除小程序隐私声明、账号资格和用户同意要求。
 
 ### 凭据与服务端边界

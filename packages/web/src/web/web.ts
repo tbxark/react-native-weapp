@@ -17,6 +17,7 @@ const tags: Record<string, string> = {
   video: 'video',
   'web-view': 'div',
   progress: 'progress',
+  'root-portal': 'div',
   'scroll-view': 'div',
 };
 const objectFit: Record<string, string> = {
@@ -47,6 +48,7 @@ function css(base: any, extra: any) {
 
 function inputType(attributes: any) {
   if (attributes.password) return 'password';
+  if (attributes.type === 'nickname') return 'text';
   return attributes.type === 'digit' || attributes.type === 'number' ? 'number' : attributes.type || 'text';
 }
 
@@ -56,7 +58,15 @@ function describe(node: any, assetBase: any) {
   const attrs: Record<string, any> = {};
   let style = node.style || '';
   let content: any;
-  if (node.type === 'image') {
+  if (node.type === 'text') {
+    if (attributes['user-select'] || attributes.selectable) style = css(style, 'user-select:text');
+    if (attributes['max-lines'] > 0) {
+      style = css(
+        style,
+        `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${attributes['max-lines']};overflow:hidden`,
+      );
+    }
+  } else if (node.type === 'image') {
     const src = attributes.src ?? '';
     attrs.src = src.startsWith('/') ? `${assetBase}${src}` : src;
     const fit = objectFit[attributes.mode];
@@ -69,12 +79,14 @@ function describe(node: any, assetBase: any) {
     if (attributes.maxlength != null && attributes.maxlength !== -1) attrs.maxlength = attributes.maxlength;
     attrs.type = inputType(attributes);
     if (attributes['confirm-type']) attrs.enterkeyhint = attributes['confirm-type'];
+    if (attributes['cursor-color']) style = css(style, `caret-color:${attributes['cursor-color']}`);
   } else if (node.type === 'textarea') {
     content = attributes.value ?? '';
     if (attributes.placeholder) attrs.placeholder = attributes.placeholder;
     if (attributes.disabled) attrs.disabled = true;
     if (attributes.maxlength != null && attributes.maxlength !== -1) attrs.maxlength = attributes.maxlength;
     if (attributes['confirm-type']) attrs.enterkeyhint = attributes['confirm-type'];
+    if (attributes['cursor-color']) style = css(style, `caret-color:${attributes['cursor-color']}`);
   } else if (node.type === 'switch') {
     attrs.type = 'checkbox';
     attrs.role = 'switch';
@@ -121,6 +133,8 @@ function describe(node: any, assetBase: any) {
   } else if (node.type === 'progress') {
     attrs.max = 100;
     attrs.value = attributes.percent ?? 0;
+  } else if (node.type === 'root-portal') {
+    style = css(style, 'display:contents');
   } else if (node.type === 'scroll-view') {
     const x = Boolean(attributes['scroll-x']);
     const y = Boolean(attributes['scroll-y']);
@@ -144,12 +158,12 @@ function htmlAttributes(attrs: any) {
 }
 
 function effectiveChildren(node: any, segments: any) {
-  return node.segment ? (segments?.get(node.id) ?? []) : node.children;
+  return node.segment ? (segments?.get(node.id) ?? []) : (node.children ?? []);
 }
 
 function renderNode(node: any, assetBase: any, segments: any) {
   if (node.hidden) return '';
-  if (node.type === '#text') return escapeText(node.text);
+  if (node.type === '#text') return escapeText(node.text ?? '');
   const { tag, attrs, style, content } = describe(node, assetBase);
   const all: Record<string, any> = { ...attrs };
   if (style) all.style = style;
@@ -198,7 +212,8 @@ export function mountDom(element: any, container: any, { document = globalThis.d
 
   function sync(node: any, el: any, previous: any) {
     if (node.type === '#text') {
-      if (el.data !== node.text) el.data = node.text;
+      const nextText = node.text ?? '';
+      if (el.data !== nextText) el.data = nextText;
       return;
     }
     const { attrs, style } = describe(node, assetBase);

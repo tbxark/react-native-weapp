@@ -2,9 +2,11 @@ import { createRef } from 'react';
 import {
   Animated,
   FlatList,
+  Image,
   Linking,
   ScrollView,
   Text,
+  TextInput,
   View,
   type ListHandle,
   type ScrollViewHandle,
@@ -34,11 +36,15 @@ import {
 const locationConfig: WeappBuildConfig = defineConfig({
   pages: { 'pages/index/index': './App.tsx' },
   reactCompiler: true,
+  initialRenderingCache: 'dynamic',
   requiredPrivateInfos: ['getLocation'],
   permission: { 'scope.userLocation': { desc: '用于显示附近门店' } },
+  renderOptimization: { metrics: true, keyedChildren: true, suspendHiddenUpdates: true },
   experimental: { componentFramework: 'glass-easel', renderer: 'webview' },
 });
 void locationConfig;
+// @ts-expect-error initialRenderingCache only accepts static or dynamic.
+void defineConfig({ initialRenderingCache: 'always' });
 // @ts-expect-error defineConfig checks WeappBuildConfig keys strictly.
 void defineConfig({ reactCompiler: 'true' });
 // @ts-expect-error experimental.renderer only accepts webview or skyline.
@@ -60,7 +66,30 @@ const phoneOpenType: WeappOpenType = 'getPhoneNumber|agreePrivacyAuthorization';
   onPress={({ nativeEvent }) => nativeEvent.pageX?.toFixed(1)}
   onGetPhoneNumber={({ nativeEvent }) => nativeEvent.code?.toUpperCase()}
 />;
+<WeappButton
+  openType="getRealtimePhoneNumber|agreePrivacyAuthorization"
+  phoneNumberNoQuotaToast={false}
+  onGetRealtimePhoneNumber={({ nativeEvent }) => nativeEvent.code?.toUpperCase()}
+  onAgreePrivacyAuthorization={({ nativeEvent }) => void nativeEvent}
+/>;
+<WeappButton openType="agreePrivacyAuthorization" />;
 <WeappButton openType="chooseAvatar" onChooseAvatar={({ nativeEvent }) => nativeEvent.avatarUrl.toUpperCase()} />;
+<TextInput
+  inputMode="nickname"
+  selectionColor="#111"
+  selection={{ start: 0, end: 2 }}
+  holdKeyboard
+  alwaysEmbed
+  onNicknameReview={({ nativeEvent }) => Boolean(nativeEvent.pass)}
+/>;
+<Image src="/a.webp" resizeMode="widthFix" webp showMenuByLongpress fadeIn />;
+<ScrollView
+  scrollIntoView="anchor"
+  scrollAnchoring
+  enableBackToTop
+  onScrollBeginDrag={() => {}}
+  onScrollEndDrag={() => {}}
+/>;
 <WeappNative
   type="map"
   attributes={{

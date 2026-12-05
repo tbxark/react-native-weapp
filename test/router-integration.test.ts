@@ -239,7 +239,7 @@ function loadProject(output?, wxMock?, pages?, scheduleTimeout = setTimeout): an
       const entered = new Set<any>();
       const walk = (tree) => {
         for (const node of tree) {
-          walk(node.children);
+          walk(node.children ?? []);
           if (!node.segment) continue;
           reachable.add(node.id);
           const instance = instances.get(node.id) ?? createInstance(node.id);
@@ -274,7 +274,7 @@ function nodes(tree?, instances?): any {
     items.flatMap((node) => {
       const instance = node.segment ? instances?.get(node.id) : undefined;
       const nested = instance && !entered.has(node.id) ? walk(instance.data.tree, new Set([...entered, node.id])) : [];
-      return [node, ...walk(node.children, entered), ...nested];
+      return [node, ...walk(node.children ?? [], entered), ...nested];
     });
   return walk(tree ?? []);
 }

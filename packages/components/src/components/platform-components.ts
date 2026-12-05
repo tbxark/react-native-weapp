@@ -21,7 +21,7 @@ export function Modal({
     else onDismiss?.();
   }, [visible, onShow, onDismiss]);
   if (!visible) return null;
-  return createElement(
+  const content = createElement(
     View,
     {
       style: [
@@ -33,6 +33,8 @@ export function Modal({
     transparent && onRequestClose ? createElement(Pressable, { style: fill, onPress: onRequestClose }) : null,
     children,
   );
+  if (typeof __RN_WEAPP_WEB__ !== 'undefined' && __RN_WEAPP_WEB__) return content;
+  return createElement('root-portal', { attributes: { enable: true } }, content);
 }
 
 export function DrawerLayoutAndroid({

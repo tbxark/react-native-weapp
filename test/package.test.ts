@@ -137,7 +137,7 @@ function loadProject(output?): any {
       const entered = new Set<any>();
       const walk = (tree) => {
         for (const node of tree) {
-          walk(node.children);
+          walk(node.children ?? []);
           if (!node.segment) continue;
           reachable.add(node.id);
           const instance = instances.get(node.id) ?? createInstance(node.id);
@@ -180,7 +180,7 @@ function nodes(tree?, instances?): any {
     items.flatMap((node) => {
       const instance = node.segment ? instances?.get(node.id) : undefined;
       const nested = instance && !entered.has(node.id) ? walk(instance.data.tree, new Set([...entered, node.id])) : [];
-      return [node, ...walk(node.children, entered), ...nested];
+      return [node, ...walk(node.children ?? [], entered), ...nested];
     });
   return walk(tree);
 }
@@ -553,12 +553,12 @@ test('CLI builds the shared dashboard and a second page with incremental updates
   assert.ok(!Object.hasOwn(patches[1], 'tree'));
   assert.ok(JSON.stringify(patches[1]).length < JSON.stringify(patches[0]).length);
   press(page, 'filter-orders');
-  const filtered = nodes(page.data.tree).map(({ text }) => text);
+  const filtered = nodes(page.data.tree).map(({ text }) => text ?? '');
   assert.ok(filtered.includes('2'));
   assert.ok(filtered.some((text) => text.includes('埃塞俄比亚')));
   assert.ok(!filtered.some((text) => text.includes('冰美式')));
   press(page, 'filter-orders');
-  assert.ok(nodes(page.data.tree).some(({ text }) => text.includes('冰美式')));
+  assert.ok(nodes(page.data.tree).some(({ text }) => (text ?? '').includes('冰美式')));
 
   const detail = load('pages/details/index', { name: 'Details' });
   const [root] = detail.page.data.tree;
@@ -775,7 +775,8 @@ test('children diffs stay small and event entries survive keyed moves', async (t
   assert.ok(Object.keys(reorder).every((path) => indexPatch.test(path)));
 
   press(page, 'toggle');
-  const stripIds = (tree) => tree.map(({ id, children, ...node }) => ({ ...node, children: stripIds(children) }));
+  const stripIds = (tree: any[] = []): any[] =>
+    tree.map(({ id, children, ...node }) => ({ ...node, children: stripIds(children) }));
   const fresh = load('pages/list/index', { final: '1' });
   assert.deepEqual(stripIds(page.data.tree), stripIds(fresh.page.data.tree));
 
@@ -1258,8 +1259,8 @@ test('generated styles use RN font and box defaults and map pointerEvents classe
   assert.match(boxOnly.cls, /rnw-box-only/);
   assert.match(boxOnly.style, /pointer-events:auto/);
   assert.equal(auto.cls, 'rnw-view');
-  assert.equal(auto.style, '');
-  assert.doesNotMatch(auto.style, /pointer-events/);
+  assert.equal(auto.style ?? '', '');
+  assert.doesNotMatch(auto.style ?? '', /pointer-events/);
 });
 
 test('hosts pruning reduces node.wxml and splits WeappMap/WeappVideo/WeappWebView', async (t) => {
@@ -1623,9 +1624,14 @@ test('glass-easel capability probing uses spliceArrayDataOnPath and experimental
   await writeFile(join(cwd, 'package.json'), '{"name":"skyline-app","private":true}');
   await writeFile(
     join(cwd, 'App.tsx'),
-    `import { ProgressBarAndroid, View } from 'react-native';
+    `import { ProgressBarAndroid, Text, View } from 'react-native';
      export default function App() {
-       return <View><ProgressBarAndroid indeterminate={false} progress={0.5} color="#07c160" /></View>;
+       return (
+         <View>
+           <ProgressBarAndroid indeterminate={false} progress={0.5} color="#07c160" />
+           <Text numberOfLines={2} selectable>skyline text</Text>
+         </View>
+       );
      }`,
   );
   const cfg = join(cwd, 'weapp.skyline.config.mjs');
@@ -1653,5 +1659,231 @@ test('glass-easel capability probing uses spliceArrayDataOnPath and experimental
   );
   assert.equal(progressBarContainer.children[0].type, 'view');
   assert.match(progressBarContainer.children[0].style, /width:50%/);
+  const skylineText = loaded.page.data.tree[0].children[1];
+  assert.equal(skylineText.type, 'text');
+  assert.equal(skylineText.attributes['max-lines'], 2);
+  assert.equal(skylineText.attributes.overflow, 'ellipsis');
+  assert.equal(skylineText.attributes['user-select'], true);
   loaded.page.onUnload();
+});
+
+test('updated WeChat component attributes, Modal root-portal, and events work across primitives', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'rnweapp-wx-components-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'package.json'), '{"name":"wx-compat-app","private":true}');
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `import { Image, Modal, ScrollView, Text, TextInput, View } from 'react-native';
+     export default function App() {
+       return (
+         <View>
+           <Text selectable testID="txt">copyable</Text>
+           <TextInput
+             testID="nick"
+             inputMode="nickname"
+             selectionColor="#ff0000"
+             holdKeyboard
+             alwaysEmbed
+             selection={{ start: 1, end: 4 }}
+             onNicknameReview={() => {}}
+           />
+           <TextInput testID="area" multiline autoHeight holdKeyboard cursorColor="#00ff00" selection={{ start: 2 }} />
+           <ScrollView
+             testID="sv"
+             scrollIntoView="target"
+             maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+             enableBackToTop
+             onScrollBeginDrag={() => {}}
+             onScrollEndDrag={() => {}}
+           />
+           <Image testID="img" src="https://example.invalid/a.webp" resizeMode="widthFix" webp showMenuByLongpress fadeIn />
+           <Modal visible testID="modal"><Text>inside-modal</Text></Modal>
+         </View>
+       );
+     }`,
+  );
+  const cfg = join(cwd, 'weapp.config.mjs');
+  await writeFile(cfg, `export default { pages: { 'pages/index/index': './App.tsx' } };`);
+  await run(process.execPath, [cli, cfg]);
+  const out = join(cwd, 'dist-weapp');
+  const pageRunner = loadProject(out);
+  const loaded = pageRunner('pages/index/index', {});
+  t.after(() => loaded.page.onUnload());
+
+  const txt = getNode(loaded.page, 'txt');
+  assert.equal(txt.attributes['user-select'], true);
+  const nick = getNode(loaded.page, 'nick');
+  assert.equal(nick.attributes.type, 'nickname');
+  assert.equal(nick.attributes['cursor-color'], '#ff0000');
+  assert.equal(nick.attributes['hold-keyboard'], true);
+  assert.equal(nick.attributes['always-embed'], true);
+  assert.equal(nick.attributes['selection-start'], 1);
+  assert.equal(nick.attributes['selection-end'], 4);
+  const area = getNode(loaded.page, 'area');
+  assert.equal(area.attributes['auto-height'], true);
+  assert.equal(area.attributes['cursor-color'], '#00ff00');
+  assert.equal(area.attributes.cursor, 2);
+  const sv = getNode(loaded.page, 'sv');
+  assert.equal(sv.attributes['scroll-into-view'], 'target');
+  assert.equal(sv.attributes['scroll-anchoring'], true);
+  assert.equal(sv.attributes.enhanced, true);
+  assert.equal(sv.attributes['enable-back-to-top'], true);
+  const img = getNode(loaded.page, 'img');
+  assert.equal(img.attributes.mode, 'widthFix');
+  assert.equal(img.attributes.webp, true);
+  assert.equal(img.attributes['show-menu-by-longpress'], true);
+  assert.equal(img.attributes['fade-in'], true);
+
+  const rootChildren = loaded.page.data.tree[0].children;
+  const portal = rootChildren.find((n: any) => n.type === 'root-portal');
+  assert.ok(portal, 'Modal wraps content in native root-portal');
+  assert.equal(portal.attributes.enable, true);
+  assert.equal(portal.children[0].testID, 'modal');
+});
+
+test('sparse node serialization, suspendHiddenUpdates, initialRenderingCache dynamic, and native update metrics work together', async (t) => {
+  const { createPage } = await import('../packages/runtime/src/runtime/page.js');
+  const { runDiscreteWork } = await import('../packages/runtime/src/runtime/renderer.js');
+
+  // 1. Verify sparse serialization omits empty defaults and diff handles empty <-> non-empty transitions cleanly.
+  let setItems: any;
+  let setLabel: any;
+  function SparseScreen() {
+    const [items, nextItems] = useState<string[]>([]);
+    const [label, nextLabel] = useState('');
+    setItems = nextItems;
+    setLabel = nextLabel;
+    return createElement(
+      'view',
+      { baseClass: '' },
+      label ? createElement('text', { testID: 'lbl' }, label) : null,
+      items.map((item) => createElement('view', { key: item, testID: item })),
+    );
+  }
+  const patches: any[] = [];
+  let cachedInitial: any = null;
+  let setterRef: any;
+  const pageState: any = {
+    ...createPage(SparseScreen, { suspendHiddenUpdates: true, initialRenderingCache: 'dynamic' }),
+    setInitialRenderingCache(payload: any) {
+      cachedInitial = payload;
+    },
+    setData(patch: Record<string, any>, cb?: () => void) {
+      patches.push(patch);
+      cb?.();
+    },
+    createSelectorQuery: () => ({ select: () => ({ boundingClientRect: () => ({}) }), exec: (cb: any) => cb([]) }),
+  };
+  setterRef = pageState;
+  setterRef.onLoad();
+  t.after(() => setterRef.onUnload());
+
+  const initialNode = patches[0].tree[0];
+  assert.equal(Object.hasOwn(initialNode, 'testID'), false);
+  assert.equal(Object.hasOwn(initialNode, 'style'), false);
+  assert.equal(Object.hasOwn(initialNode, 'hidden'), false);
+  assert.equal(Object.hasOwn(initialNode, 'cls'), false);
+  assert.equal(Object.hasOwn(initialNode, 'children'), false);
+  assert.ok(cachedInitial?.tree?.length === 1);
+
+  // Transition 0 -> 2 children cleanly populates array.
+  runDiscreteWork(() => setItems(['a', 'b']));
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(patches.length, 2);
+  assert.equal(patches[1]['tree[0].children'].length, 2);
+
+  // Hide page, trigger multiple state updates in background: 0 setData emitted until onShow.
+  setterRef.onHide();
+  runDiscreteWork(() => {
+    setItems(['c']);
+    setLabel('resumed');
+  });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(patches.length, 2, 'background onHide suspends setData commits');
+
+  setterRef.onShow();
+  assert.equal(patches.length, 3, 'onShow flushes one coalesced update');
+  assert.equal(patches[2]['tree[0].children[0]'].testID, 'lbl');
+  assert.equal(patches[2]['tree[0].children[0]'].children[0].text, 'resumed');
+  assert.equal(patches[2]['tree[0].children[1]'].testID, 'c');
+
+  // 2. CLI build check for initialRenderingCache: 'dynamic', suspendHiddenUpdates, and setUpdatePerformanceListener.
+  const cwd = await mkdtemp(join(tmpdir(), 'rnweapp-render-opt-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'package.json'), '{"name":"render-opt-app","private":true}');
+  await writeFile(
+    join(cwd, 'App.tsx'),
+    `import { Text, View } from 'react-native'; export default () => <View><Text>cached</Text></View>;`,
+  );
+  const cfg = join(cwd, 'weapp.config.mjs');
+  await writeFile(
+    cfg,
+    `export default {
+      pages: { 'pages/index/index': './App.tsx' },
+      initialRenderingCache: 'dynamic',
+      renderOptimization: { metrics: true, suspendHiddenUpdates: true },
+    };`,
+  );
+  await run(process.execPath, [cli, cfg]);
+  const out = join(cwd, 'dist-weapp');
+  const pageJson = JSON.parse(await readFile(join(out, 'pages/index/index.json'), 'utf8'));
+  assert.equal(pageJson.initialRenderingCache, 'dynamic');
+
+  // Verify generated bundle triggers setInitialRenderingCache & setUpdatePerformanceListener when available.
+  const modules = new Map<string, any>();
+  let pageDef: any;
+  const recordedMetrics: any[] = [];
+  const loadBuilt = (p: string): any => {
+    if (modules.has(p)) return modules.get(p).exports;
+    const mod = { exports: {} };
+    modules.set(p, mod);
+    runInNewContext(
+      readFileSync(p, 'utf8'),
+      {
+        module: mod,
+        exports: mod.exports,
+        require: (id: string) => loadBuilt(resolve(dirname(p), id)),
+        Page: (def: any) => {
+          pageDef = def;
+        },
+        Component: () => {},
+        console,
+        performance,
+        wx: {
+          __rnWeappMetrics(rec: any) {
+            recordedMetrics.push(rec);
+          },
+        },
+        setTimeout,
+        clearTimeout,
+      },
+      { filename: p },
+    );
+    return mod.exports;
+  };
+  loadBuilt(join(out, 'pages/index/index.js'));
+  let perfCb: any;
+  let initialCacheCall = 0;
+  const builtPage: any = {
+    ...pageDef,
+    setInitialRenderingCache() {
+      initialCacheCall++;
+    },
+    setUpdatePerformanceListener(_opts: any, cb: any) {
+      perfCb = cb;
+    },
+    setData(_p: any, cb?: any) {
+      cb?.();
+    },
+    createSelectorQuery: () => ({ select: () => ({ boundingClientRect: () => ({}) }), exec: (cb: any) => cb([]) }),
+  };
+  builtPage.onLoad({});
+  assert.equal(initialCacheCall, 1);
+  assert.equal(typeof perfCb, 'function');
+  perfCb({ updateProcessId: 1, pendingStartTimestamp: 10, updateEndTimestamp: 15 });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(recordedMetrics.some((m) => m.kind === 'native-update' && m.updateProcessId === 1));
+  builtPage.onUnload();
 });

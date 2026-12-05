@@ -156,17 +156,17 @@ function samePlainSnapshot(previous: any, next: any) {
     !previous.shape &&
     !previous.childRows &&
     !next.childRows &&
-    previous.testID === next.testID &&
-    previous.text === next.text &&
-    previous.style === next.style &&
-    previous.hidden === next.hidden &&
-    previous.cls === next.cls &&
-    previous.watchMove === next.watchMove &&
+    (previous.testID ?? '') === (next.testID ?? '') &&
+    (previous.text ?? '') === (next.text ?? '') &&
+    (previous.style ?? '') === (next.style ?? '') &&
+    Boolean(previous.hidden) === Boolean(next.hidden) &&
+    (previous.cls ?? '') === (next.cls ?? '') &&
+    Boolean(previous.watchMove) === Boolean(next.watchMove) &&
     previous.anim === next.anim &&
-    previous.segment === next.segment &&
+    Boolean(previous.segment) === Boolean(next.segment) &&
     previous.attributes === next.attributes &&
-    previous.children.length === next.children.length &&
-    previous.children.every((child: any, index: number) => child === next.children[index])
+    (previous.children?.length ?? 0) === (next.children?.length ?? 0) &&
+    (!next.children || next.children.every((child: any, index: number) => child === previous.children[index]))
   );
 }
 
@@ -203,9 +203,8 @@ function serialize(
   node.segmentChildren = undefined;
   if ((atBoundary || isolateSegment) && node.children.length) {
     if (node.type === 'text') {
-      children = [
-        { id: -node.id, type: '#text', testID: '', text: joinedText(node), style: '', hidden: false, children: [] },
-      ];
+      const text = joinedText(node);
+      children = [{ id: -node.id, type: '#text', ...(text ? { text } : {}) }];
     } else {
       segment = true;
       node.segmentChildren = node.children.map((child: any) =>
@@ -226,19 +225,19 @@ function serialize(
   }
   const watchMove = Boolean(node.props.events?.longpress || node.props.events?.touchmove);
   const anim = node.props.anim ? { ...node.props.anim, nodeId: node.id } : node.props.anim;
-  const cache = {
+  const cache: Record<string, any> = {
     id: node.id,
     type: node.type,
-    testID: node.props.testID ?? '',
-    text: node.text,
-    style: node.props.style ?? '',
-    hidden: node.hidden,
-    cls: node.cls,
+    ...(node.props.testID ? { testID: node.props.testID } : {}),
+    ...(node.text ? { text: node.text } : {}),
+    ...(node.props.style ? { style: node.props.style } : {}),
+    ...(node.hidden ? { hidden: true } : {}),
+    ...(node.cls ? { cls: node.cls } : {}),
     ...(watchMove && { watchMove: true }),
     ...(anim !== undefined && { anim }),
     ...(node.props.attributes && { attributes: node.props.attributes }),
     ...(segment && { segment: true }),
-    ...(useKeyedChildren ? encodeKeyedChildren(children) : { children }),
+    ...(useKeyedChildren ? encodeKeyedChildren(children) : children.length ? { children } : {}),
   };
   // Reuse unchanged serialized rows even when React has recomputed their props.
   node.cache = reuseSnapshots && samePlainSnapshot(node.cache, cache) ? node.cache : cache;
@@ -252,7 +251,7 @@ function serialize(
     metrics.verificationMs += metricTime() - started;
     if (!slots) metrics.fallbacks[diagnostic.reason] = (metrics.fallbacks[diagnostic.reason] ?? 0) + 1;
   }
-  if (slots) node.cache = { id: node.id, type: node.type, hidden: false, shape: shape.id, slots };
+  if (slots) node.cache = { id: node.id, type: node.type, shape: shape.id, slots };
   node.cacheDepth = depth;
   node.cacheOwner = owner;
   node.cacheInsideText = insideText;

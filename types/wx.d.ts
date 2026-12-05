@@ -4,13 +4,16 @@ import type { NativeEvent, PressEvent, ViewProps } from './index.js';
 export type WeappOpenType =
   | 'contact'
   | 'getPhoneNumber'
+  | 'getRealtimePhoneNumber'
   | 'getUserInfo'
   | 'chooseAvatar'
+  | 'agreePrivacyAuthorization'
   | 'launchApp'
   | 'openSetting'
   | 'share'
   | 'feedback'
   | 'getPhoneNumber|agreePrivacyAuthorization'
+  | 'getRealtimePhoneNumber|agreePrivacyAuthorization'
   | 'getUserInfo|agreePrivacyAuthorization';
 export interface PhoneNumberCredential {
   errMsg: string;
@@ -40,10 +43,13 @@ export interface WeappButtonProps extends ViewProps {
   sendMessageImg?: string;
   showMessageCard?: boolean;
   appParameter?: string;
+  phoneNumberNoQuotaToast?: boolean;
   onPress?: (event: PressEvent) => void;
   onGetPhoneNumber?: (event: NativeEvent<PhoneNumberCredential>) => void;
+  onGetRealtimePhoneNumber?: (event: NativeEvent<PhoneNumberCredential>) => void;
   onGetUserInfo?: (event: NativeEvent<UserInfoCredential>) => void;
   onChooseAvatar?: (event: NativeEvent<{ avatarUrl: string }>) => void;
+  onAgreePrivacyAuthorization?: (event: NativeEvent<Record<string, unknown>>) => void;
   onContact?: (event: NativeEvent<{ path?: string; query?: Record<string, string> }>) => void;
   onLaunchApp?: (event: NativeEvent<Record<string, unknown>>) => void;
   onOpenSetting?: (event: NativeEvent<Record<string, unknown>>) => void;

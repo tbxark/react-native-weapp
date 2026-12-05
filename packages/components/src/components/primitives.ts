@@ -73,17 +73,24 @@ export function Text({
   anim,
   onAnimEnd,
 }: any) {
+  const skyline = typeof __RN_WEAPP_EXPERIMENTAL_SKYLINE__ !== 'undefined' && __RN_WEAPP_EXPERIMENTAL_SKYLINE__;
   const lines =
-    numberOfLines > 0
+    !skyline && numberOfLines > 0
       ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: numberOfLines, overflow: 'hidden' }
       : null;
+  const attrs: Record<string, any> = {};
+  if (selectable) attrs['user-select'] = true;
+  if (skyline && numberOfLines > 0) {
+    attrs['max-lines'] = numberOfLines;
+    attrs.overflow = 'ellipsis';
+  }
   return createElement(
     'text',
     {
       style: toMiniStyle([style, lines, pointerStyle(pointerEvents)]),
       testID: testID ?? nativeID,
       pointerEvents,
-      attributes: selectable ? { selectable } : undefined,
+      attributes: Object.keys(attrs).length ? attrs : undefined,
       onLayout,
       ...(anim !== undefined && { anim }),
       ...(onAnimEnd !== undefined && { onAnimEnd }),
@@ -173,6 +180,12 @@ export function ScrollView({
   showsHorizontalScrollIndicator,
   bounces,
   pagingEnabled,
+  scrollIntoView,
+  scrollAnchoring,
+  enableBackToTop,
+  maintainVisibleContentPosition,
+  onScrollBeginDrag,
+  onScrollEndDrag,
   keyedChildren,
   isolate,
   anim,
@@ -235,7 +248,10 @@ export function ScrollView({
         'scroll-y': !horizontal && scrollEnabled,
         'scroll-top': !horizontal ? (offset?.y ?? 0) : 0,
         'scroll-left': horizontal ? (offset?.x ?? 0) : 0,
+        'scroll-into-view': scrollIntoView,
         'scroll-with-animation': position?.animated ?? false,
+        'scroll-anchoring': scrollAnchoring ?? (maintainVisibleContentPosition != null ? true : undefined),
+        'enable-back-to-top': enableBackToTop,
         'lower-threshold': lowerThreshold ?? 50,
         'refresher-enabled': !horizontal && typeof refresh.onRefresh === 'function',
         'refresher-triggered': Boolean(refresh.refreshing),
@@ -245,7 +261,9 @@ export function ScrollView({
           showsVerticalScrollIndicator !== undefined ||
           showsHorizontalScrollIndicator !== undefined ||
           bounces !== undefined ||
-          pagingEnabled !== undefined
+          pagingEnabled !== undefined ||
+          scrollAnchoring !== undefined ||
+          maintainVisibleContentPosition != null
             ? true
             : undefined,
         'show-scrollbar':
@@ -268,6 +286,8 @@ export function ScrollView({
           }),
         scrolltolower: onEndReached && (() => onEndReached({ distanceFromEnd: 0 })),
         refresherrefresh: refresh.onRefresh,
+        dragstart: onScrollBeginDrag && ((event: any) => onScrollBeginDrag(nativeEvent(event))),
+        dragend: onScrollEndDrag && ((event: any) => onScrollEndDrag(nativeEvent(event))),
       },
     },
     content,
@@ -279,6 +299,8 @@ const imageModes: Record<string, string> = {
   contain: 'aspectFit',
   stretch: 'scaleToFill',
   center: 'center',
+  widthFix: 'widthFix',
+  heightFix: 'heightFix',
 };
 
 function imageSource(source: any) {
@@ -297,6 +319,9 @@ export function Image({
   nativeID,
   resizeMode,
   loading,
+  webp,
+  showMenuByLongpress,
+  fadeIn,
   pointerEvents,
   onLoadStart,
   onLoad,
@@ -315,7 +340,14 @@ export function Image({
     style: toMiniStyle([style, pointerStyle(pointerEvents)], { width, height }),
     testID: testID ?? nativeID,
     pointerEvents,
-    attributes: { src: uri ?? '', mode: imageModes[mode] ?? 'aspectFill', 'lazy-load': loading === 'lazy' },
+    attributes: {
+      src: uri ?? '',
+      mode: imageModes[mode] ?? 'aspectFill',
+      'lazy-load': loading === 'lazy',
+      ...(webp === true ? { webp: true } : undefined),
+      ...(showMenuByLongpress === true ? { 'show-menu-by-longpress': true } : undefined),
+      ...(fadeIn === true ? { 'fade-in': true } : undefined),
+    },
     onLayout,
     ...(anim !== undefined && { anim }),
     ...(onAnimEnd !== undefined && { onAnimEnd }),
@@ -351,6 +383,7 @@ const inputTypes: Record<string, string> = {
   'number-pad': 'number',
   'phone-pad': 'number',
   tel: 'number',
+  nickname: 'nickname',
 };
 const confirmTypes: Record<string, string> = { done: 'done', next: 'next', go: 'go', search: 'search', send: 'send' };
 
@@ -372,6 +405,12 @@ export function TextInput({
   enterKeyHint,
   maxLength,
   autoFocus = false,
+  cursorColor,
+  selectionColor,
+  selection,
+  holdKeyboard,
+  alwaysEmbed,
+  autoHeight,
   blurOnSubmit,
   submitBehavior,
   onChange,
@@ -381,6 +420,7 @@ export function TextInput({
   onSubmitEditing,
   onEndEditing,
   onKeyboardHeightChange,
+  onNicknameReview,
   ref,
   onLayout,
 }: any) {
@@ -402,6 +442,14 @@ export function TextInput({
     [controlled, onChangeText],
   );
 
+  const cursor =
+    selection && (selection.end === undefined || selection.start === selection.end) ? selection.start : undefined;
+  const selectionStart =
+    selection && selection.end !== undefined && selection.start !== selection.end ? selection.start : undefined;
+  const selectionEnd =
+    selection && selection.end !== undefined && selection.start !== selection.end ? selection.end : undefined;
+  const resolvedCursorColor = cursorColor ?? selectionColor;
+
   return createElement(multiline ? 'textarea' : 'input', {
     style: toMiniStyle(style),
     testID: testID ?? nativeID,
@@ -417,10 +465,23 @@ export function TextInput({
       'adjust-position': true,
       // Keep the keyboard open after the return key (RN: blurOnSubmit={false}, submitBehavior="submit").
       'confirm-hold': blurOnSubmit === false || submitBehavior === 'submit',
+      ...(holdKeyboard !== undefined && { 'hold-keyboard': holdKeyboard }),
+      ...(resolvedCursorColor !== undefined && { 'cursor-color': resolvedCursorColor }),
+      ...(cursor !== undefined && { cursor }),
+      ...(selectionStart !== undefined && { 'selection-start': selectionStart }),
+      ...(selectionEnd !== undefined && { 'selection-end': selectionEnd }),
       // The field's padding comes from its style, as in React Native.
       ...(multiline
-        ? { 'show-confirm-bar': false, 'disable-default-padding': true }
-        : { type: inputTypes[inputMode ?? keyboardType] ?? 'text', password: Boolean(secureTextEntry) }),
+        ? {
+            'show-confirm-bar': false,
+            'disable-default-padding': true,
+            ...(autoHeight !== undefined && { 'auto-height': autoHeight }),
+          }
+        : {
+            type: inputTypes[inputMode ?? keyboardType] ?? 'text',
+            password: Boolean(secureTextEntry),
+            ...(alwaysEmbed !== undefined && { 'always-embed': alwaysEmbed }),
+          }),
     },
     events: {
       input(event: any) {
@@ -441,6 +502,8 @@ export function TextInput({
       },
       confirm: onSubmitEditing && ((event: any) => onSubmitEditing(textEvent(event))),
       keyboardheightchange: onKeyboardHeightChange && ((event: any) => onKeyboardHeightChange(nativeEvent(event))),
+      nicknamereview:
+        !multiline && onNicknameReview ? (event: any) => onNicknameReview(nativeEvent(event, event.detail)) : undefined,
     },
     onLayout,
   });

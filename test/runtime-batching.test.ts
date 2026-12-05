@@ -27,7 +27,7 @@ function loadPage(Screen?): any {
 const find = (tree, testID) => {
   for (const node of tree) {
     if (node.testID === testID) return node;
-    const nested = find(node.children, testID);
+    const nested = find(node.children ?? [], testID);
     if (nested) return nested;
   }
   return undefined;

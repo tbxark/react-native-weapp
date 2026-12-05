@@ -125,7 +125,7 @@ test('cached layout and pointer classes follow child props, reorder, removal and
   const old = tree()[0];
   const check = (count, layout, pointer) => {
     assert.equal(parentInstance.layoutChildren, count);
-    assert.equal(tree()[0].cls, [layout ? `rn-l${parentID}` : '', pointer].filter(Boolean).join(' '));
+    assert.equal(tree()[0].cls ?? '', [layout ? `rn-l${parentID}` : '', pointer].filter(Boolean).join(' '));
     assert.equal(parentInstance.classDirty, false);
   };
   try {
@@ -136,7 +136,7 @@ test('cached layout and pointer classes follow child props, reorder, removal and
     assert.equal(find(tree()[0], 'a').cls, `rn-l${rowID}`);
     runDiscreteWork(() => update({ self: true, measured: [], pointer: 'none', value: 1 }));
     check(0, true, 'rnw-pe-none');
-    assert.equal(find(tree()[0], 'a').cls, '');
+    assert.equal(find(tree()[0], 'a').cls ?? '', '');
     runDiscreteWork(() => update({ self: false, pointer: 'box-only' }));
     check(0, false, 'rnw-box-only');
     runDiscreteWork(() => update({ measured: ['a', 'b'] }));
@@ -2094,7 +2094,7 @@ test('shallow view with isolate moves children into rn-segment and isolates upda
   const rootNode = page.writes[0].patch.tree[0];
   const isolatedNode = rootNode.children[0];
   assert.equal(isolatedNode.segment, true);
-  assert.deepEqual(isolatedNode.children, []);
+  assert.equal(isolatedNode.children, undefined);
   const [segId] = page.weappOwnedSegments;
   assert.equal(segId, isolatedNode.id);
 

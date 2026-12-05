@@ -210,35 +210,40 @@ export function templatesSource(
             `node.childRows ? node.childRows[item.id % ${keyedChildrenBuckets}]['n' + item.id] : item`,
           )
         : children;
-    const builtinElements = hostEntries.map(([tag, { attributes = [], events = [], optionalEvents = [] }]: any) => {
+    const builtinElements = hostEntries.flatMap(([tag, { attributes = [], events = [], optionalEvents = [] }]: any) => {
       const nativeId = attributes.includes('id');
       const props = attributes
         .filter((name: any) => name !== 'id')
         .map((name: any) => ` ${name}="{{node.attributes['${name}']}}"`)
         .join('');
-      const handlers = [
+      const baseHandlers = [
         ...events.map((event: any) => ` bind${event}="onWeappEvent"`),
-        ...optionalEvents.map((event: any) =>
-          event === 'touchmove' ? ` bindtouchmove="{{node.watchMove ? 'onWeappEvent' : ''}}"` : '',
-        ),
         ...(wxsAnimTags.has(tag) ? [` anim="{{node.anim}}" change:anim="{{rnwAnim.onAnim}}"`] : []),
       ].join('');
       const dataset = `${nativeId ? ' data-testid="{{node.testID}}"' : ''}${events.length ? ' data-node-id="{{node.id}}"' : ''}`;
-      let content = ['view', 'text', 'button', 'scroll-view'].includes(tag) ? children : '';
-      if (tag === 'view' || tag === 'scroll-view') {
+      let content = ['view', 'text', 'button', 'scroll-view', 'root-portal'].includes(tag) ? children : '';
+      if (tag === 'view' || tag === 'scroll-view' || tag === 'root-portal') {
         content =
           depth + 1 < templateDepth
             ? `<rn-segment wx:if="{{node.segment}}" segment="{{node.id}}" /><block wx:else>${keyed}</block>`
             : keyed;
       }
       if (tag === 'picker') content = '<view>{{node.attributes.value}}</view>';
-      if (depth + 1 === templateDepth && ['view', 'button', 'scroll-view'].includes(tag)) {
+      if (depth + 1 === templateDepth && ['view', 'button', 'scroll-view', 'root-portal'].includes(tag)) {
         content = '<rn-segment wx:if="{{node.segment}}" segment="{{node.id}}" />';
       } else if (depth + 1 === templateDepth && tag === 'text') {
         content = '{{node.children[0].text}}';
       }
       const id = nativeId ? "{{node.attributes['id'] || node.testID}}" : '{{node.testID}}';
-      return `    <${tag} wx:elif="{{node.type === '${tag}'}}" id="${id}" class="{{node.cls}}" style="{{node.style}}"${props}${dataset}${handlers}>${content}</${tag}>`;
+      if (optionalEvents.includes('touchmove')) {
+        return [
+          `    <${tag} wx:elif="{{node.type === '${tag}' && node.watchMove}}" id="${id}" class="{{node.cls}}" style="{{node.style}}"${props}${dataset}${baseHandlers} bindtouchmove="onWeappEvent">${content}</${tag}>`,
+          `    <${tag} wx:elif="{{node.type === '${tag}'}}" id="${id}" class="{{node.cls}}" style="{{node.style}}"${props}${dataset}${baseHandlers}>${content}</${tag}>`,
+        ];
+      }
+      return [
+        `    <${tag} wx:elif="{{node.type === '${tag}'}}" id="${id}" class="{{node.cls}}" style="{{node.style}}"${props}${dataset}${baseHandlers}>${content}</${tag}>`,
+      ];
     });
     const customElements = customComponents.map(({ tag, props: customProps = [], events: customEvents = [] }) => {
       const propBindings = customProps.map((name) => ` ${name}="{{node.attributes['${name}']}}"`).join('');
