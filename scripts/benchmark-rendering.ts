@@ -8,7 +8,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { buildWeapp } from '../dist/build.js';
-import { templateDepth } from '../packages/host-spec/dist/host.js';
+import { keyedChildrenBuckets, templateDepth } from '../packages/host-spec/dist/host.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = fileURLToPath(new URL('./benchmark-rendering-fixture.tsx', import.meta.url));
@@ -78,6 +78,15 @@ export function applyPatch(data, patch): any {
     const parent = parts.reduce((current, key) => current[key], data);
     parent[property] = structuredClone(value);
   }
+}
+
+function snapshotChildren(node): any[] {
+  if (!node.childRows) return node.children ?? [];
+  return node.children.map(({ id }) => {
+    const child = node.childRows[id % keyedChildrenBuckets]?.[`n${id}`];
+    if (child?.id !== id) throw new Error(`Missing serialized child ${id}`);
+    return child;
+  });
 }
 
 async function filesUnder(directory, prefix = ''): Promise<any> {
@@ -288,7 +297,7 @@ function loadProject(output): any {
           const entered = new Set<any>();
           function walk(tree): any {
             for (const node of tree) {
-              walk(node.children ?? []);
+              walk(snapshotChildren(node));
               if (!node.segment) continue;
               reachable.add(node.id);
               let instance = instances.get(node.id);
@@ -370,7 +379,7 @@ function visibleNodes(fake): any {
   function walk(tree): any {
     for (const node of tree) {
       nodes.push(node);
-      walk(node.children ?? []);
+      walk(snapshotChildren(node));
       if (node.segment && !entered.has(node.id)) {
         entered.add(node.id);
         const instance = fake.instances.get(node.id);
@@ -404,7 +413,7 @@ function dispatch(fake, action, value, timestamp): any {
       while (pending.length) {
         const child = pending.pop();
         if (child.id === node.id) return true;
-        pending.push(...(child.children ?? []));
+        pending.push(...snapshotChildren(child));
       }
       return false;
     }) ?? fake.page;
@@ -427,7 +436,7 @@ function snapshot(fake): any {
     if (!node) return '';
     const segment = node.segment && fake.instances.get(node.id);
     if (node.shape) return node.slots.map((slot) => slot.text ?? '').join('');
-    return (node.text ?? '') + [...(node.children ?? []), ...(segment?.data.tree ?? [])].map(textUnder).join('');
+    return (node.text ?? '') + [...snapshotChildren(node), ...(segment?.data.tree ?? [])].map(textUnder).join('');
   }
   const animated = nodes.find((node) => node.testID === 'animated');
   const cellSnapshots = new Map(
@@ -850,8 +859,11 @@ function pairedDifferences(pairs, instrumented): any {
 export function validateOptions(options): any {
   if (!['baseline', 'optimized', 'compare'].includes(options.mode))
     throw new Error('mode must be baseline, optimized, or compare');
-  if (options.comparison !== undefined && !['static-islands', 'react-compiler'].includes(options.comparison))
-    throw new Error('comparison must be static-islands or react-compiler');
+  if (
+    options.comparison !== undefined &&
+    !['static-islands', 'react-compiler', 'keyed-children'].includes(options.comparison)
+  )
+    throw new Error('comparison must be static-islands, react-compiler or keyed-children');
   if (!['on', 'off', 'both'].includes(options.instrumentation))
     throw new Error('instrumentation must be on, off, or both');
   for (const [name, min] of [
@@ -869,11 +881,12 @@ function optimizationOptions(comparison, mode): any {
   return {
     staticIslands: comparison === 'static-islands' && mode === 'optimized',
     reactCompiler: comparison === 'react-compiler' && mode === 'optimized',
+    ...(comparison === 'keyed-children' && { keyedChildren: mode === 'optimized' }),
   };
 }
 
 async function buildMode(cwd, options, mode, outDir): Promise<any> {
-  const { staticIslands, reactCompiler } = optimizationOptions(options.comparison, mode);
+  const { reactCompiler, ...renderOptimization } = optimizationOptions(options.comparison, mode);
   const config = {
     pages: { [route]: './Fixture.jsx' },
     outDir,
@@ -881,7 +894,7 @@ async function buildMode(cwd, options, mode, outDir): Promise<any> {
     expoConfig: {},
     unit: 'px',
     reactCompiler,
-    renderOptimization: { staticIslands, metrics: options.instrumentation !== 'off' },
+    renderOptimization: { ...renderOptimization, metrics: options.instrumentation !== 'off' },
   };
   const times: any[] = [];
   let output;
@@ -1116,7 +1129,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const options = parseArgs(process.argv.slice(2));
     if (!options) {
       console.log(
-        'Usage: node --import tsx scripts/benchmark-rendering.ts [--mode baseline|optimized|compare] [--comparison static-islands|react-compiler] [--iterations N] [--warmup N] [--build-samples N] [--build-warmup N] [--instrumentation on|off|both]\nComparison defaults to static-islands. Baseline disables both staticIslands and reactCompiler; optimized enables only the selected optimization. Instrumentation controls metrics independently.',
+        'Usage: node --import tsx scripts/benchmark-rendering.ts [--mode baseline|optimized|compare] [--comparison static-islands|react-compiler|keyed-children] [--iterations N] [--warmup N] [--build-samples N] [--build-warmup N] [--instrumentation on|off|both]\nComparison defaults to static-islands. Baseline disables all optimizations; optimized enables only the selected optimization. Instrumentation controls metrics independently.',
       );
     } else {
       const report = await runBenchmark(options);

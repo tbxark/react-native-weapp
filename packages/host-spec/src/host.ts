@@ -1,4 +1,5 @@
 export const templateDepth = 16;
+export const keyedChildrenBuckets = 127;
 
 // WXML names are static; templates bind only the listed attributes and events.
 export const hosts: Record<string, { attributes?: string[]; events?: string[] }> = {

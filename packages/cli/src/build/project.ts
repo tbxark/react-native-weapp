@@ -136,6 +136,7 @@ Component(createSegmentComponent());
     __RN_WEAPP_UNIT__: JSON.stringify(unit),
     __RN_WEAPP_RPX_RATIO__: JSON.stringify(rpxRatio),
     __RN_WEAPP_METRICS__: renderOptimization.metrics === true ? 'true' : 'false',
+    __RN_WEAPP_KEYED_CHILDREN__: renderOptimization.keyedChildren === true ? 'true' : 'false',
   };
   const shapes = new Map();
   const islandStats: Record<string, any> = {};
@@ -192,7 +193,10 @@ Component(createSegmentComponent());
   await Promise.all([
     writeFile(
       join(project, 'templates/node.wxml'),
-      templatesSource([...shapes.values()].sort((a: any, b: any) => a.id.localeCompare(b.id))),
+      templatesSource(
+        [...shapes.values()].sort((a: any, b: any) => a.id.localeCompare(b.id)),
+        renderOptimization.keyedChildren === true,
+      ),
     ),
     writeFile(join(project, 'app.js'), appScript(manifest?.tabBarHidden)),
     writeFile(join(project, 'app.wxss'), appWxss(window?.backgroundColor)),

@@ -374,7 +374,7 @@ test('benchmark arguments accept comparisons and 100 iterations and reject inval
   const help = await exec(process.execPath, ['--import', 'tsx', script, '--help']);
   assert.match(help.stdout, /baseline\|optimized\|compare/);
   assert.match(help.stdout, /--comparison static-islands\|react-compiler/);
-  assert.match(help.stdout, /defaults to static-islands.*Baseline disables both.*optimized enables only/s);
+  assert.match(help.stdout, /defaults to static-islands.*Baseline disables all optimizations.*optimized enables only/s);
 });
 
 test('baseline measures real generated Page and nested segments without reporting values', async () => {
@@ -697,6 +697,29 @@ test('compare pairs independent builds and reports per-sample differences withou
   assert.ok(staticText.optimized.initial.page.bytesPerSample.p50 < staticText.baseline.initial.page.bytesPerSample.p50);
   assert.ok(staticText.pairedDifferences.initial.page.bytesPerSample.p95 < 0);
   assertPrivateReport(report);
+});
+
+test('keyed children comparison preserves fixture order and reduces large list patches', async () => {
+  const report = await runBenchmark({
+    mode: 'compare',
+    comparison: 'keyed-children',
+    iterations: 1,
+    warmup: 0,
+    buildSamples: 1,
+    buildWarmup: 0,
+    instrumentation: 'on',
+  });
+  assert.equal(report.status, 'ok');
+  assert.equal(report.methodology.optimizations.baseline.keyedChildren, false);
+  assert.equal(report.methodology.optimizations.optimized.keyedChildren, true);
+  const { baseline, optimized } = report.scenarios.on['keyed-list'];
+  for (const phase of ['insert', 'remove', 'reorder']) {
+    assert.equal(optimized[phase].nodes.p50, baseline[phase].nodes.p50);
+    assert.equal(optimized[phase].page.callsPerSample.p50, 1);
+    assert.ok(optimized[phase].page.bytesPerSample.p50 < baseline[phase].page.bytesPerSample.p50 * 0.2);
+  }
+  const windowed = report.scenarios.on.list;
+  assert.deepEqual(windowed.optimized.insert.page, windowed.baseline.insert.page);
 });
 
 test('react compiler comparison runs paired generated workloads without static islands', async () => {

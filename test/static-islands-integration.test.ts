@@ -399,7 +399,14 @@ test('verification example supports opt-in, data-free profiling in both builds',
 test('static island configuration rejects invalid input', async (t) => {
   const cwd = await project(t);
   const config = { pages: { 'pages/index/index': './App.tsx' } };
-  for (const renderOptimization of [true, [], { staticIslands: 'yes' }, { metrics: 'yes' }, { staticIsland: true }]) {
+  for (const renderOptimization of [
+    true,
+    [],
+    { staticIslands: 'yes' },
+    { keyedChildren: 'yes' },
+    { metrics: 'yes' },
+    { staticIsland: true },
+  ]) {
     await assert.rejects(buildWeapp({ ...config, renderOptimization }, cwd), /renderOptimization/);
   }
 });

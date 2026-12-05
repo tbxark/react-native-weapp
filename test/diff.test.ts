@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diffTree } from '../packages/runtime/src/runtime/diff.js';
+import { encodeKeyedChildren } from '../packages/runtime/src/runtime/keyed-children.js';
+import { keyedChildrenBuckets } from '../packages/host-spec/src/host.js';
 
 type Attributes = Readonly<Record<string, string | number | boolean>>;
 type Slot = Readonly<{ id: number; testID?: string; text?: string; style?: string; cls?: string }>;
@@ -83,6 +85,36 @@ function scoped(tree: Tree, nested: boolean): Tree {
 function scopePath(nested: boolean): string {
   return nested ? 'tree[0].children[0].children' : 'tree';
 }
+
+test('keyed children remove a whole bucket entry and update retained rows without conflicting paths', () => {
+  const first = row(1);
+  const second = row(1 + keyedChildrenBuckets);
+  const sibling = row(2);
+  const added = row(2 + keyedChildrenBuckets);
+  const before = [{ ...host(1), ...encodeKeyedChildren([first, second, sibling]) }];
+  const after = [{ ...host(1), ...encodeKeyedChildren([sibling, update(second, { style: 'width:5px' }), added]) }];
+  const patch = diffTree(before, after, 'tree');
+
+  const replacedBucket = `tree[0].childRows[${first.id % keyedChildrenBuckets}]`;
+  assert.deepEqual(Object.keys(patch[replacedBucket]), [`n${second.id}`]);
+  assert.ok(Object.hasOwn(patch, `tree[0].childRows[${added.id % keyedChildrenBuckets}].n${added.id}`));
+  assertSafePaths(patch);
+  assert.deepEqual(applyPatch({ tree: before }, patch), { tree: after });
+});
+
+test('keyed children clear a vacated bucket and can return to a plain snapshot', () => {
+  const first = row(1);
+  const sibling = row(2);
+  const before = [{ ...host(1), ...encodeKeyedChildren([first, sibling]) }];
+  const after = [{ ...host(1), ...encodeKeyedChildren([sibling]) }];
+  const patch = diffTree(before, after, 'tree');
+  assert.equal(patch[`tree[0].childRows[${first.id % keyedChildrenBuckets}]`], null);
+  assert.deepEqual(applyPatch({ tree: before }, patch), { tree: after });
+  const empty = [host(1)];
+  const emptyPatch = diffTree(after, empty, 'tree');
+  assert.deepEqual(Object.keys(emptyPatch), ['tree[0]']);
+  assert.deepEqual(applyPatch({ tree: after }, emptyPatch), { tree: empty });
+});
 
 // Kept independent of diffTree so equivalent patch application is not a circular assertion.
 function priorDiffTree(previous: Tree, next: Tree, rootPath: string): Patch {

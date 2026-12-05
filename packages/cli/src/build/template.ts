@@ -1,7 +1,7 @@
-import { hosts, templateDepth } from '@react-native-weapp/host-spec';
+import { hosts, keyedChildrenBuckets, templateDepth } from '@react-native-weapp/host-spec';
 
-function renderChildren(items: any, depth: any) {
-  return `<block wx:for="{{${items}}}" wx:key="id"><template is="node${depth}" data="{{node: item}}" /></block>`;
+function renderChildren(items: any, depth: any, value = 'item') {
+  return `<block wx:for="{{${items}}}" wx:key="id"><template is="node${depth}" data="{{node: ${value}}}" /></block>`;
 }
 
 function shapeTemplate(shape: any) {
@@ -31,9 +31,17 @@ function shapeTemplate(shape: any) {
   return `<template name="${shape.id}">${render([])}</template>`;
 }
 
-export function templatesSource(shapes: any = []) {
+export function templatesSource(shapes: any = [], keyedChildren = false) {
   const templates = Array.from({ length: templateDepth }, (_: any, depth: any) => {
     const children = depth + 1 < templateDepth ? renderChildren('node.children', depth + 1) : '';
+    const keyed =
+      keyedChildren && children
+        ? renderChildren(
+            'node.children',
+            depth + 1,
+            `node.childRows ? node.childRows[item.id % ${keyedChildrenBuckets}]['n' + item.id] : item`,
+          )
+        : children;
     const elements = Object.entries(hosts)
       .map(([tag, { attributes = [], events = [] }]: any) => {
         const nativeId = attributes.includes('id');
@@ -44,6 +52,7 @@ export function templatesSource(shapes: any = []) {
         const handlers = events.map((event: any) => ` bind${event}="onWeappEvent"`).join('');
         const dataset = `${nativeId ? ' data-testid="{{node.testID}}"' : ''}${events.length ? ' data-node-id="{{node.id}}"' : ''}`;
         let content = ['view', 'text', 'button', 'scroll-view'].includes(tag) ? children : '';
+        if (tag === 'view' || tag === 'scroll-view') content = keyed;
         if (tag === 'picker') content = '<view>{{node.attributes.value}}</view>';
         if (depth + 1 === templateDepth && ['view', 'button', 'scroll-view'].includes(tag)) {
           content = '<rn-segment wx:if="{{node.segment}}" segment="{{node.id}}" />';

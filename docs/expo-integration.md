@@ -39,6 +39,8 @@ export default {
 
 `reactCompiler: true` 可为小程序和兼容层 Web 启用 React Compiler，默认关闭；只处理配置目录内的应用 JS/JSX/TS/TSX 实际文件，不处理 `node_modules`、库自身、构建输出或目录外符号链接。它不继承项目 Babel/Metro 配置、不编译依赖，仍使用已有 `.weapp` / `.native` 扩展顺序，Flow 依赖仍须显式 alias/exclude。编译器的 `react/compiler-runtime` 固定到库使用的 React 19.3.0；启用时不能用 alias 或 exclude 覆盖它。编译器不能解析的源码交还原构建器处理，不保证所有组件都会自动 memo；不符合 React 规则的代码必须自行修正。可与默认关闭的静态岛同时启用；性能收益及微信真机行为尚未验证。
 
+`renderOptimization: { keyedChildren: true }` 可试用微信长列表的增量补丁。微信构建中，`View` 或 `ScrollView` 的宿主节点在同一组子节点达到 64 个时启用按宿主 ID 查行数据的传输格式，适合需要挂载大量行且经常插删的页面。`FlatList` 仍按窗口决定挂载多少行。默认关闭，关闭后重新构建即可回到常规数组传输。 [性能基线与适用范围](rendering-baseline.md#长列表按宿主-id-传输)
+
 普通 Expo 项目可以直接配置 `./App.tsx`，前提是它默认导出兼容的页面组件。若项目有自定义启动文件，页面路径指向组件文件，Expo 的启动注册留在原入口。
 
 使用 Expo Router 的项目可直接扫描现有路由目录，无需把 `expo-router/entry` 当作页面入口：

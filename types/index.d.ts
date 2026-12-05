@@ -17,6 +17,7 @@ export type StyleProp = Style | false | null | undefined | readonly StyleProp[];
 
 export interface RenderOptimizationOptions {
   staticIslands?: boolean;
+  keyedChildren?: boolean;
   metrics?: boolean;
 }
 

@@ -74,6 +74,7 @@ export async function writeWebProject({
     __RN_WEAPP_UNIT__: '"px"',
     __RN_WEAPP_RPX_RATIO__: '2',
     __RN_WEAPP_METRICS__: 'false',
+    __RN_WEAPP_KEYED_CHILDREN__: 'false',
   };
   const reactCompilerPlugin = reactCompiler ? createReactCompilerPlugin({ cwd, excludePaths }) : undefined;
   const bundle = await rolldown(

@@ -25,6 +25,10 @@ function diffNode(before: any, after: any, nodePath: any, patch: any) {
     }
     return;
   }
+  if (Boolean(before.childRows) !== Boolean(after.childRows)) {
+    patch[nodePath] = after;
+    return;
+  }
   for (const field of fields) {
     if (field === 'segment') {
       if (Boolean(before.segment) !== Boolean(after.segment)) patch[`${nodePath}.segment`] = Boolean(after.segment);
@@ -35,7 +39,45 @@ function diffNode(before: any, after: any, nodePath: any, patch: any) {
   if (attributesChanged(before.attributes ?? {}, after.attributes ?? {})) {
     patch[`${nodePath}.attributes`] = after.attributes ?? {};
   }
-  diffChildren(before.children, after.children, `${nodePath}.children`, patch);
+  if (after.childRows) diffKeyedChildren(before, after, nodePath, patch);
+  else diffChildren(before.children, after.children, `${nodePath}.children`, patch);
+}
+
+function diffOrder(previous: { id: number }[], next: { id: number }[], path: string, patch: Record<string, any>) {
+  if (next.length < previous.length) {
+    patch[path] = next;
+    return;
+  }
+  const changed: number[] = [];
+  for (let index = 0; index < next.length; index++) {
+    if (previous[index]?.id === next[index].id) continue;
+    changed.push(index);
+    // Keep a few small moves or appends granular. For shifted runs, send the ID array.
+    if (changed.length > 8) {
+      patch[path] = next;
+      return;
+    }
+  }
+  for (const index of changed) patch[`${path}[${index}]`] = next[index];
+}
+
+function diffKeyedChildren(before: any, after: any, nodePath: string, patch: Record<string, any>) {
+  diffOrder(before.children, after.children, `${nodePath}.children`, patch);
+  for (let index = 0; index < after.childRows.length; index++) {
+    const previous = before.childRows[index];
+    const next = after.childRows[index];
+    if (previous === next) continue;
+    if (!previous || !next || Object.keys(previous).some((key) => !Object.hasOwn(next, key))) {
+      patch[`${nodePath}.childRows[${index}]`] = next;
+      continue;
+    }
+    for (const key of Object.keys(next)) {
+      if (previous[key] === next[key]) continue;
+      const rowPath = `${nodePath}.childRows[${index}].${key}`;
+      if (Object.hasOwn(previous, key)) diffNode(previous[key], next[key], rowPath, patch);
+      else patch[rowPath] = next[key];
+    }
+  }
 }
 
 function diffChildren(previous: any, next: any, path: any, patch: any) {

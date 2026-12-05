@@ -119,11 +119,15 @@ export async function buildWeapp(config: any, cwd: any) {
     !renderOptimization ||
     typeof renderOptimization !== 'object' ||
     Array.isArray(renderOptimization) ||
-    Object.keys(renderOptimization).some((key: any) => key !== 'staticIslands' && key !== 'metrics') ||
-    (renderOptimization.staticIslands !== undefined && typeof renderOptimization.staticIslands !== 'boolean') ||
-    (renderOptimization.metrics !== undefined && typeof renderOptimization.metrics !== 'boolean')
+    Object.entries(renderOptimization).some(
+      ([key, value]) =>
+        !['staticIslands', 'keyedChildren', 'metrics'].includes(key) ||
+        (value !== undefined && typeof value !== 'boolean'),
+    )
   ) {
-    throw new Error('renderOptimization must be an object with optional boolean staticIslands and metrics.');
+    throw new Error(
+      'renderOptimization must be an object with optional boolean staticIslands, keyedChildren and metrics.',
+    );
   }
   if (shims !== true && shims !== false && (typeof shims !== 'object' || Array.isArray(shims) || !shims))
     throw new Error('shims must be true, false, or an object of per-package booleans.');

@@ -8,9 +8,12 @@ import {
 import { hosts, templateDepth } from '@react-native-weapp/host-spec';
 import { hostStaticIsland } from './static-islands.js';
 import { emitMetric, metricObserver, metricTime } from './metrics.js';
+import { encodeKeyedChildren } from './keyed-children.js';
 
 const noop = () => {};
 const hostContext: Record<string, any> = {};
+const keyedChildrenEnabled = typeof __RN_WEAPP_KEYED_CHILDREN__ !== 'undefined' && __RN_WEAPP_KEYED_CHILDREN__;
+const keyedChildrenThreshold = 64;
 let priority = NoEventPriority;
 let nextId = 1;
 
@@ -140,6 +143,24 @@ function islandSlots(node: any, shape: any, depth: any, insideText: any, diagnos
   if (diagnostic && !diagnostic.reason) diagnostic.reason = 'structure';
 }
 
+function samePlainSnapshot(previous: any, next: any) {
+  return (
+    previous &&
+    !previous.shape &&
+    !previous.childRows &&
+    !next.childRows &&
+    previous.testID === next.testID &&
+    previous.text === next.text &&
+    previous.style === next.style &&
+    previous.hidden === next.hidden &&
+    previous.cls === next.cls &&
+    previous.segment === next.segment &&
+    previous.attributes === next.attributes &&
+    previous.children.length === next.children.length &&
+    previous.children.every((child: any, index: number) => child === next.children[index])
+  );
+}
+
 function serialize(node: any, events: any, depth: any, segments: any, owner: any = 0, insideText: any = false) {
   updateEvent(node, events);
   updateLayout(node, node.root.layouts);
@@ -173,6 +194,11 @@ function serialize(node: any, events: any, depth: any, segments: any, owner: any
     node.cls = layout && pointer ? `${layout} ${pointer}` : layout || pointer;
     node.classDirty = false;
   }
+  const useKeyedChildren =
+    keyedChildrenEnabled &&
+    !insideText &&
+    (node.type === 'view' || node.type === 'scroll-view') &&
+    (children.length >= keyedChildrenThreshold || (children.length > 0 && node.cache?.childRows));
   const cache = {
     id: node.id,
     type: node.type,
@@ -183,9 +209,10 @@ function serialize(node: any, events: any, depth: any, segments: any, owner: any
     cls: node.cls,
     ...(node.props.attributes && { attributes: node.props.attributes }),
     ...(segment && { segment: true }),
-    children,
+    ...(useKeyedChildren ? encodeKeyedChildren(children) : { children }),
   };
-  node.cache = cache;
+  // Reuse unchanged serialized rows even when React has recomputed their props.
+  node.cache = keyedChildrenEnabled && samePlainSnapshot(node.cache, cache) ? node.cache : cache;
   const shape = hostStaticIsland(node.props);
   const metrics = node.root.islandMetrics;
   const diagnostic: any = shape && metrics ? {} : undefined;
@@ -306,7 +333,9 @@ const renderer = Reconciler({
       const countIslands = (items: any) => {
         for (const item of items) {
           if (item.shape) islands++;
-          else countIslands(item.children ?? []);
+          else if (item.childRows) {
+            for (const bucket of item.childRows) if (bucket) countIslands(Object.values(bucket));
+          } else countIslands(item.children ?? []);
         }
       };
       countIslands(tree);
